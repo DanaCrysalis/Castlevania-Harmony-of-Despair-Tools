@@ -1,0 +1,108 @@
+{
+ "rom": "AAME",
+ "rate": 22050,
+ "channels": 1,
+ "sounds": {
+  "s163": {
+   "format": "m4a-song",
+   "song": 355,
+   "seconds": 20.0
+  },
+  "s164": {
+   "format": "m4a-song",
+   "song": 356,
+   "seconds": 20.0
+  },
+  "s165": {
+   "format": "m4a-song",
+   "song": 357,
+   "seconds": 20.0
+  },
+  "s167": {
+   "format": "m4a-song",
+   "song": 359,
+   "seconds": 20.0
+  },
+  "s166": {
+   "format": "m4a-song",
+   "song": 358,
+   "seconds": 20.0
+  },
+  "s169": {
+   "format": "m4a-song",
+   "song": 361,
+   "seconds": 20.0
+  },
+  "s186": {
+   "format": "m4a-song",
+   "song": 390,
+   "seconds": 20.0
+  },
+  "s18a": {
+   "format": "m4a-song",
+   "song": 394,
+   "seconds": 20.0
+  }
+ },
+ "banks": [
+  {
+   "name": "VX_ENEMY_CERBERUS",
+   "twin": {
+    "name": "VXJ_ENEMY_CERBERUS",
+    "cues": "same"
+   },
+   "to": "file:data/sound/",
+   "category": 7,
+   "volume": 110,
+   "peak": 29000,
+   "cues": [
+    {
+     "name": "VX_EN_CERB_HOWL",
+     "sound": "s163"
+    },
+    {
+     "name": "VX_EN_CERB_LEAP",
+     "sound": "s164"
+    },
+    {
+     "name": "VX_EN_CERB_GROWL",
+     "sound": "s165"
+    },
+    {
+     "name": "VX_EN_CERB_LAND",
+     "sound": "s167"
+    },
+    {
+     "name": "VX_EN_CERB_LASER",
+     "sound": "s166",
+     "cut": 3.0
+    },
+    {
+     "name": "VX_EN_CERB_FLARE",
+     "sound": "s169"
+    },
+    {
+     "name": "VX_EN_CERB_DEATH",
+     "sound": "s186"
+    }
+   ]
+  },
+  {
+   "name": "VX_ENEMY_SBOMBER",
+   "twin": {
+    "name": "VXJ_ENEMY_SBOMBER",
+    "cues": "same"
+   },
+   "to": "file:data/sound/",
+   "category": 7,
+   "volume": 110,
+   "peak": 29000,
+   "cues": [
+    {
+     "name": "VX_EN_SBOMBER_BLAST",
+     "sound": "s18a"
+    }
+   ]
+  }
+ ]
+}

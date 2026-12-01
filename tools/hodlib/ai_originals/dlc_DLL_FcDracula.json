@@ -1,0 +1,91 @@
+{
+  "base": "DLL_FcDracula",
+  "kind": "dlc",
+  "title": "R. The Count",
+  "summary": [
+    "Waits until a player enters his room, measures the room, then rises into view (about 3 s).",
+    "First form: casts a downward fan of 5 fireballs, then teleports (fades out, glides unseen to a random spot of the room in 1.5 s, fades in) and casts again.",
+    "After a teleport he faces the player (or away from a room edge he landed near); facing the player with room behind him, he may (40%) turn his back on them and dash at 400 px/s to the room edge behind him.",
+    "At 60% HP he transforms (about 2 s) into his true form, which acts after a 0.5 s pause each time.",
+    "True form: short hops forward or back, a big leap toward the player (more likely the farther away they are), a 3 s spray of flame waves, or a low flying charge across the room.",
+    "When the player leaves his room in true form he conjures a burst of flame waves where they were last seen."
+  ],
+  "states": [
+    {
+      "name": "0 measure",
+      "what": "probes the floor and walls around him to find the room's left and right edges (in 16 px columns)"
+    },
+    {
+      "name": "1 rise",
+      "what": "first appearance: a part rises 44 px over 3 s, then his first form is shown"
+    },
+    {
+      "name": "2 teleport",
+      "what": "fades out, moves unseen to a random column of the room (clamped 16 px inside the edges) in 1.5 s (1 s with a game flag of unknown meaning), and fades in facing the player, or facing away from a room edge he is within 4 columns of"
+    },
+    {
+      "name": "3 dash",
+      "what": "after a teleport, when he faces the player and has at least 4 columns of room behind him: 40% (80% with that flag) he turns once, away from the player, and dashes at 400 px/s to the room edge behind him, then 1 s"
+    },
+    {
+      "name": "4 hellfire",
+      "what": "casting animation to its frame 4, 0.3 s, then a fan of 5 'dracula fire' (11/6) from 8 px ahead and 32 px up: 50 to 15 degrees below level, 700 down to 500 px/s; then 1.5 s and 0.5 s (with that flag: a second volley 0.2 s later, 7 shots, and one aimed back)"
+    },
+    {
+      "name": "5 transform",
+      "what": "at 60% HP (his HP is set back to 60% then): bats/parts fly out for 1.5 s, 0.5 s, then the true form"
+    },
+    {
+      "name": "6 hops",
+      "what": "true form: one of 5 hop patterns at random (F, B, FF, BB, FBF): each hop 80 px/s forward or 50 px/s back, 200 px/s up (about 33 px), bouncing off walls; 0.2 s after each landing"
+    },
+    {
+      "name": "7 leap",
+      "what": "crouch animation, then a leap 120 px/s forward and 300 px/s up (about 75 px), bouncing off walls; on landing a ground effect and 0.4 s"
+    },
+    {
+      "name": "8 flame waves",
+      "what": "casting animation, 1.5 s (1 s with that flag), then from his mouth (8 px ahead, 44 up) 3 'dracula wave' (11/7) 120 degrees apart every 0.2 s for 3 s at 500 px/s (with that flag: 600 px/s every 0.15 s); then 0.5 s"
+    },
+    {
+      "name": "9 charge",
+      "what": "only with 64 px of room behind him and 256 ahead: a small hop back (120 px/s, 150 up), then with gravity off a flat flight at 800 px/s toward the far wall, slowing inside 160 px of it and rising (up to 200 px/s) over the last 40%, stopping 80 px from it, then a drop; higher attack power meanwhile; 0.5 s after landing"
+    },
+    {
+      "name": "10 far spell",
+      "what": "true form, player out of his room: casting animation, then 5 'dracula wave' 72 degrees apart every 0.1 s for 2 s at 700 px/s, centred 48 px above where the player was last seen in his room"
+    },
+    {
+      "name": "decide",
+      "what": "0.5 s after each action. First form: after rise or dash -> hellfire; after hellfire -> teleport; after teleport -> dash (facing the player with room behind him, 40%) or hellfire. True form: after charge -> leap; after flame waves -> 40% charge (with room), else by distance; after hops or leap -> 40% charge, 24% flame waves (with room; without: 40% flame waves), else by distance; by distance: leap with chance 20% + |dx| x 0.156% (at most 95%), else hops; the same action twice in a row becomes flame waves; after the transform -> flame waves"
+    }
+  ],
+  "script": "# R. The Count (DLL_FcDracula): think 0x8BF12800 -> state machine 0x8BF129A8 (state +17604, jump table 0x8BF01DB8)\n# decisions 0x8BF148E8 (0.5 s pause), first form 0x8BF149B8, true form 0x8BF14C58; form +17624 (0/1/2)\nstate measure:\n    # state 0: waits for a player in his room (then measures the room)\n    walls on\n    gravity on\n    move stop\n    dash_p = 4000               # his dash chance (of 10000); 8000 on Hard\n    tp = 1.5                    # his teleport glide; 1 s on Hard\n    if hard_mode == 1:\n        dash_p = 8000\n        tp = 1\n    if players and room(player) == room:\n        goto rise\n\nstate rise:\n    # 0x8BF12EA0: a part rises 44 px at 14.67 px/s (3 s), then the first form\n    move stop\n    wait 3\n    goto hellfire\n\nstate hellfire:\n    # 0x8BF13348: cast to frame 4 (length not read), 0.3 s, a fan of 5 fireballs 50..15 degrees down, 700..500 px/s\n    if hp_percent <= 60:\n        goto transform\n    move stop\n    wait 0.5\n    wait 0.3\n    shoot \"dracula fire\" speed 11.7 angle -50\n    shoot \"dracula fire\" speed 10.8 angle -41\n    shoot \"dracula fire\" speed 10 angle -32\n    wait 0.02\n    shoot \"dracula fire\" speed 9.2 angle -24\n    shoot \"dracula fire\" speed 8.3 angle -15\n    wait 2\n    goto teleport\n\nstate teleport:\n    # 0x8BF12F50: fades out, glides unseen to a random column in 1.5 s, fades in turned toward the player\n    if hp_percent <= 60:\n        goto transform\n    wait 0.5\n    opacity 0                   # fades out and glides unseen, harmless\n    harmless on\n    if chance(50):\n        face left\n    else:\n        face right\n    move forward random(0, 4)\n    wait tp\n    move stop\n    opacity 100\n    harmless off\n    # he lands facing the player, or facing away from a room edge he is within 4 columns (64 px) of: no edge sensor,\n    # so the stand-in always faces the player\n    face player\n    # decision after the 0.5 s pause (0x8BF149B8): when he faces the player and has at least 4 columns of room behind\n    # him, 40% a dash away from the player to the room edge behind him; the room check is taken as passed\n    wait 0.5\n    if randint(0, 10000) < dash_p:\n        goto dash\n    goto hellfire\n\nstate dash:\n    # 0x8BF131B0: he turns once (his back to the player), then 400 px/s to the room edge behind him, then 1 s\n    move stop\n    turn\n    goto dash_run\n\nstate dash_run:\n    move forward 6.67\n    if wall_ahead == 1 or time_in_state > 3:\n        move stop\n        wait 1\n        goto hellfire\n\nstate transform:\n    # 0x8BF135B8 at 60% HP: 1.5 s + 0.5 s, then the true form; its first action is the flame waves\n    move stop\n    wait 2\n    last = 8\n    goto waves\n\nstate decide:\n    # 0x8BF14C58 after the 0.5 s pause (the room-space test for the charge is taken as passed)\n    move stop\n    wait 0.5\n    face player\n    r = randint(0, 10000)\n    nxt = 0\n    if last == 9:\n        nxt = 7\n    elif last == 8 and r < 4000:\n        nxt = 9\n    elif (last == 6 or last == 7) and r < 4000:\n        nxt = 9\n    elif (last == 6 or last == 7) and r < 6400:\n        nxt = 8\n    if nxt == 0:\n        if randint(0, 10000) < min(9500, 2000 + abs(dx(player)) * 15.625):\n            nxt = 7\n        else:\n            nxt = 6\n        if nxt == last:\n            nxt = 8\n    last = nxt\n    if nxt == 6:\n        goto hops\n    if nxt == 7:\n        goto leap\n    if nxt == 8:\n        goto waves\n    goto charge\n\nstate hops:\n    # 0x8BF13888: pattern k = rand % 5 of table 0x8BF01D2C: F, B, FF, BB, FBF\n    k = randint(0, 5)\n    i = 0\n    goto hop\n\nstate hop:\n    n = 1\n    if k >= 2:\n        n = 2\n    if k >= 4:\n        n = 3\n    if i >= n:\n        goto decide\n    back = 0\n    if k >= 1 and k < 2:\n        back = 1\n    if k >= 3 and k < 4:\n        back = 1\n    if k >= 4 and i == 1:\n        back = 1\n    if back == 1:\n        move away player 0.83\n    else:\n        move forward 1.33\n    jump 33\n    wait 0.1\n    goto hop_air\n\nstate hop_air:\n    if wall_ahead == 1:\n        turn\n    if on_ground == 1:\n        move stop\n        wait 0.2\n        i = i + 1\n        goto hop\n\nstate leap:\n    # 0x8BF13B78: crouch (anim 6), leap 120 px/s forward, 300 up; land (anim 8), 0.4 s\n    move stop\n    anim 6\n    goto leap_crouch\n\nstate leap_crouch:\n    if anim_done == 1:\n        move forward 2\n        jump 75\n        wait 0.1\n        goto leap_air\n\nstate leap_air:\n    if wall_ahead == 1:\n        turn\n    if on_ground == 1:\n        move stop\n        anim 8\n        wait 0.4\n        goto decide\n\nstate waves:\n    # 0x8BF13F30 + emitter 0x8BF15558 / 0x8BF125B8: cast (anim 9), 1.5 s, then 3 waves 120 degrees apart every 0.2 s for 3 s\n    move stop\n    anim 9\n    goto waves_cast\n\nstate waves_cast:\n    if anim_done == 1:\n        wait 1.5\n        goto waves_fire\n\nstate waves_fire:\n    every 0.4:\n        shoot \"dracula wave\" speed 8.3 angle 0\n        shoot \"dracula wave\" speed 8.3 angle 120\n        shoot \"dracula wave\" speed 8.3 angle -120\n    if time_in_state >= 3:\n        wait 0.5\n        goto decide\n\nstate charge:\n    # 0x8BF14100: hop back, then gravity off and a flat flight at the far wall (800 px/s: the game caps 480)\n    move away player 2\n    jump 19\n    wait 0.4\n    face player\n    move stop\n    gravity off\n    goto charge_fly\n\nstate charge_fly:\n    move forward 8\n    if wall_ahead == 1 or time_in_state > 3:\n        move stop\n        gravity on\n        goto charge_land\n\nstate charge_land:\n    if on_ground == 1:\n        wait 0.5\n        goto decide\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "facing away from a room edge he lands within 4 columns of after a teleport (the script always faces the player), and the dash's check for 4 columns of room behind him (taken as passed)",
+    "the first form's parts (forms 0/1 use parts 1 and 2, the true form part 0) and the transform's flying parts; the HP set back to 60% when he transforms",
+    "the hellfire's real timing (its cast animation to frame 4) and fan origin (8 px ahead, 32 px up); 5 shots in one frame are over the engine's cap of 3 a frame, so the last 2 come a frame later",
+    "the flame waves come every 0.2 s from his mouth (15 shots a second); the engine allows 8 a second, so the script fires every 0.4 s; the ring's start angle axis was not decoded",
+    "the charge needs 64 px behind and 256 px ahead (no such sensor: taken as passed), slows inside 160 px of the wall, rises over the last 40%, stops 80 px short, and its 800 px/s is over the game's 480 px/s cap",
+    "his higher attack power during the charge",
+    "the far spell (state 10): when the player leaves his room he conjures flame waves at the spot where they were last seen; the copy can only start shots from himself",
+    "walking back while still facing the player in the hops (the engine faces the way it moves)",
+    "on Hard: the second hellfire volley (7 shots) and the faster waves (the script has his 1 s teleports and 80% dashes)",
+    "Measuring his room's edges: his teleport and dash targets are room columns; the script moves a random distance in a random direction.",
+    "Online play: the host decides and sends each action to the other players; the copy's choices send no messages."
+  ],
+  "sources": [
+    "0x8BF12800 think: runs the states, rise/fade timers, the online command queue +17900, the decisions when host",
+    "0x8BF129A8 state dispatch on +17604 (12 states, table 0x8BF01DB8), state 11 on death",
+    "0x8BF148E8 decisions: wait for the state to finish (+17617), 0.5 s, then by form +17624",
+    "0x8BF149B8 first form choices (teleport column, dash 4000/10000), 0x8BF14C58 true form choices (room 64/256 px, 4000/6400, 2000 + |dx| x 15.625 capped 9500)",
+    "0x8BF15068 transform at HP <= 60% of max (form 1)",
+    "0x8BF12F50 teleport 1.5 s, 0x8BF131B0 dash 400 px/s, 0x8BF13348 + 0x8BF15328 hellfire (shot 11/6, angles -0.87..-0.26 rad, 700..500 px/s)",
+    "0x8BF135B8 transform 1.5 + 0.5 s",
+    "0x8BF13888 hops (table 0x8BF01D2C, 80 / 50 px/s, vy -200), 0x8BF13B78 leap (120, -300), 0x8BF14100 charge (120/-150 hop, 800 / 250..550 px/s, rise 300 px/s^2 to 200)",
+    "0x8BF13F30 flame waves and 0x8BF145F0 far spell via emitter 0x8BF15558 / 0x8BF125B8 (shot 11/7; 3 x 500 px/s / 0.2 s / 3 s; 5 x 700 px/s / 0.1 s / 2 s)",
+    "docs/research/ENEMY_AI.md 3 2.1 (ShotReq), ENEMY_DLLS.md 6.6 (his turn function and facing byte)",
+    "docs/research/ai_copies/DLL_FcDracula.md"
+  ]
+}

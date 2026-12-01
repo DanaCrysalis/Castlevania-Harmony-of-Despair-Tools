@@ -1,0 +1,76 @@
+{
+  "base": "asyu",
+  "kind": "basegame",
+  "title": "Astarte",
+  "summary": [
+    "A boss who stands on the floor of her room; she has no hurt state (one hit in ten while she stands or walks gets a pained cry).",
+    "She idles until a player is in the room of the floor under her (with no floor there, or another room's, she never wakes and can't be hit), stands for a second, then her entrance (about 1 s) starts the boss music.",
+    "After each move she picks the next at once: 3 in 10 her charm (never twice in a row, only with a player she can charm in her room), else one of her whirlwind, sleeve swipe or back leap (1 in 3 each, never the same twice: a repeat becomes the next one).",
+    "Before a move she stands for a second, turns first (0.56 s) when the player is behind her, and walks toward them at 64 px/s for 0.5-1.5 s when they are farther across than the move's reach (back leap 50 px, sleeve 40 px, whirlwind 180 px); a wall or a drop ahead turns her round.",
+    "Her charm: she blows a kiss and lets a heart fly; a player it touches is held, charmed, for several seconds while she laughs, then she follows up with a back leap or a whirlwind at them (online: a finishing blow instead).",
+    "Her sleeve swipe lunges 40 px; her whirlwind starts 60 px ahead of her; her back leap carries her up to about 105 px back and 96 px up, trailing afterimages.",
+    "When she dies she lets go of a held player, breaks apart with her cry and a wall-break sound, and fades out over 3 s."
+  ],
+  "states": [
+    {
+      "name": "start / idle",
+      "what": "waits for her two extra parts, then idles (animation 6) until a player is in her room"
+    },
+    {
+      "name": "pause",
+      "what": "stands 1 s (animation 10; before the intro her idle picture stays), then her turn, walk or move"
+    },
+    {
+      "name": "intro",
+      "what": "animation 8 for 1.05 s; the boss music starts"
+    },
+    {
+      "name": "ready",
+      "what": "animation 10, still; picks her next move at once while her target (a random player in her room) is there"
+    },
+    {
+      "name": "turn",
+      "what": "animation 14 for 0.56 s, then she faces the other way"
+    },
+    {
+      "name": "walk",
+      "what": "animation 12, 64 px/s ahead for 0.5-1.5 s; a wall or a drop 16 px ahead turns her and she walks on"
+    },
+    {
+      "name": "charm (her own code)",
+      "what": "animation 18 and her kiss for 1.84 s (the heart forms), animation 20 for 0.78 s (it flies), then she stands 3 s; a held player: she laughs (animation 34, 1.33 s; the player kneels), animation 36 for 1.12 s, then her follow-up"
+    },
+    {
+      "name": "whirlwind (her own code)",
+      "what": "animations 46, 48, 50 (her whirlwind made 60 px ahead), 52, 54: about 1.5 s"
+    },
+    {
+      "name": "sleeve swipe",
+      "what": "animation 40 for 0.67 s, swipe 42 for 0.36 s, a lunge braking from 160 px/s over 0.5 s, recovery 44 for 0.47 s"
+    },
+    {
+      "name": "back leap (her own code)",
+      "what": "animation 24 for 0.62 s, 26 for 0.37 s, then she leaps back (animation 28) rising for 0.8 s with afterimages, falls until she lands, lands (animation 30) for 0.37 s"
+    },
+    {
+      "name": "dying (her own code)",
+      "what": "lets a held player go, animation 56 (0.33 s), 58 as her body breaks up (1.05 s), her cry, a wall-break sound, then a 3 s fade; she removes herself"
+    }
+  ],
+  "script": "# Astarte (asyu): her own AI, written down (docs/research/ai_copies/asyu.md). Her think runs one state function at a\n# time (+0xF420); its idle, wake, intro, ready/pick, pause, turn and walk are the states below. Her charm, her whirlwind\n# and her back leap are her own code (attack own 1 / 2 / 3: their objects, the player she holds, her afterimages); her\n# sleeve swipe is written out. Her death is always her own (a voice, her body breaking up, a wall-break sound, a 3 s\n# fade). Her voices and sounds are asked for by name, so the script plays none. Animation numbers are her first\n# picture's; her second picture plays the next number with it.\nstate start:                    # her start (0x82262378 / 0x82262450): waits for her two extra parts, then idles\n    velocity 0, 0\n    last = 0                    # her last attack (+0xF430)\n    from_idle = 0\n    goto idle\n\nstate idle:                     # 0x822624B8 (online state 0): animation 6 until her target is in the room of the floor\n                                # under her (game-tested: no floor there, or another room's, and she never wakes)\n    anim 6\n    velocity 0, 0\n    if players and room(player) == room:\n        from_idle = 1\n        goto pause              # (1 s still, her idle picture kept, then the intro)\n\nstate intro:                    # 0x822625D0 (state 1): animation 8; the boss music starts (the game's own call)\n    anim 8\n    velocity 0, 0\n    wait 1.05\n    goto ready\n\nstate ready:                    # 0x822626C8 (state 2): animation 10; picks at once while her target is in her room\n    anim 10\n    velocity 0, 0\n    if not players or room(player) != room:\n        stop\n    far = 0\n    behind = not facing_player\n    walking = 0\n    if last != 6 and randint(0, 100) < 30:   # her charm: 30 %, never twice in a row (she needs a player she can\n        atk = 6                              # charm in her room: not held, not changed into something else)\n    else:\n        r = randint(0, 3)\n        if r == 0:\n            atk = 9                          # whirlwind...\n            if last == 9:\n                atk = 8                      # ...or the sleeve swipe after a whirlwind\n        elif r == 1:\n            atk = 8                          # sleeve swipe...\n            if last == 8:\n                atk = 7                      # ...or the back leap\n        else:\n            atk = 7                          # back leap...\n            if last == 7:\n                atk = 9                      # ...or the whirlwind\n        reach = 50                           # she walks first when the player is farther across than this\n        if atk == 8:\n            reach = 40\n        if atk == 9:\n            reach = 180\n        far = abs(dx(player)) > reach\n    last = atk\n    goto pause\n\nstate pause:                    # 0x82262798 (state 3): stands 1 s (animation 10, or her idle picture before the intro)\n    if not from_idle:\n        anim 10\n    velocity 0, 0\n    wait 1\n    if from_idle:\n        from_idle = 0\n        goto intro\n    if behind:\n        goto turn\n    if far:\n        goto walk\n    goto attack\n\nstate turn:                     # 0x82262A30 (state 5): animation 14 for 0.56 s, then she faces the other way\n    anim 14\n    velocity 0, 0\n    wait 0.56\n    anim 10\n    turn\n    behind = 0\n    if walking or far:\n        goto walk\n    goto attack\n\nstate walk:                     # 0x82262878 (state 4): animation 12, 64 px/s ahead for 0.5-1.5 s (rolled on each entry)\n    anim 12\n    if not walking:             # (its timer starts again unless she comes back from a turn)\n        walked = 0\n    walking = 1\n    length = random(0.5, 1.5)\n    while walked < length:\n        ahead = 1\n        if players and not facing_player:\n            ahead = -1\n        velocity sign(dx(player)) * ahead * 64 / 60, 0\n        if wall_ahead or ledge_ahead:   # her 16 px probe ahead: a wall or no floor turns her, and she walks on\n            velocity 0, 0\n            goto turn\n        walked = walked + frame_time\n        wait 0\n    velocity 0, 0\n    walking = 0\n    far = 0\n    goto attack\n\nstate attack:\n    if atk == 6:\n        goto charm\n    if atk == 7:\n        goto leap\n    if atk == 8:\n        goto sleeve\n    goto whirlwind\n\nstate charm:                    # state 6 (0x82262B50...): her own charm: the kiss, its heart, the hold\n    velocity 0, 0\n    attack own 1\n    wait 5.7                    # (5.7 s when the heart misses; a caught player adds her laugh and her follow-up)\n    goto ready\n\nstate leap:                     # state 7 (0x82263F08...): her own back leap with her afterimages\n    velocity 0, 0\n    attack own 3\n    wait 3.2\n    goto ready\n\nstate whirlwind:                # state 9 (0x82264BE0...): her own whirlwind, 60 px ahead of her\n    velocity 0, 0\n    attack own 2\n    wait 1.5\n    goto ready\n\nstate sleeve:                   # state 8 (0x82264850...): her sleeve swipe, a lunge that brakes from 160 px/s\n    velocity 0, 0\n    anim 40                     # wind-up 0.67 s\n    wait 0.67\n    attack 42                   # the swipe (its frames' own hit boxes)\n    wait 0.36\n    ahead = 1\n    if players and not facing_player:\n        ahead = -1\n    side = sign(dx(player)) * ahead\n    if side == 0:\n        side = 1\n    s = 160                     # 160 px/s, braking 320 px/s each second: 0.5 s, 40 px\n    while s > 0:\n        velocity side * s / 60, 0\n        s = s - 320 * frame_time\n        wait 0\n    velocity 0, 0\n    anim 44                     # recovers 0.47 s\n    wait 0.47\n    goto ready\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Her charm, her whirlwind and her back leap are left to her own code (attack own 1 / 2 / 3): the heart and the hold of a charmed player, her whirlwind, and her leap's arc (measured against a wall behind her) and afterimages.",
+    "Her voices and sound effects are asked for by name, not by number, so the script plays none of them (her pained cry, her move calls, the jump, landing and swipe sounds).",
+    "She aims at a random player in her room, picked again whenever she stands ready; the copy can only aim at the nearest player.",
+    "Her charm only starts when some player in her room can be charmed (not held, not changed into something else); the copy can't see that and tries it whenever the roll says so.",
+    "She wakes by the room of the floor cell under her, the copy by the room at its own position: placed with no floor below, or over another room's floor, the original never wakes, the copy may.",
+    "Her second picture (the next animation number, played with each of hers) is not driven by the script's animations.",
+    "Online play: she sends each choice (move, turn, walk) to the other players' games; the copy's choices send nothing, as our AI language can't send network messages. Her own attacks keep their own messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/asyu.md (decoded 2026-11-29: vtable, the state functions, the picker, walk/turn/pause, the charm, the whirlwind, the back leap, the sleeve swipe, death, the hit voice, the placement value, the online messages)",
+    "vtable 0x821E1CD8: think 0x82260CC8 (calls the state function at +0xF420); picker 0x82261F98; per-frame extras vt+0x6C 0x82260368; hit vt+0x84 0x82260DD0; death vt+0x88 0x82260EB0 / vt+0x58 0x82260F50; placement vt+0x4C 0x82261910; online receive 0x82260908, send 0x82261D20",
+    "the group side-session notes (boss-re-astarte-dracula.md: her record, ctor, kBaseClasses row); docs/research/BOSS_STAGE_DEPENDENCIES.md (Astarte needs only a room)"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+ "cue": "BGM_EX_CASTLE",
+ "title": "Example Castle theme",
+ "file": "demo_castle.mid",
+ "preset": "standard",
+ "rate": 22050,
+ "channels": 2,
+ "seconds": 16.955,
+ "loop": true,
+ "loop_start_s": 0.0,
+ "loop_end_s": 16.955,
+ "bytes": 1499136,
+ "fits": true,
+ "source": "synth",
+ "soundfont": null,
+ "warning": ""
+}

@@ -1,0 +1,53 @@
+{
+  "base": "DLL_PSanfauglir",
+  "kind": "dlc",
+  "title": "Warg",
+  "summary": [
+    "A large wolf that paces back and forth near where it was placed and lunges at players in front of it.",
+    "It only sees players in its own room: within 256 px across and 80 px up or down, and once it has seen one it keeps seeing them while they stay in that room.",
+    "Awake, it turns to the player and paces 2-3 s at 30 px/s (36 on Hard), toward its start when it is over 200 px from it, else a random way (never three times the same way); walking away from the player it walks backwards at half speed, still facing them.",
+    "It stops when a player is within 80 x 70 px the way it walks, at a ledge or when its time is up, pauses 0.2 s (not on Hard), then attacks a player in front of it within 80 px.",
+    "Its attack: two wind-up animations of 1 s each, then a lunge at 120 px/s that slows to a stop within half a second."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "stops, plays animation 1 and waits a random 2-3 s; then wakes if a player in its room is within 256 px across and 80 px up/down (or it has seen one before and the player is still in its room); else waits again; a hit wakes it at once"
+    },
+    {
+      "name": "prowl: turn",
+      "what": "stops; if the player is behind it plays animation 9 (turning) and turns at its end, then animation 1"
+    },
+    {
+      "name": "prowl: pace",
+      "what": "faces the player and picks a direction: toward its start when more than 200 px from it, else random, reversed if the last two picks were the same; walks 30 px/s (36 px/s on Hard) with animation 0, or backwards at half speed with animation 4; floor probe 60 px ahead, 4 px down; random 2-3 s"
+    },
+    {
+      "name": "prowl: stop",
+      "what": "ends pacing at the timer, at a ledge or when a player is within 80 px across, 70 px up/down in the walking direction: stops, animation 1, 0.2 s (none on Hard), then the attack state; airborne: it stops and starts the prowl over"
+    },
+    {
+      "name": "attack",
+      "what": "only if the player is in front and |dx| < 80, else back to idle: animation 3 for 1 s, animation 2 for 1 s, then animation 7: after 0.8 s it lunges at 120 px/s, slowing by 240 px/s each second to a stop; when animation 7 has ended and it is still, back to idle"
+    },
+    {
+      "name": "dying",
+      "what": "when killed (its own death sequence)"
+    }
+  ],
+  "script": "# Warg (DLL_PSanfauglir): its own AI, written down (docs/research/ai_copies/DLL_PSanfauglir.md). Think 0x88E11790,\n# state +17600: 1 idle 0x88E11B58, 2 prowl 0x88E11CB8, 3 attack 0x88E12098, 4 dying (its own).\n# Its sight 0x88E11920: a player in its room within the box (latched +17642 while they stay in its room).\nstate start:\n    seen = 0\n    last1 = 0\n    last2 = 0\n    spd = 29.97                 # px/s; 35.964 on Hard\n    if hard_mode:\n        spd = 35.964\n    goto idle\n\nstate idle:                     # state 1: stands, animation 1, 2-3 s\n    velocity 0, vy\n    anim 1\n    t = random(2, 3)\n    goto idle_wait\n\nstate idle_wait:\n    if not (players and room(player) == room):\n        seen = 0\n    velocity 0, vy\n    if hit:                     # a hit wakes it at once\n        goto prowl\n    if time_in_state >= t:\n        if players and room(player) == room and (seen == 1 or (abs(dx(player)) <= 256 and abs(dy(player)) <= 80)):\n            seen = 1\n            goto prowl\n        goto idle\n\nstate prowl:                    # state 2: first turns to the player (animation 9) when they are behind it\n    velocity 0, vy\n    if players and facing_player == 0:\n        anim 9\n        goto prowl_turn\n    goto pace\n\nstate prowl_turn:\n    velocity 0, vy\n    if anim_done == 1:\n        turn\n        anim 1\n        goto pace\n\nstate pace:                     # its way: toward its start beyond 200 px, else random, never three times the same\n    if abs(dx(home)) > 200:\n        dir = sign(dx(home))\n    else:\n        if last1 != 0 and last1 == last2:\n            dir = 0 - last1\n        elif chance(50):\n            dir = -1\n        else:\n            dir = 1\n        last2 = last1\n        last1 = dir\n    pside = 1\n    if dx(player) < 0:\n        pside = -1\n    t = random(2, 3)\n    if dir == pside:\n        anim 0\n        v = spd\n    else:                       # backwards, still facing the player: animation 4 at half speed\n        anim 4\n        v = spd / 2\n    goto pacing\n\nstate pacing:\n    if not (players and room(player) == room):\n        seen = 0\n    velocity dir * v / 60, vy\n    if on_ground == 0:\n        velocity 0, vy\n        goto prowl\n    if players and room(player) == room and abs(dx(player)) <= 80 and abs(dy(player)) <= 70 and dx(player) * dir >= 0:\n        goto pace_end\n    if ledge_ahead == 1 or time_in_state >= t:\n        goto pace_end\n\nstate pace_end:                 # animation 1, 0.2 s (none on Hard)\n    velocity 0, vy\n    anim 1\n    if not hard_mode:\n        wait 0.2\n    goto attack\n\nstate attack:                   # state 3: a player in front within 80 px, else back to idle\n    velocity 0, vy\n    if not players or facing_player == 0 or abs(dx(player)) >= 80:\n        goto idle\n    anim 3\n    wait 1\n    anim 2\n    wait 1\n    anim 7\n    wait 0.8                    # 1 - 12 frames: the lunge\n    if dx(player) >= 0:\n        side = 1\n    else:\n        side = -1\n    lv = 119.88\n    goto lunge\n\nstate lunge:                    # 120 px/s ahead, slowing by 240 px/s each second\n    lv = max(lv - 239.76 * frame_time, 0)\n    velocity side * lv / 60, vy\n    if lv <= 0 and anim_done == 1:\n        goto idle\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its ledge check looks 60 px ahead the way it walks; the copy's looks just in front of its feet, so it stops a little closer to a ledge.",
+    "Its attack hurts through its own animations' attack boxes; the copy plays the animations and hurts by its body's touch."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PSanfauglir.md (decoded 2026-11-29)",
+    "0x88E11790 think: +17641 (OnDied s32) -> state 4; 1 -> 2 (or +17640 from OnDamaged s31), 2 -> 3, 3 -> 1",
+    "0x88E11B58 state 1 idle: stop, anim 1, RandFloat(0, 1) + 2 s, then 0x88E11920(256, 80, 0)",
+    "0x88E11920 sight: same room (+545 == +544), target handle, |dx| <= f1, |dy| <= f2, dx * f3 >= 0; latch +17642",
+    "0x88E11CB8 state 2 prowl: turn anim 9 if behind (dx * side < 0); |x - start(+17632)| > 200 -> toward start, else random 50% with history +17624/+17628; speed 29.97 (35.964 with s16 = Hard), anim 4 at half speed when backwards; floor probe +568 = dir*60, +572 = 4; RandFloat + 2 s; sight 0x88E11920(80, 70, vx); +600 == 0 stops; then anim 1, 0.2 s (not on Hard)",
+    "0x88E12098 state 3 attack: in front and |dx| < 80, anim 3 1.0 s, anim 2 1.0 s, anim 7: after [88E31454] = 1 - 12 * [88E310A0] (0x88E22E38) vx = side * 119.88, then -side * 239.76 per s to 0; ends when anim 7 is done and vx == 0",
+    "0x88E11890 its turn function (s186 + s178 on part 0, side +17608); 0x88E11728 activation: faces as placed, box from its sprite (+687), start +17632"
+  ]
+}

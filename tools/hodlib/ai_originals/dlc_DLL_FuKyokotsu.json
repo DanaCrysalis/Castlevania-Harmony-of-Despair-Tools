@@ -1,0 +1,70 @@
+{
+  "base": "DLL_FuKyokotsu",
+  "kind": "dlc",
+  "title": "Oxocutioner",
+  "summary": [
+    "One of three bosses that fight together (with Decapiclops and Chimyriad): at the start it measures its room and looks for the other two.",
+    "Waits until a player is in its room, then 1.5 s later starts pacing slowly (20 px/s) back and forth in the middle of the room; it never chases.",
+    "It carries floating souls (4 at first, 6 later); a used soul grows back after 3.8 s.",
+    "Every 1.5 s between attacks: if all its souls are in place it throws them (1.5 s wind-up, then it stands and sends one soul every 0.5 s toward a randomly picked player's side); otherwise it hops twice.",
+    "When a partner boss is defeated, its head flies over to the Oxocutioner over 9 s with sparkles and stays beside it, making it stronger (more souls).",
+    "With both partners' heads it adds a ground attack: every 3 s a 1.5 s wind-up, then over 5 s pillars burst from 16 spots across the floor in one of 4 patterns.",
+    "On death it flickers for 3 s with explosions, then bursts and disappears."
+  ],
+  "states": [
+    {
+      "name": "setup",
+      "what": "state 0: probes the walls around it in 8 px steps to find its room, sets 16 spots 32 px apart along the floor and its two turn points; looks up the Decapiclops and Chimyriad objects (10 tries each)"
+    },
+    {
+      "name": "wait",
+      "what": "state 1: does nothing until a player is in its room; then a 1.5 s pause (1.0 s on Hard) and it becomes active"
+    },
+    {
+      "name": "walk",
+      "what": "state 2: walks 20 px/s (40 on Hard) the way it faces and turns at two points inset from its room's walls (about 190 px in); stands still while throwing souls; picks its next attack every 1.5 s while none is going on"
+    },
+    {
+      "name": "souls",
+      "what": "soul attack: each soul gets a random target player (left or right of it) and one of 4 throw orders; 1.5 s wind-up while it keeps walking, then it stands and sends one soul every 0.5 s (6 beats), then 1 s more before it may pick again"
+    },
+    {
+      "name": "hop",
+      "what": "hop attack (when a soul is still growing back): 1.5 s later it jumps (250 px/s up), and 0.2 s after landing jumps again; it keeps walking meanwhile"
+    },
+    {
+      "name": "pillars",
+      "what": "only with both partners' heads: every 3 s (its own timer, beside the other attacks) 1.5 s wind-up, then over 5 s pillars (shot type 0, id 88) rise from the 16 floor spots at times from one of 4 tables"
+    },
+    {
+      "name": "absorb",
+      "what": "beside everything: when Decapiclops or Chimyriad is defeated, 9 s of sparkle effects (20, every 0.1 s), then that head shows beside it (32 px to the side, 48 px up) and follows it; its absorbed count goes up"
+    },
+    {
+      "name": "death",
+      "what": "state 3: 3 s of flickering with an explosion every 0.1 s at random spots near it, then a burst of 4 and it hides itself and the heads"
+    }
+  ],
+  "script": "# Oxocutioner (DLL_FuKyokotsu): its own AI, written down as far as the language goes\n# (docs/research/ai_copies/DLL_FuKyokotsu.md). Think 0x89211E18, state +17600: 0 setup 0x89211F78, 1 wait / 2 walk\n# 0x89212C68 + 0x89212408, 3 death (its own), 4 timed pause; heads and absorb 0x892136C0, souls 0x89213D48 every frame.\nstate setup:                    # state 0: (measures its room, finds its two partner bosses)\n    heads = 0                   # partner heads absorbed: no sensor for its partners (set by hand)\n    souls_ready = 1\n    spd = 0.33                  # 20 px/s, 40 on Hard\n    pause = 1.5\n    grow = 3.8                  # a thrown soul grows back after 3.8 s, 2.8 on Hard\n    if hard_mode:\n        spd = 0.67\n        pause = 1\n        grow = 2.8\n    move stop\n    goto wait\n\nstate wait:                     # state 1: until a player is in its room, then its start pause\n    move stop\n    if players and room(player) == room:\n        wait pause\n        goto walk\n\nstate walk:                     # state 2: walks; picks an attack every 1.5 s\n    move forward spd\n    if wall_ahead == 1:         # (its turn points: about 190 px inside its room's walls)\n        turn\n    if heads >= 2:\n        every 3:\n            # pillar attack 0x892129F0: 1.5 s wind-up, then pillars over 5 s (its own shot, type 0 id 88)\n            shoot \"oxocutioner pillar\"\n            say \"pillars\"\n    if souls_ready == 0 and time_since_throw >= grow:\n        souls_ready = 1\n    time_since_throw = time_since_throw + frame_time\n    if time_in_state >= 1.5:\n        if souls_ready == 1:\n            goto souls\n        else:\n            goto hop\n\nstate souls:                    # 0x89213140: targets picked, 1.5 s wind-up while walking\n    move forward spd\n    if wall_ahead == 1:\n        turn\n    time_since_throw = time_since_throw + frame_time\n    if time_in_state >= 1.5:\n        goto throw\n\nstate throw:                    # 0x892128C8: stands; one soul every 0.5 s, 6 beats, then 1 s\n    move stop\n    every 0.5:\n        shoot \"oxocutioner soul\"   # (its own soul, type 0 id 88)\n        beats = beats + 1\n    if beats >= 6:\n        wait 1\n        beats = 0\n        souls_ready = 0\n        time_since_throw = 0\n        goto walk\n\nstate hop:                      # 0x89212408: 1.5 s, then two hops (vy -250 px/s), the second 0.2 s after landing\n    move forward spd\n    if wall_ahead == 1:\n        turn\n    time_since_throw = time_since_throw + frame_time\n    if time_in_state >= 1.5:\n        jump 54\n        wait 0.2\n        goto hop_air\n\nstate hop_air:\n    move forward spd\n    if on_ground == 1:\n        wait 0.2\n        jump 54\n        wait 0.2\n        goto hop_air2\n\nstate hop_air2:\n    move forward spd\n    if on_ground == 1:\n        goto walk\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Its souls: floating soul objects around it, thrown one by one toward each target; they are a projectile of its own not yet in the copy's list, so the copy only stands still for the throw.",
+    "Its pillar attack (pillars of its own from 16 floor spots in 4 timed patterns): not in the copy's list either; the copy only marks the moment.",
+    "Absorbing the heads of the defeated Decapiclops and Chimyriad (sparkles, the heads following it, 2 more souls, the pillar attack unlocked): the copy can't see its partner bosses, so 'heads' must be set by hand.",
+    "Its room's size: it measures its room and turns about 190 px inside its walls; the copy turns only at walls.",
+    "Which souls are back (each grows back on its own timer) decides between souls and hops; the copy keeps one timer for all six.",
+    "Online play: the host picks its attacks and sends them to the other players' games; the copy's choices send nothing, as the AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FuKyokotsu.md (decoded 2026-11-29)",
+    "0x89211E18 think: state switch on +17600, then 0x892136C0 and 0x89213D48 every frame",
+    "0x89211F78 state 0: room probes in 8 px steps, 16 floor spots 32 px apart, partner lookup by name (DLL_FuDokugan, DLL_FuRyukibi)",
+    "0x89212C68 states 1/2: same room (+545 == +544) -> 1.5 s pause (1.0 on Hard); attack pick every 1.5 s (+17624), souls check over 6 slots, pillar timer 3 s (+17664) when +17756 > 1",
+    "0x89212408 walk: 20 / 40 px/s (Hard), turn points +17692 / +17696, hops vy -250 after 0.2 s, 2 hops (+17661)",
+    "0x89213140 soul targets and order (4 patterns), 0x892128C8 throws every 0.5 s, 6 beats, then 1.0 s",
+    "0x892129F0 / 0x89212B88 pillars: 5 s, 16 spots, shot type 0 id 88 via PushEffect 0x89216518",
+    "0x89213D48 souls grow back after 3.8 s (2.8 on Hard), slots 4 and 5 only after a head",
+    "0x892136C0 heads: 9 s sparkles (shot 0/89 every 0.1 s), heads at (-32*side, -48) and (32*side, -48), +17756 counts them",
+    "0x89211DC8 partner status blocks (+17728 / +17740); 0x892125C0 state 3 death: 30 x 0.1 s explosions"
+  ]
+}

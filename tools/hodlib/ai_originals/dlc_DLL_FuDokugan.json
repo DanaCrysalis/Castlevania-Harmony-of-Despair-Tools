@@ -1,0 +1,64 @@
+{
+  "base": "DLL_FuDokugan",
+  "kind": "dlc",
+  "title": "Decapiclops",
+  "summary": [
+    "One of three bosses that fight together (with Oxocutioner and Chimyriad): at the start it measures its room and looks for the other two.",
+    "It floats in place until a player is in its room, then after 1.5 s starts flying slowly side to side (60 px/s) across the room, bobbing 36 px up and down every 1.5 s.",
+    "It turns only at the edges of its room (16 px from the left wall, 32 px from the right); it never chases.",
+    "Each time its looking animation comes round it picks a random player, turns its eye to them and fires an eye shot straight at them.",
+    "When a partner boss is defeated, it absorbs that partner's head, and its eye shots get stronger.",
+    "With both partners' heads, every 15 s it also makes a sweep: it rises, then crosses the room at 90 px/s for 8 s dropping shots straight down every 0.4 s."
+  ],
+  "states": [
+    {
+      "name": "setup",
+      "what": "state 0: probes the walls in 8 px steps to find its room and its turn points; looks up the Oxocutioner and Chimyriad objects (10 tries each)"
+    },
+    {
+      "name": "wait",
+      "what": "state 1: visible and still until a player is in its room; then a 1.5 s pause (1.0 s on Hard) and it starts flying"
+    },
+    {
+      "name": "fly",
+      "what": "state 4: 60 px/s (80 on Hard) the way it faces, turning at its room's edges; its height bobs as sin(t / 1.5 s) x 36 px; when its animation reaches the look frame it picks a random player, turns its eye to them every 0.3 s, and 0.7 s into that frame fires an eye shot (shot type 0, id 86) aimed at them from 10 px ahead, 16 px below its centre"
+    },
+    {
+      "name": "sweep",
+      "what": "state 5, only after both heads: every 15 s, 1.5 s warning, 0.5 s pause, 1 s rise to the top of its bob, then 8 s across the room at 90 px/s (130 on Hard) turning at the edges, dropping a shot (type 0, id 86) every 0.4 s (0.3 s on Hard), then back to flying"
+    },
+    {
+      "name": "absorb",
+      "what": "beside everything: when a partner is defeated, sparkles for 9 s (one partner) or 4 s (the other), then its head shows and its absorbed count goes up (the eye shot's power flag goes 1, 17, 33)"
+    },
+    {
+      "name": "appear",
+      "what": "state 3 (materialises over 2 s, then 1 s) and state 2 (hidden) exist; none of its own code sends the message that leads to them (not read further)"
+    },
+    {
+      "name": "death",
+      "what": "state 6: its death sequence (not read in detail)"
+    }
+  ],
+  "script": "# Decapiclops (DLL_FuDokugan): its own AI, written down (docs/research/ai_copies/DLL_FuDokugan.md). Think 0x89191B68,\n# state +17600: 0 setup 0x89191D20, 1/2 wait 0x89192C68, 3 appear 0x891921A8, 4 fly 0x89192378, 5 sweep 0x89192668,\n# 6 death 0x891928E8 (its own), 7 move to a point 0x89192B88; heads and absorb 0x89193C10 every frame.\nstate setup:                    # state 0: no physics: its position is a base point plus its bob\n    gravity off\n    walls off\n    heads = 0                   # its partners' heads absorbed (the game tells it: no sensor, set by hand)\n    spd = 1                     # 60 px/s; 80 on Hard\n    pause = 1.5                 # its start pause; 1.0 s on Hard\n    gap = 0.4                   # the sweep's shots; 0.3 s on Hard\n    fast = 1.5                  # the sweep's speed, 90 px/s; 130 on Hard\n    if hard_mode == 1:\n        spd = 80 / 60\n        pause = 1\n        gap = 0.3\n        fast = 130 / 60\n    myroom = room\n    edge = 0\n    side = 1\n    if facing_player == 0:\n        side = -1\n    goto wait\n\nstate wait:                     # states 1/2: still until a player is in its room\n    velocity 0, 0\n    if players and room(player) == room:\n        goto start_fly\n\nstate start_fly:\n    velocity 0, 0\n    if time_in_state >= pause:\n        ph = 0\n        goto fly\n\nstate fly:                      # state 4: across its room, bobbing 36 px on a 1.5 s sine; turns at the room's edges\n    ph = ph + frame_time\n    velocity side * spd, 36 * 6.2832 / 1.5 * cos(ph * 240) / 60\n    if room != myroom or wall_ahead == 1:\n        if edge == 0:\n            edge = 1\n            side = 0 - side\n            turn\n    else:\n        edge = 0\n    every 1.5:\n        # its eye shot at a random player, on its look frame (type 0, id 86, not in the shot list yet: see the notes)\n        shoot \"dokugan eye\"\n        t = 0\n    if heads >= 2 and time_in_state >= 15:\n        goto sweep\n\nstate sweep:                    # state 5: a 1.5 s warning flying on, 0.5 s still, 1 s rise\n    ph = ph + frame_time\n    velocity side * spd, 36 * 6.2832 / 1.5 * cos(ph * 240) / 60\n    if time_in_state >= 1.5:\n        goto sweep_rise\n\nstate sweep_rise:\n    velocity 0, 0\n    if time_in_state >= 1.5:\n        goto sweep_go\n\nstate sweep_go:                 # 8 s across at 90 px/s, a shot straight down every 0.4 s\n    velocity side * fast, 0\n    if room != myroom or wall_ahead == 1:\n        if edge == 0:\n            edge = 1\n            side = 0 - side\n            turn\n    else:\n        edge = 0\n    every gap:\n        shoot \"dokugan eye\" angle -90\n        t = 0\n    if time_in_state >= 8:\n        ph = 0\n        goto fly\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its eye shot and the sweep's falling shots are its own projectile (not one of the shots the editor offers yet), aimed at a randomly picked player on its looking animation's frame; the copy fires nothing until it is added.",
+    "Absorbing the defeated Oxocutioner's and Chimyriad's heads (sparkles, stronger shots, the sweep unlocked): the copy can't tell when its partners die, so 'heads' must be set by hand.",
+    "It turns 16 px (left) and 32 px (right) before its room's walls, measured at the start; the script turns where its room ends or at a wall.",
+    "The 1 s rise before the sweep (to the top of its bob) is a pause in the script.",
+    "Turning only its eye toward its target while it keeps flying the other way.",
+    "Online play: the host picks targets and moves and sends them to the others; the copy's choices send no messages."
+  ],
+  "sources": [
+    "0x89191B68 think: state switch on +17600; position = base +17640/+17644 + offset +17648/+17652 each frame",
+    "0x89191D20 state 0: room probes in 8 px steps, turn points +17772 / +17776, partner lookup by name (DLL_FuKyokotsu, DLL_FuRyukibi)",
+    "0x89192C68 states 1/2: same room (+545 == +544) -> move message, 1.5 s (1.0 on Hard) then state 4; every 15 s (+17680) with +17704 > 1 -> sweep after 1.5 s",
+    "0x89192378 state 4: 60 / 80 px/s, bob sin(2 pi t / 1.5) x 36, look frame 5: eye turn every 0.3 s, shot after 0.7 s",
+    "0x89193558 random target pick, 0x89193788 eye shot type 0 id 86 (power flag 1 / 17 / 33 by heads)",
+    "0x89192668 state 5 sweep: 0.5 s, 1 s rise, 8 s at 90 / 130 px/s, 0x89193938 shot 0/86 every 0.4 / 0.3 s",
+    "0x89192B88 state 7: eases to a target point over +17888 s",
+    "0x89193C10 heads: sparkles 9 s / 4 s, +17704 counts them",
+    "docs/research/ai_copies/DLL_FuDokugan.md"
+  ]
+}

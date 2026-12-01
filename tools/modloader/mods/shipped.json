@@ -1,0 +1,74 @@
+{
+ "format": 1,
+ "mods": {
+  "charlotte-jump-kick": {
+   "uuid": "ca96b9bd-05e7-59b9-a027-118a91bd7e61",
+   "version": 4,
+   "privileged": []
+  },
+  "charlotte-triple-jump": {
+   "uuid": "448a435e-cb8a-5b3b-b8c0-5373e1d85cae",
+   "version": 5,
+   "privileged": [
+    "needs:code-patch"
+   ]
+  },
+  "collision-shapes": {
+   "uuid": "0269e513-dc78-5ec0-896b-21ec5404af07",
+   "version": 8,
+   "privileged": []
+  },
+  "cotm-enemies": {
+   "uuid": "df6aba9f-4ba9-5eed-968b-bc070f0fe895",
+   "version": 4,
+   "privileged": [
+    "enemy-kit",
+    "kit-recipe:cotm-bomber-art",
+    "kit-recipe:cotm-cerberus-art",
+    "kit-recipe:cotm-voice-banks",
+    "kit-recipe:cotm-worm-art"
+   ]
+  },
+  "familiars": {
+   "uuid": "8c2f6b14-9eed-5c18-b1d1-76cce0d910d0",
+   "version": 8,
+   "privileged": []
+  },
+  "glyphs": {
+   "uuid": "9e10c84c-f890-58aa-b863-e1243c9c6b46",
+   "version": 7,
+   "privileged": []
+  },
+  "nathan": {
+   "uuid": "bdfa65ec-5776-56e0-aff3-5faf57048e5b",
+   "version": 7,
+   "privileged": []
+  },
+  "shield-rod": {
+   "uuid": "f1e44835-7d51-5ac2-8150-fc467dbe4b53",
+   "version": 7,
+   "privileged": []
+  },
+  "sound-heap": {
+   "uuid": "75731f05-3129-53d0-b26a-d0a4a71f6d92",
+   "version": 4,
+   "privileged": [
+    "needs:code-patch"
+   ]
+  },
+  "survival-arena": {
+   "uuid": "131f25c7-ad81-5d56-90fa-abfdab4e49ea",
+   "version": 3,
+   "privileged": [
+    "needs:survival-arena"
+   ]
+  },
+  "time-limit": {
+   "uuid": "c1aecf54-2b89-568d-bb23-656c766fd572",
+   "version": 1,
+   "privileged": [
+    "needs:stage-time"
+   ]
+  }
+ }
+}

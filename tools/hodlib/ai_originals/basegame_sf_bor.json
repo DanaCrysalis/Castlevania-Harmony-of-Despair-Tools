@@ -1,0 +1,50 @@
+{
+  "base": "sf_bor",
+  "kind": "basegame",
+  "title": "Ghost",
+  "summary": [
+    "Appears where it is placed with a sound and fades in over about 4 seconds.",
+    "Drifts about at random near its spawn point (it steers back once it is more than 64 px away), passing through walls.",
+    "Once fully visible, it notices a player in front of it within 100 px across and 100 px up or down.",
+    "Then it homes in on that player through walls, its heading turning gradually toward them (a new small turn picked every 50 frames): 20 px/s, up to twice that when close (30 px/s and sharper turns on Hard).",
+    "When hit it is pushed away at twice its speed, slowing back to its normal speed over half a second, then chases again (a player within 200 px) or drifts.",
+    "It never stops chasing once it has noticed someone, and hurts only by touch."
+  ],
+  "states": [
+    {
+      "name": "appear",
+      "what": "state 0: sound 61, animation 1 looped, its spawn point and a start heading; it starts invisible"
+    },
+    {
+      "name": "drift",
+      "what": "state 1: fades in (alpha +60 a second); moves at its speed along a heading nudged at random every frame, steered back toward its spawn point beyond 64 px; once fully visible a player in front within 100 px (and 100 px up or down) starts the chase"
+    },
+    {
+      "name": "chase",
+      "what": "state 2: every 50 frames it faces the player and picks a small turn toward the player's side (0..0.02 per axis, 0.04 on Hard); every frame its heading turns by it; speed 20 px/s (30 on Hard), times 2 - d/150 closer than 150 px"
+    },
+    {
+      "name": "recoil",
+      "what": "state 3, when hurt: pushed along the hit's direction at twice its speed, slowing to its speed over 30 frames; then chase when a player is within 200 px, else drift"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4: sound 56, an effect, a rising effect object and a flash, then it is removed"
+    }
+  ],
+  "script": "# Ghost (sf_bor): its own think, states 0-3 below (docs/research/ai_copies/sf_bor.md). No collision of its own: it\n# floats through walls. Speeds in px/s (the script divides by 60); its heading (ux, uy) is a unit vector it turns.\nstate appear:                   # state 0: its sound, animation 1, a start heading; invisible at first\n    sound 61   # SE_EN_GHOST_SHUTSUGEN\n    anim 1\n    ux = 1\n    uy = 0\n    if facing_player == 0:\n        ux = -1\n    alpha = 0\n    opacity 0\n    base = 20                   # its speed: 20 px/s, 30 on Hard\n    n = 0.02                    # its turn per frame: up to 0.02 per axis, 0.04 on Hard\n    if hard_mode:\n        base = 30\n        n = 0.04\n    goto drift\n\nstate drift:                    # state 1: fades in, drifts at random near its spawn point\n    if hit:\n        goto recoil\n    alpha = min(255, alpha + 60 * frame_time)\n    opacity alpha * 100 / 255\n    nx = random(0 - n, n)\n    ny = random(0 - n, n)\n    if distance(home) > 64:     # too far from its spawn point: its nudges point home\n        nx = abs(nx) * sign(dx(home))\n        ny = abs(ny) * sign(dy(home))\n    ux = ux + nx\n    uy = uy + ny\n    l = sqrt(ux * ux + uy * uy)\n    ux = ux / l\n    uy = uy / l\n    velocity ux * base / 60, uy * base / 60\n    if ux > 0:\n        face right\n    else:\n        face left\n    # fully visible: a player in front of it within 100 px across and 100 px up or down\n    if alpha >= 255 and players and facing_player and abs(dx(player)) < 100 and abs(dy(player)) < 100:\n        k = 50\n        goto chase\n\nstate chase:                    # state 2: homes in, its heading turning gradually toward the player\n    if hit:\n        goto recoil\n    if not players:\n        goto drift\n    k = k + frame_time * 60\n    if k >= 50:                 # every 50 frames: faces the player, picks its turn toward the player's side\n        k = 0\n        face player\n        nx = random(0, n) * sign(dx(player))\n        ny = random(0, n) * sign(dy(player))\n    ux = ux + nx\n    uy = uy + ny\n    l = sqrt(ux * ux + uy * uy)\n    ux = ux / l\n    uy = uy / l\n    d = distance(player)\n    s = base\n    if d < 150:                 # closer than 150 px: up to twice as fast\n        s = base * (2 - d / 150)\n    velocity ux * s / 60, uy * s / 60\n\nstate recoil:                   # state 3: pushed off at twice its speed, slowing to its speed over 30 frames\n    if time_in_state == 0 or rl == 0:\n        rx = 0 - dx(player)     # (the original is pushed along the hit's own direction)\n        ry = 0 - dy(player)\n        rl = sqrt(rx * rx + ry * ry)\n        if rl == 0:\n            rx = 1\n            rl = 1\n        rx = rx / rl\n        ry = ry / rl\n    s = 2 * base - time_in_state * 60 * base / 30\n    velocity rx * s / 60, ry * s / 60\n    if s <= base:\n        rl = 0\n        if players and abs(dx(player)) < 200 and abs(dy(player)) < 200:\n            k = 50\n            goto chase\n        goto drift\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "When hit it is pushed along the direction of the blow itself; the copy is pushed straight away from the player.",
+    "Its drift's random nudges and the spot it starts its heading from are written from an outline of its code: the copy wanders near its spawn point the same way, not move for move.",
+    "Its way of staying near its spawn point also looks at the kind of map cell under it; the copy only keeps within 64 px."
+  ],
+  "sources": [
+    "docs/research/ai_copies/sf_bor.md (decoded 2026-11-29: speeds, the Hard values, the chase's turn, the recoil, sounds)",
+    "0x82352AE8 think (state +0xF3A4: 0 start 0x82353F90, 1 drift 0x823533B8, 2 chase 0x82352F84, 3 recoil 0x82352E08, 4 death, 5 remove); speed f24 = 20.0, 30.0 when sub_82223348()+0xFC4",
+    "chase: every 50 frames sub_82242A88 faces the target, nudges RandFloat(0, 0.02) (0.04 on Hard) signed toward the target into +0xF3C0/+0xF3C4, added to its heading +0xF3B8 and normalised (sub_82454930) every frame; speed +0xF3DC = 20 x (2 - d/150) under 150 px; velocity +0x80",
+    "recoil: push vector +0x1B4/+0x1B8 into +0xF3B8; speed 2 x f24 - frames x f24/30 down to f24; vt+0xB0 box 200 -> state 2, else 1",
+    "sounds: 61 at its start (0x82353FE4), 56 at its death (0x82352BE8); vt 0x821E4F28 (vt+0x68 0x823526E8, vt+0x88 0x823548C0)",
+    "docs/research/ENEMY_AI.md 4.5 (face-helper class, no collision of its own)"
+  ]
+}

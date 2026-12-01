@@ -1,0 +1,55 @@
+{
+  "base": "boosk",
+  "kind": "basegame",
+  "title": "Spittle Bone",
+  "summary": [
+    "Crawls slowly (60 px a second, or its \"Speed\" setting x 60 for 2-8) along the surface it was placed on: the floor below its spot, the ceiling above it (\"Hang\") or the wall to its right (\"Cling\").",
+    "At every corner it goes round, onto the next wall, ceiling or floor, so it circles a block or platform for ever; its picture is never turned round.",
+    "It never looks for players. With the level editor's \"Spit\" box set it swings its head from side to side (+-45 degrees) for 2 s every 7 s, the first time 5-10 s after it appears, spitting a stream held at its mouth while it swings; without the box it never spits and hurts only by touch.",
+    "Our script crawls it along the floor or ceiling it starts on and sends it back the other way where it would go round a corner: a rough stand-in."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "its activation (its own code) finds the floor below, the ceiling above (\"Hang\", asked first) or the wall to its right (\"Cling\"), puts it there and turns its parts to the surface; its speed from \"Speed\""
+    },
+    {
+      "name": "floor",
+      "what": "state 1: crawls along a floor its own side's way, over slopes; goes round onto walls at edges and corners (its own cell queries)"
+    },
+    {
+      "name": "ceiling",
+      "what": "state 2: the same upside down along a ceiling"
+    },
+    {
+      "name": "walls",
+      "what": "states 3 / 4: the same up or down a wall"
+    },
+    {
+      "name": "slopes",
+      "what": "states 5 / 6: crawling over slopes"
+    },
+    {
+      "name": "head shake (its own code)",
+      "what": "only with \"Spit\": after a start delay of 5-10 s, swings its head +-45 degrees at 90 degrees a second for 2 s holding its spit at its mouth, eases the head back over 1 s and waits 5 s"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 7 -> 8: its death"
+    }
+  ],
+  "script": "# Spittle Bone (boosk): its own AI, written down (docs/research/ai_copies/boosk.md). Its think 0x822F7968 switches on\n# its state +0xF3A4 (1 floor, 2 ceiling, 3 / 4 walls, 5 / 6 slopes, 7 death). It has no collision of its own: its code\n# follows the surface cell by cell and rounds every corner onto the next wall, ceiling or floor, its parts turned to\n# the surface. Its picture is never turned round. Its activation (its own code) puts it on the floor below, the\n# ceiling above (\"Hang\") or the wall to its right (\"Cling\") and turns its parts to that surface.\n# Our language has no cell query to follow a wall or a ceiling, so here it crawls along the surface it starts on and\n# goes back the other way (still not turned round) where its own code would go round a corner.\n# Its head shake and spit are its own (attack own 1, with its Spit box on); its timing is:\n#   first 5-10 s (RandInt(50, 100) x 0.1) after it appears, then every 7 s: its head swings +-45 degrees at 90 degrees\n#   a second for 2 s with its spit held at its mouth, then eases back over 1 s and waits 5 s.\nstate start:\n    spit = placement(4)\n    st = 0\n    next = randint(50, 100) * 0.1\n    spd = 1                        # +0xF3E4: 60 px/s, or \"Speed\" x 60 for 2-8\n    if placement(1) >= 2 and placement(1) <= 8:\n        spd = placement(1)\n    if placement(2) == 1:          # \"Hang\" (asked first): on the ceiling (state 2)\n        goto ceiling\n    if placement(3) == 1:          # \"Cling\": on a wall (states 3 / 4)\n        goto wall\n    goto floor\n\nstate floor:                       # state 1: along the floor its own side (+0xF3B4) says\n    st = st + frame_time\n    if spit and st >= next:\n        attack own 1                 # its head shake: its spit at its mouth, swung +-45 degrees for 2 s\n        st = 0\n        next = 7\n    move forward spd\n    if wall_ahead or ledge_ahead:  # (its own code climbs the wall / goes down over the edge here)\n        turn                       # (the AI's side only: its picture is never turned)\n\nstate ceiling:                     # state 2: upside down along the ceiling\n    st = st + frame_time\n    if spit and st >= next:\n        attack own 1                 # its head shake: its spit at its mouth, swung +-45 degrees for 2 s\n        st = 0\n        next = 7\n    move forward spd\n    if wall_ahead:                 # (its own code goes down the wall here; at the ceiling's end it goes round it)\n        turn\n\nstate wall:                        # states 3 / 4: up or down the wall; the copy can't follow a wall: it holds on\n    st = st + frame_time\n    if spit and st >= next:\n        attack own 1                 # its head shake: its spit at its mouth, swung +-45 degrees for 2 s\n        st = 0\n        next = 7\n    move stop\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Crawling on walls and ceilings and going round corners: our AI language can't follow a surface cell by cell, so the copy crawls along the floor or ceiling it starts on and goes back the way it came where it would round a corner; on a wall (\"Cling\") it holds still.",
+    "Its parts are turned to the surface it crawls on by its own code; the copy keeps the turn its start gave it.",
+    "Its head shake and spit (the \"Spit\" box) are left to its own code (attack own 1, only beside its own AI), and turning only its head is beyond the language."
+  ],
+  "sources": [
+    "docs/research/ai_copies/boosk.md (decoded 2026-11-29: placement, speed, start surface, the head shake and the spit)",
+    "0x822FA208 placement (+0xF3E0 speed nibble, +0xF3AC Hang, +0xF3AD Cling, +0xF3B0 Spit x 128); 0x822F70C0 vt+8 (+0xF3E4 = 60 x n for n 2..8, else 60)",
+    "0x822FA258 start surface (ceiling, wall, floor); 0x822F7968 think: states 1-7 on +0xF3A4, spit gate 0x822F79A8..0x822F79D4",
+    "0x822FCD58 head shake (+0xF3A8 sub-states 0-3, 5.0 s wait, 2.0 s swing, +-pi/4 at pi/2 rad/s, 1 s ease back); 0x822F7658 vt+0x6C the spit (0x1B0-byte shot via sub_8249A4C8, held at its mouth)",
+    "docs/research/ENEMY_AI.md 4.5 (boosk never turned; no collision of its own) and the round 56 placement details"
+  ]
+}

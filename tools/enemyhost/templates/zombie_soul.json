@@ -1,0 +1,12 @@
+{"schema": "hod-enemy-template/1", "name": "zombie_soul", "kind": "shot",
+ "vt_slots": 356,
+ "module": {"file": "dllshotSoulFCzombi.dll", "package": "B7ED140B15B0633AF9A9CDC03BA3FCDCAE40188D58", "path": "dll/shot/dllshotSoulFCzombi.dll",
+            "sha256": "593969fbfbe62449385e7ca64372e813ddd81250beb576f2526e0c5338d80e3b"},
+ "sources": ["tools/cotmmodule/src/pworm_soul.cpp, cotm_orb_spell.h End (timer +0x320 past its limit +0x32C, facing +0x324, state +0x318)",
+             "its \"end now\": vtable s16 (+0x12038)"],
+ "think": "0x11D38", "think_words": ["0x7D8802A6", "0x480072CD", "0xDBE1FFD0", "0x9421FF70", "0x81630000", "0x7C7F1B78", "0xFFE00890", "0x816B01C0"],
+ "end_now": 16,
+ "pointers": {"layer": "0x258"}, "sprite": "layer", "extra_layers": "0x268",
+ "fields": {"state": ["i32", "0x318"], "timer": ["f32", "0x320"], "facing": ["f32", "0x324"], "limit": ["f32", "0x32C"]},
+ "signs": {"dir": "facing"},
+ "recipes": {"end": {"repeat": "each_think", "lines": ["vel_x set 0", "vel_y set 0", "timer copy limit 1"]}}}

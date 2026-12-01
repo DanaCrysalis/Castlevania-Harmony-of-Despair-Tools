@@ -1,0 +1,16 @@
+# Enemy Maker > Colours, row 0: colour number, colour, what it is for
+ 1 #1c1224 outline
+ 2 #a8875a wax shade
+ 3 #e2cc98 wax
+ 4 #fff4d6 wax light
+ 5 #3b2a22 wick
+ 6 #c8281c flame red
+ 7 #f27a1a flame orange
+ 8 #ffd23c flame yellow
+ 9 #fffbd0 flame core
+10 #3a0c46 eye
+11 #7a4a18 brass dark
+12 #c99032 brass
+13 #f6d676 brass light
+14 #8a6a44 leg wax
+15 #ff4a2a ember

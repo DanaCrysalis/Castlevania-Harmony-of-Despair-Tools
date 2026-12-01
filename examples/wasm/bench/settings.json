@@ -1,0 +1,1 @@
+{"lead_frames": 180, "gap_frames": 120, "window_frames": 300, "reps": 1, "int_iters": 6000, "float_iters": 4000, "array_n": 1500, "sort_n": 64, "calls": 2000, "div_iters": 200, "only": 0}

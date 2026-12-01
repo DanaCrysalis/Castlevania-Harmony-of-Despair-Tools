@@ -1,0 +1,384 @@
+"""Character seats: the game ids 12-15 the Mod Loader hands to new characters at each start, by character UUID
+(docs/research/CHARACTER_SLOTS_DESIGN.md §3, piece S1; the user's decisions CS-1..CS-4).
+
+Id 16 is the base game's Axe Armor (hidden from the select list, refused by the equipment readers), so the seats are
+12, 13, 14 and 15: four. A character is an entry of its mod's "characters" block (manifest S2) with its own UUID; every
+key here is that UUID, names are display text only.
+
+The rule (per start, deterministic from the set of characters that are on, the same on every PC with that set):
+  1. a pinned character takes its pin (Nathan: 12, for the next release only); a pin's seat is kept for it whether
+     its mod is on or off;
+  2. every other character, in UUID order (the 128-bit value, not the mod order), takes its entry's preferred
+     "seat" when that is free, otherwise the lowest free seat; nothing from this PC's history goes in;
+  3. a mod is seated whole or not at all: mods are taken in the order of their first character's UUID, and each one
+     joins only when steps 1-2 over the mods taken so far plus it give every character a seat; a mod that doesn't
+     fit is incompatible for this start (never silently dropped), and a later mod that fits still joins. The seats
+     are steps 1-2 over the mods that joined, so they depend only on the set that is on.
+
+A mod refers to a character wherever it writes a number (recipe params, feature settings, behaviour rows):
+{"character": "<uuid>", "as": "id" | "bit" | "index" | "base"} (+ "plus": n with "base"; "name" for messages; a
+reference to another mod's character gives "tested": the seat it was made with). "id" is the seat (12-15), "bit" the
+equipment-permission bit 1 << (id - 1), "index" id - 1 (save rows, menu art NN), "base" the seat's player-module
+image base (+ "plus": a vtable's offset in the module). Seats.resolve gives this start's numbers (hodmod check(slots=));
+probe gives the numbers the mod was made with.
+
+identity.json "numbers"."character" = {uuid: seat} of this start (record(), at before_start with Catalog.update): for
+display and the build caches only. The save move (S6) never reads it: each save's holder comes from that save's own
+snapshot.
+"""
+import uuid
+
+from . import identity
+
+KIND = "character"                 # (the identity.json "numbers" kind and the catalog's kind word)
+SEATS = (12, 13, 14, 15)           # (16 is Axe Armor's: CHARACTER_SLOTS §2)
+FIRST, LAST = SEATS[0], SEATS[-1]
+BASES = {12: 0x836C0000,           # (Nathan's image base: nathanmodule.IMAGE_BASE, nathan.h)
+         13: 0x85700000, 14: 0x85900000, 15: 0x85B00000}   # (the pool, §4: 0x85700000 + (seat - 13) * 0x200000)
+SLOT_SIZE = 0x200000               # (one pool slot: the largest official player image and its call table)
+AS = ("id", "bit", "index", "base")
+REF_KEYS = {"character", "as", "plus", "name", "tested"}
+ENTRY_KEYS = {"uuid", "name", "seat", "pin"}   # (what this module reads of a "characters" entry; the rest is S2's)
+MAX_PER_MOD = len(SEATS)
+MAX_NAME = 80
+
+NATHAN = "6e55c659-a89a-5382-a312-6a40a141cc7b"   # (Nathan's character: v5(his mod bdfa65ec-..., "character/nathan");
+#                                                   stored as it is, make_hodmods keeps the same value, S2)
+PINS = {NATHAN: 12}                # (built-in characters only; Nathan's for the next release only, then per start: S9)
+PIN_UNTIL = "the next release after 0.5.5-SUPERALPHA"
+
+
+class SeatError(ValueError):
+    pass
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _check_pins():
+    seats = list(PINS.values())
+    if len(set(seats)) != len(seats) or any(s not in SEATS for s in seats) or \
+            any(identity.parse(u) != u for u in PINS):
+        raise SeatError("charseats.PINS: each pin is one seat 12-15, one character per seat, canonical uuids")
+
+
+_check_pins()
+
+
+def free_seats():
+    """The seats no pin holds (13-15 while Nathan is pinned)."""
+    return [s for s in SEATS if s not in PINS.values()]
+
+
+def _seat_range(seats):
+    if not seats:
+        return "none"
+    return "%d-%d" % (seats[0], seats[-1]) if seats == list(range(seats[0], seats[-1] + 1)) else \
+        ", ".join(map(str, seats))
+
+
+# ------------------------------------------------------------------ a mod's characters
+def parse_block(v, what="characters", builtin=False):
+    """[{"uuid", "name", "seat" (preferred, or None), "pin" (or None)}] from a mod's "characters" block (a list of
+    entries). Reads uuid (required), name (display text), seat (preferred, 12-15) and pin (built-in mods only, and only
+    the pin charseats.PINS gives that UUID); the entry's other keys (its package and def recipe, S2) are the caller's.
+    SeatError on any refusal."""
+    if not isinstance(v, list) or not v:
+        raise SeatError("%s is a list of characters" % what)
+    if len(v) > MAX_PER_MOD:
+        raise SeatError("%s: a mod adds at most %d characters (there are %d seats, %s)" % (
+            what, MAX_PER_MOD, len(SEATS), _seat_range(list(SEATS))))
+    out = []
+    for i, e in enumerate(v):
+        w = "%s entry %d" % (what, i + 1)
+        if not isinstance(e, dict):
+            raise SeatError("%s is an object" % w)
+        if "uuid" not in e:
+            raise SeatError("%s has no uuid (each character has its own)" % w)
+        try:
+            u = identity.parse(e["uuid"], w + " uuid")
+        except identity.IdentityError as err:
+            raise SeatError(str(err)) from None
+        name = e.get("name", "")
+        if not isinstance(name, str) or len(name) > MAX_NAME:
+            raise SeatError("%s: name is text of at most %d characters" % (w, MAX_NAME))
+        seat = e.get("seat")
+        if seat is not None and (not _int(seat) or seat not in SEATS):
+            raise SeatError("%s: seat is the preferred id, %s (16 is Axe Armor's)" % (w, _seat_range(list(SEATS))))
+        pin = e.get("pin")
+        if pin is not None:
+            if not builtin:
+                raise SeatError("%s: pin is for the built-in characters only" % w)
+            if PINS.get(u) != pin:
+                raise SeatError("%s: pin %r is not this character's (charseats.PINS gives it %s)" % (
+                    w, pin, PINS.get(u, "none")))
+        out.append({"uuid": u, "name": name.strip(), "seat": seat, "pin": pin})
+    try:
+        identity.check_unique([(c["uuid"], c["name"] or "entry %d" % (i + 1)) for i, c in enumerate(out)], what)
+    except identity.IdentityError as err:
+        raise SeatError(str(err)) from None
+    return out
+
+
+def _label(c):
+    return c.get("name") or identity.short(c["uuid"])
+
+
+# ------------------------------------------------------------------ one start's seats
+class Seats:
+    """One start's seats: at {character uuid: seat}, characters {uuid: entry}, owner {uuid: mod uuid}, mod_ids
+    {mod uuid: mod id or title} (messages), errors {mod uuid: why it can't be on this start}, notes {mod uuid: [text]}
+    (a preferred seat it didn't get)."""
+
+    def __init__(self):
+        self.at, self.characters, self.owner, self.mod_ids = {}, {}, {}, {}
+        self.errors, self.notes = {}, {}
+
+    def numbers(self):
+        """{uuid: seat}, ordered by seat: identity.json "numbers"."character" for this start."""
+        return dict(sorted(self.at.items(), key=lambda kv: (kv[1], kv[0])))
+
+    def holder(self, seat):
+        return next((u for u, s in self.at.items() if s == seat), None)
+
+    def info(self, u):
+        s = self.at[identity.parse(u)]
+        return {"uuid": identity.parse(u), "seat": s, "id": s, "bit": 1 << (s - 1), "index": s - 1,
+                "base": BASES[s]}
+
+    def resolve(self, v, mod_uuid, characters, what):
+        """v with every character reference replaced by this start's number (item references are left for itemslots).
+        mod_uuid / characters: the referring mod and its parsed block (None: it adds none). SeatError when a
+        referenced character has no seat on this start."""
+        own = {c["uuid"] for c in characters or []}
+
+        def fn(ref):
+            u, as_, plus, _t = _ref_parts(ref, characters, what)
+            if u not in self.at:
+                raise SeatError("%s: the character %s has no seat on this start (%s)" % (
+                    what, _ref_name(ref, u), "this mod can't be on" if u in own else "its mod is off or not added"))
+            return value(self.at[u], as_, plus)
+        return walk(v, fn)
+
+
+def assign(wanted, known=None):
+    """wanted: [(mod uuid, mod id or title, [character])] of the mods that are on and otherwise compatible (characters
+    as parse_block gives them; the order does not matter). known: the catalog (identity.Catalog) or None: a character
+    UUID it knows as another kind is refused. -> Seats."""
+    s = Seats()
+    mods = {}
+    for mod_uuid, mod_id, chars in wanted:
+        mod_uuid = identity.parse(mod_uuid, "mod uuid")
+        if mod_uuid in mods:
+            raise SeatError("mod %s is given twice" % identity.short(mod_uuid))
+        mods[mod_uuid] = [dict(c, uuid=identity.parse(c["uuid"], "character uuid")) for c in chars or []]
+        s.mod_ids[mod_uuid] = mod_id
+    by_char = {}
+    for mod_uuid in sorted(mods, key=lambda u: uuid.UUID(u).int):
+        for c in mods[mod_uuid]:
+            if c["uuid"] == mod_uuid:
+                s.errors.setdefault(mod_uuid, "its character %s has the mod's own uuid" % _label(c))
+            by_char.setdefault(c["uuid"], []).append(mod_uuid)
+            if known is not None and known.kind(c["uuid"]) not in (None, KIND):
+                s.errors.setdefault(mod_uuid, "its character %s has the uuid of %s \"%s\" (a uuid copied onto "
+                                    "another thing)" % (_label(c), known.kind(c["uuid"]),
+                                                        known.name(c["uuid"]) or "?"))
+            if PINS.get(c["uuid"]) != c.get("pin"):   # (a pin only from its built-in mod's entry: parse_block)
+                s.errors.setdefault(mod_uuid, "its character %s %s" % (_label(c), "claims pin %s" % c["pin"]
+                                    if c.get("pin") is not None else "has the uuid of a built-in character"))
+    for cu, ms in by_char.items():   # (two mods with one character: a copy; neither runs until one is off)
+        if len(ms) > 1:
+            names = [str(s.mod_ids[m]) for m in ms]
+            for m in ms:
+                s.errors.setdefault(m, "its character %s is also in %s (one character, two mods: turn one off)" % (
+                    identity.short(cu), " and ".join(n for n, x in zip(names, ms) if x != m)))
+    full, ok = [], {}
+    for m in sorted((m for m in mods if m not in s.errors and mods[m]),   # (rule step 3: whole mods, in the order of
+                    key=lambda m: min(uuid.UUID(c["uuid"]).int for c in mods[m])):   # their first character's UUID)
+        if _place(dict(ok, **{m: mods[m]}))[1] is None:
+            ok[m] = mods[m]
+        else:
+            full.append(m)
+    at = _place(ok)[0]
+    holders = ", ".join(_holders(mods, at))
+    for m in full:   # (the message names this start's final holders)
+        s.errors[m] = "all character seats (%s) are in use by %s: turn one off" % (_seat_range(free_seats()), holders)
+    s.at = at
+    for m, cs in mods.items():
+        if m in s.errors:
+            continue
+        for c in cs:
+            s.characters[c["uuid"]], s.owner[c["uuid"]] = c, m
+            if c.get("seat") is not None and at[c["uuid"]] != c["seat"] and c["uuid"] not in PINS:
+                other = next((x for x, n in at.items() if n == c["seat"]), None)
+                s.notes.setdefault(m, []).append("%s is on seat %d: its preferred seat %d is %s" % (
+                    _label(c), at[c["uuid"]], c["seat"], "kept for %s" % _pin_name(c["seat"])
+                    if c["seat"] in PINS.values() else "held by %s" % _label(_entry(mods, other))))
+    return s
+
+
+def _entry(mods, u):
+    return next((c for cs in mods.values() for c in cs if c["uuid"] == u), {"uuid": u, "name": ""})
+
+
+def _pin_name(seat):
+    u = next(x for x, n in PINS.items() if n == seat)
+    return "Nathan" if u == NATHAN else identity.short(u)
+
+
+def _place(mods):
+    """({character uuid: seat}, the mod of the first character in UUID order left without a seat, or None) for mods
+    {mod uuid: [character]}: rule steps 1 and 2."""
+    at = {}
+    taken = set(PINS.values())       # (a pin's seat is its character's, on or off)
+    rest = []
+    for m, cs in mods.items():
+        for c in cs:
+            if c["uuid"] in PINS:
+                at[c["uuid"]] = PINS[c["uuid"]]
+            else:
+                rest.append((uuid.UUID(c["uuid"]).int, c, m))
+    for _n, c, m in sorted(rest, key=lambda r: r[0]):
+        free = [x for x in SEATS if x not in taken]
+        if not free:
+            return at, m
+        seat = c["seat"] if c.get("seat") in free else free[0]
+        at[c["uuid"]] = seat
+        taken.add(seat)
+    return at, None
+
+
+def _holders(mods, at):
+    names = {}
+    for cs in mods.values():
+        for c in cs:
+            names[c["uuid"]] = _label(c)
+    return [names.get(u, identity.short(u)) for u, _s in sorted(at.items(), key=lambda kv: kv[1])] or ["nobody"]
+
+
+def moved(previous, seats):
+    """[(uuid, old seat, new seat)] of the characters whose seat differs from `previous` ({uuid: seat}, e.g. the last
+    start's numbers.character): for the details pane and the build caches. A character new this start is not listed."""
+    out = []
+    for u, s in seats.numbers().items():
+        old = (previous or {}).get(u)
+        if _int(old) and old != s:
+            out.append((u, old, s))
+    return out
+
+
+def record(path, seats):
+    """identity.json: numbers.character = this start's seats, and each seated character seen in the catalog (kind
+    "character", owner its mod). Catalog.update (other tools write "numbers" too). Run at before_start only; a scan
+    computes without writing. Returns the saved catalog. IdentityError when the catalog can't be read or written."""
+    nums = seats.numbers()
+
+    def fn(c):
+        n = c.other.get("numbers") if isinstance(c.other.get("numbers"), dict) else {}
+        c.other["numbers"] = dict(n, **{KIND: nums})
+        for u in nums:
+            c.see(u, KIND, seats.characters.get(u, {}).get("name", ""), owner=seats.owner.get(u))
+    return identity.Catalog.update(path, fn)
+
+
+# ------------------------------------------------------------------ references
+def is_ref(v):
+    """A character reference: a dict whose "character" is text and that is no item reference (a key it doesn't know
+    is refused by _ref_parts, not passed over as plain data)."""
+    return isinstance(v, dict) and isinstance(v.get("character"), str) and "item" not in v
+
+
+def has_refs(v):
+    if is_ref(v):
+        return True
+    if isinstance(v, dict):
+        return any(has_refs(x) for x in v.values())
+    if isinstance(v, list):
+        return any(has_refs(x) for x in v)
+    return False
+
+
+def walk(v, fn):
+    """v with fn(ref) in place of each character reference (anything else, item references included, as it is)."""
+    if is_ref(v):
+        return fn(v)
+    if isinstance(v, dict):
+        return {k: walk(x, fn) for k, x in v.items()}
+    if isinstance(v, list):
+        return [walk(x, fn) for x in v]
+    return v
+
+
+def value(seat, as_="id", plus=0):
+    if seat not in SEATS:
+        raise SeatError("seat %r is not one of %s" % (seat, _seat_range(list(SEATS))))
+    if as_ not in AS:
+        raise SeatError("as is %s" % ", ".join(AS))
+    return seat if as_ == "id" else 1 << (seat - 1) if as_ == "bit" else seat - 1 if as_ == "index" else \
+        BASES[seat] + plus
+
+
+def _ref_name(ref, u):
+    n = ref.get("name")
+    return n.strip() if isinstance(n, str) and n.strip() else identity.short(u)
+
+
+def _ref_parts(ref, characters, what):
+    """(uuid, as, plus, the seat it was made with) of a character reference; SeatError on a malformed one."""
+    bad = sorted(set(ref) - REF_KEYS)
+    if bad:
+        raise SeatError("%s: a character reference has no %s (it takes %s)" % (
+            what, ", ".join(map(repr, bad))[:90], ", ".join(sorted(REF_KEYS))))
+    try:
+        u = identity.parse(ref.get("character"), what + " character")
+    except identity.IdentityError:
+        raise SeatError("%s: character is a character's uuid (names are for display only)" % what) from None
+    as_ = ref.get("as", "id")
+    if as_ not in AS:
+        raise SeatError("%s: as is %s" % (what, ", ".join(AS)))
+    plus = ref.get("plus", 0)
+    if "plus" in ref and (as_ != "base" or not _int(plus) or not 0 <= plus < SLOT_SIZE):
+        raise SeatError("%s: plus is an offset 0-0x%X inside the module, with \"as\": \"base\" only" % (
+            what, SLOT_SIZE - 1))
+    if "name" in ref and (not isinstance(ref["name"], str) or len(ref["name"]) > MAX_NAME):
+        raise SeatError("%s: name is the character's name as text" % what)
+    own = next((c for c in characters or [] if c["uuid"] == u), None)
+    if own is not None:
+        if "tested" in ref:
+            raise SeatError("%s: a reference to the mod's own character %s gives no tested seat (its entry's seat "
+                            "is used)" % (what, _label(own)))
+        tested = _place({"": characters})[0].get(u) or (free_seats() or [FIRST])[0]   # (the mod's own characters
+        #                                                     seated together, as a start with only this mod gives them)
+    else:
+        tested = ref.get("tested")
+        if u in PINS:
+            if tested is not None and tested != PINS[u]:
+                raise SeatError("%s: %s is pinned to seat %d (tested %r)" % (what, _ref_name(ref, u), PINS[u], tested))
+            tested = PINS[u]
+        elif tested is None:
+            raise SeatError("%s: a reference to another mod's character gives the seat it was made with (tested)" %
+                            what)
+        elif not _int(tested) or tested not in SEATS:
+            raise SeatError("%s: tested is a seat %s" % (what, _seat_range(list(SEATS))))
+    return u, as_, plus, tested
+
+
+def probe(v, characters, what):
+    """v with every character reference replaced by the number it was made with (own: the pin, else the entry's
+    preferred seat, else the first free seat; another mod's: its pin or tested). SeatError on a malformed one."""
+    def fn(ref):
+        _u, as_, plus, tested = _ref_parts(ref, characters, what)
+        return value(tested, as_, plus)
+    return walk(v, fn)
+
+
+def ref_uuids(v, characters, what):
+    """[character uuid] of the references in v (in order), checked as probe checks them."""
+    out = []
+
+    def fn(ref):
+        out.append(_ref_parts(ref, characters, what)[0])
+        return 0
+    walk(v, fn)
+    return out

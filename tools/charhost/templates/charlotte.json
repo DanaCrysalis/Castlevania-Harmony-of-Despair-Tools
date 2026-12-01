@@ -1,0 +1,1903 @@
+{
+ "schema": "hod-charhost-template/1",
+ "template": "charlotte",
+ "base": "host:charlotte",
+ "title": "Charlotte Aulin's player module (dllCharlotte.dll, the base game) as a character host",
+ "sources": [
+  "docs/research/charhost/CHARLOTTE_TEMPLATE_RE.md (2026-12-01)",
+  "docs/research/charhost/SOMA_TEMPLATE_RE.md (the base-game template this one follows; the base player class is the same code)",
+  "docs/research/CHARACTER_HOST_DESIGN.md \u00a72-\u00a74, \u00a712",
+  "the plain data/player_dll/dllCharlotte.dll unpacked (not the TU2-patched recompile generated/dllcharlotte): bytes, functions, direct calls"
+ ],
+ "module": {
+  "file": "dllCharlotte.dll",
+  "package": 0,
+  "path": "data/player_dll/dllCharlotte.dll",
+  "sha256": "821b3c53764e64c3da6d6d16ee3c68cb94703e32c0b079b6db2c0a2209ba0605",
+  "image_sha256": "4bfc3cca906dc0c0dc278d09c1a48efa55e4742499f482448a9496efc56eae32",
+  "image_base": "0x831B0000",
+  "image_size": "0x80000",
+  "code_rva": "0x10000",
+  "code_size": "0x1D034",
+  "character_id": 7,
+  "vtable_rva": "0x2EA0",
+  "vtable_entries": 288,
+  "missing": "needs the game's own data/player_dll/dllCharlotte.dll (the base game's Charlotte) for its character host"
+ },
+ "def": {
+  "path": "data/player/player_default.def",
+  "sha256": "ca8970c0031f63a5b5e06dfe67795e0f7c7f99f5480cbef320e4f37f4f22fb2a",
+  "size": 1216,
+  "record": "0x350",
+  "cut": "0xE8",
+  "fields": {
+   "record_count": {
+    "offset": "0x00",
+    "type": "u32",
+    "stock": 6,
+    "clone": "keep",
+    "note": "6 records in the file; the def-clone keeps Charlotte's (def.record, moved up behind this word) and writes 1 here"
+   },
+   "id": {
+    "offset": "0x04",
+    "type": "u32",
+    "stock": 7,
+    "clone": "seat",
+    "note": "must equal the module's id function (the host build patches it to the seat)"
+   },
+   "name_text": {
+    "offset": "0x08",
+    "type": "u32",
+    "stock": "0x00060003",
+    "clone": "mod",
+    "note": "text id; top byte = package x 4 (package 0: the base game)"
+   },
+   "title_text": {
+    "offset": "0x0C",
+    "type": "u32",
+    "stock": "0x00070003",
+    "clone": "mod"
+   },
+   "bio_text": {
+    "offset": "0x10",
+    "type": "u32",
+    "stock": "0x00080003",
+    "clone": "mod"
+   },
+   "hp": {
+    "offset": "0x20",
+    "type": "u16",
+    "stock": 300,
+    "clone": "mod"
+   },
+   "mp": {
+    "offset": "0x22",
+    "type": "u16",
+    "stock": 100,
+    "clone": "mod"
+   },
+   "stat_0": {
+    "offset": "0x26",
+    "type": "u8",
+    "stock": 4,
+    "clone": "mod",
+    "tag": "inferred",
+    "note": "stat bytes; meaning not traced"
+   },
+   "stat_1": {
+    "offset": "0x27",
+    "type": "u8",
+    "stock": 7,
+    "clone": "mod",
+    "tag": "inferred"
+   },
+   "stat_2": {
+    "offset": "0x28",
+    "type": "u8",
+    "stock": 3,
+    "clone": "mod",
+    "tag": "inferred"
+   },
+   "stat_3": {
+    "offset": "0x29",
+    "type": "u8",
+    "stock": 6,
+    "clone": "mod",
+    "tag": "inferred"
+   },
+   "stat_4": {
+    "offset": "0x2A",
+    "type": "u8",
+    "stock": 5,
+    "clone": "mod",
+    "tag": "inferred"
+   },
+   "permission_bits": {
+    "offset": "0x2C",
+    "type": "u16",
+    "stock": "0x4FFC",
+    "clone": "mod"
+   },
+   "weapon": {
+    "offset": "0x30",
+    "type": "u32",
+    "stock": "0xAD",
+    "clone": "mod",
+    "note": "the starting weapon (Charlotte's book, item 0xAD = weapon index 122)"
+   },
+   "item_0": {
+    "offset": "0x50",
+    "type": "u32",
+    "stock": "0x74D",
+    "clone": "mod",
+    "tag": "inferred",
+    "note": "Simon's start-item place (H2's map); Charlotte has one item here"
+   },
+   "module_name": {
+    "offset": "0x6C",
+    "type": "ascii:16",
+    "stock": "Charlotte",
+    "clone": "Test{seat}",
+    "note": "the game loads dll<name>.dll: the seat's host clone (recipes' def-clone seat)"
+   },
+   "model_folder": {
+    "offset": "0x7C",
+    "type": "ascii:16",
+    "stock": "tpf/p_tpf",
+    "clone": "chost{seat}/p_ch{seat}",
+    "tag": "inferred",
+    "note": "read by the character-select preload (DLCnn:/data/opd/player/<+0x7C>.opd): the body sprite's per-seat path without .opd, so the preload finds the seat's own file"
+   },
+   "collection_mode": {
+    "offset": "0x8C",
+    "type": "u8",
+    "stock": 1,
+    "clone": "mod"
+   },
+   "collection_count": {
+    "offset": "0x8D",
+    "type": "u8",
+    "stock": 22,
+    "clone": "mod"
+   },
+   "collection_0": {
+    "offset": "0x90",
+    "type": "u32",
+    "stock": "0x745",
+    "clone": "mod"
+   },
+   "collection_1": {
+    "offset": "0x94",
+    "type": "u32",
+    "stock": "0x746",
+    "clone": "mod"
+   },
+   "collection_2": {
+    "offset": "0x98",
+    "type": "u32",
+    "stock": "0x747",
+    "clone": "mod"
+   },
+   "collection_3": {
+    "offset": "0x9C",
+    "type": "u32",
+    "stock": "0x748",
+    "clone": "mod"
+   },
+   "collection_4": {
+    "offset": "0xA0",
+    "type": "u32",
+    "stock": "0x749",
+    "clone": "mod"
+   },
+   "collection_5": {
+    "offset": "0xA4",
+    "type": "u32",
+    "stock": "0x74A",
+    "clone": "mod"
+   },
+   "collection_6": {
+    "offset": "0xA8",
+    "type": "u32",
+    "stock": "0x74B",
+    "clone": "mod"
+   },
+   "collection_7": {
+    "offset": "0xAC",
+    "type": "u32",
+    "stock": "0x74C",
+    "clone": "mod"
+   },
+   "collection_8": {
+    "offset": "0xB0",
+    "type": "u32",
+    "stock": "0x74D",
+    "clone": "mod"
+   },
+   "collection_9": {
+    "offset": "0xB4",
+    "type": "u32",
+    "stock": "0x74E",
+    "clone": "mod"
+   },
+   "collection_10": {
+    "offset": "0xB8",
+    "type": "u32",
+    "stock": "0x74F",
+    "clone": "mod"
+   },
+   "collection_11": {
+    "offset": "0xBC",
+    "type": "u32",
+    "stock": "0x750",
+    "clone": "mod"
+   },
+   "collection_12": {
+    "offset": "0xC0",
+    "type": "u32",
+    "stock": "0x751",
+    "clone": "mod"
+   },
+   "collection_13": {
+    "offset": "0xC4",
+    "type": "u32",
+    "stock": "0x752",
+    "clone": "mod"
+   },
+   "collection_14": {
+    "offset": "0xC8",
+    "type": "u32",
+    "stock": "0x753",
+    "clone": "mod"
+   },
+   "collection_15": {
+    "offset": "0xCC",
+    "type": "u32",
+    "stock": "0x754",
+    "clone": "mod"
+   },
+   "collection_16": {
+    "offset": "0xD0",
+    "type": "u32",
+    "stock": "0x755",
+    "clone": "mod"
+   },
+   "collection_17": {
+    "offset": "0xD4",
+    "type": "u32",
+    "stock": "0x757",
+    "clone": "mod"
+   },
+   "collection_18": {
+    "offset": "0xD8",
+    "type": "u32",
+    "stock": "0x758",
+    "clone": "mod"
+   },
+   "collection_19": {
+    "offset": "0xDC",
+    "type": "u32",
+    "stock": "0x759",
+    "clone": "mod"
+   },
+   "collection_20": {
+    "offset": "0xE0",
+    "type": "u32",
+    "stock": "0x75A",
+    "clone": "mod"
+   },
+   "collection_21": {
+    "offset": "0xE4",
+    "type": "u32",
+    "stock": "0x75B",
+    "clone": "mod"
+   }
+  }
+ },
+ "equipment": {
+  "note": "Charlotte's starting weapon (her book: weapon index 122, item 0xAD) and the rows her bit 0x40 opens (armour, her one weapon, her spells in learningset); read in the game's files 2026-12-01. The weapon row is opened with her sprite ids copied into the seat's slot (design 12g).",
+  "weapon": {
+   "from": "data/player/weaponset.dat",
+   "sha256": "5e16c45739fee354e9c3e11eae4508a58faf8769da0a84ff1814c8b01a0a2c1b",
+   "row": 122,
+   "index": 122,
+   "item": "0xAD",
+   "mask": "0x40",
+   "sprites": "0xFFA07679",
+   "def_fields": [
+    "weapon"
+   ],
+   "text": [
+    [
+     0,
+     128
+    ],
+    [
+     1,
+     128
+    ]
+   ],
+   "art": {
+    "folder": "data/opd/weapon/wp/",
+    "files": {
+     "p_wp79.opd": "c01f9664712f0f262857f035cacbefd3842085168c03bb3b45afc92917165906",
+     "f_wp79.csr": "faec950258ddc2a847dee6ef1a94e3c143a1edc1e653856f1983c0439b37da3a",
+     "c_wp79.col": "8b1e71151b8638e64e155a92bde106545fc33c0e926eb7cfb9c622aeecfb90cb",
+     "p_wp76.opd": "cf859af9bd3ab6276943c716278703d72f05d767f5477407fe299e6b1345aff5",
+     "f_wp76.csr": "b13b47025a73ed4e7ff94fde6d172588ab29fa6a492e4b9d28d42e7b3e1312b0",
+     "c_wp76.col": "8b1e71151b8638e64e155a92bde106545fc33c0e926eb7cfb9c622aeecfb90cb",
+     "p_wpa0.opd": "6dc2b84eef1d12d0d90e29b17519bddb29c712486c9690eb7892f554aa293e3a",
+     "f_wpa0.csr": "7eef834ea510e4f26b6ff946ce406d1792e266e248cc4d0fbb5d559bd11fc0e6",
+     "c_wpa0.col": "8b1e71151b8638e64e155a92bde106545fc33c0e926eb7cfb9c622aeecfb90cb"
+    }
+   }
+  },
+  "text_groups": 17,
+  "bits": [
+   {
+    "table": "data/player/guardset.dat",
+    "magic": "GURD",
+    "version": 1,
+    "size": 78,
+    "offset": "0x14",
+    "test": "0x40",
+    "rows": 149,
+    "sha256": "e00ba6c3ec5caa1380858296be9e2baa33a43014d3d1d1a98611df8d6c6a9050"
+   },
+   {
+    "table": "dlc:02/data/item/guardset_dlc02.dat",
+    "magic": "GURD",
+    "version": 1,
+    "size": 78,
+    "offset": "0x14",
+    "test": "0x40",
+    "rows": 4,
+    "sha256": "ac17aea3fb0b7c494a7475994d0490d97b359ca18719bfc3f8ebb6077b495ce8"
+   },
+   {
+    "table": "dlc:03/data/item/guardset_dlc03.dat",
+    "magic": "GURD",
+    "version": 1,
+    "size": 78,
+    "offset": "0x14",
+    "test": "0x40",
+    "rows": 4,
+    "sha256": "8d2b336d302d6d8ca1dcd7771fbbeba56f417b5d16826523056690c6468b2f7c"
+   },
+   {
+    "table": "dlc:04/data/item/guardset_dlc04.dat",
+    "magic": "GURD",
+    "version": 1,
+    "size": 78,
+    "offset": "0x14",
+    "test": "0x40",
+    "rows": 1,
+    "sha256": "d5892061df4a6c842443b04ec9dd4a57780e6d1e30eb63070cb9c0b6540aec72"
+   },
+   {
+    "table": "dlc:07/data/item/guardset_dlc07.dat",
+    "magic": "GURD",
+    "version": 1,
+    "size": 78,
+    "offset": "0x14",
+    "test": "0x40",
+    "rows": 2,
+    "sha256": "f76b6f71a39c0ded5ae3ddf2f3c7092beda34b7ae69b5f77a61104fc4041cb02"
+   },
+   {
+    "table": "data/player/weaponset.dat",
+    "magic": "WEPN",
+    "version": 3,
+    "size": 150,
+    "offset": "0x38",
+    "test": "0x40",
+    "rows": 1,
+    "sha256": "5e16c45739fee354e9c3e11eae4508a58faf8769da0a84ff1814c8b01a0a2c1b",
+    "sprites": true
+   },
+   {
+    "table": "data/player/learningset.dat",
+    "magic": "LERN",
+    "version": 1,
+    "size": 58,
+    "offset": "0x2E",
+    "test": "0x40",
+    "rows": 23,
+    "sha256": "7c9f74834c1242fa0cd98f7349fc3eb528fb74a80f321031826075dee0b22896"
+   },
+   {
+    "table": "dlc:04/data/item/learningset_dlc04.dat",
+    "magic": "LERN",
+    "version": 1,
+    "size": 58,
+    "offset": "0x2E",
+    "test": "0x40",
+    "rows": 3,
+    "sha256": "85299b338553a1b3991d649787b235aa66ce223d408a04d922aa5b57087e4441"
+   }
+  ]
+ },
+ "objects": {
+  "entity": {
+   "kind": "entity",
+   "note": "the exe's player object (the engine's player handle)"
+  },
+  "ctrl": {
+   "kind": "pointer",
+   "from": "entity",
+   "at": "0x924",
+   "note": "the module's player object (840 bytes, the factory's li r3,0x348)"
+  },
+  "body": {
+   "kind": "pointer",
+   "from": "ctrl",
+   "at": "0x58",
+   "note": "ctrl+88: stats and velocity"
+  },
+  "jump_state": {
+   "kind": "pointer",
+   "from": "ctrl",
+   "at": "0x88",
+   "note": "ctrl+92+4*11: state 11's object (made by init, per player)"
+  }
+ },
+ "fields": {
+  "state": {
+   "object": "ctrl",
+   "offset": 572,
+   "type": "i32",
+   "access": "read",
+   "tag": "code"
+  },
+  "previous_state": {
+   "object": "ctrl",
+   "offset": 576,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "written by the internal state change (the base class's, shared with Simon's: Soma RE \u00a74.1)"
+  },
+  "next_state": {
+   "object": "ctrl",
+   "offset": 580,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "the engine's set_state writes it through setState (vtable entry 86), never a script"
+  },
+  "next_state_arg": {
+   "object": "ctrl",
+   "offset": 588,
+   "type": "i32",
+   "access": "read",
+   "tag": "code"
+  },
+  "motion": {
+   "object": "ctrl",
+   "offset": 584,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "the motion id a state's enter writes"
+  },
+  "time_in_state": {
+   "object": "ctrl",
+   "offset": 568,
+   "type": "f32",
+   "access": "read",
+   "tag": "code"
+  },
+  "local": {
+   "object": "ctrl",
+   "offset": 556,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "1 = this machine's player (= entity+2352); never answerable"
+  },
+  "facing": {
+   "object": "ctrl",
+   "offset": 592,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "hod.facing writes it through ctrl vtable entry 15 (PAMA's own path), not as a field"
+  },
+  "air_mode": {
+   "object": "ctrl",
+   "offset": 308,
+   "type": "u32",
+   "access": "read",
+   "tag": "inferred",
+   "check": "S11",
+   "note": "0/1 ground, 2 air, 3 kick (the shared layout, CHARLOTTE \u00a71.3)"
+  },
+  "grounded": {
+   "derived": {
+    "field": "air_mode",
+    "in": [
+     0,
+     1
+    ]
+   },
+   "access": "read",
+   "tag": "inferred",
+   "check": "S11"
+  },
+  "crouching": {
+   "derived": {
+    "field": "state",
+    "in": [
+     7,
+     24
+    ]
+   },
+   "access": "read",
+   "tag": "inferred",
+   "check": "S11"
+  },
+  "air_jumps_used": {
+   "object": "ctrl",
+   "offset": 598,
+   "type": "u8",
+   "access": "read",
+   "tag": "code",
+   "note": "TryDoubleJump rva 0x1B240 allows one while 0 (or in water); the engine's air_jumps_max counter writes it"
+  },
+  "in_water": {
+   "object": "ctrl",
+   "offset": 724,
+   "type": "u8",
+   "access": "read",
+   "tag": "inferred",
+   "check": "S11",
+   "note": "ctrl+0x2D4, in_water in the shared layout (CHARLOTTE_TRIPLE_JUMP_WATER: the main game sets it every frame); read-only"
+  },
+  "hurt_kind": {
+   "object": "ctrl",
+   "offset": 692,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "1-13, written by the exe through ctrl entry 133; TryHurt rva 0x1A9E0 maps it to 26-30 (13 -> 29, which Charlotte has)"
+  },
+  "hurt_ticks": {
+   "object": "ctrl",
+   "offset": 700,
+   "type": "f32",
+   "access": "read",
+   "tag": "code",
+   "note": "the hurt timer (ctrl entry 135 returns it as a float; units not traced)"
+  },
+  "attack_request": {
+   "object": "ctrl",
+   "offset": 604,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "6 = none"
+  },
+  "attack_kind": {
+   "object": "ctrl",
+   "offset": 608,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "0 weapon (X: the book, motion 73), 1 Y (no motion in state 23), 2-5 the spell cast (subweapon button 0x80: motion 239, 240 in the air), 6 none"
+  },
+  "attack_phase": {
+   "object": "ctrl",
+   "offset": 612,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "the attack's phase; Dana's hold-to-spin writes 2 while the button is held, 3 at the release: a held rule's \"phase\" names it (audit A5)"
+  },
+  "seat": {
+   "derived": {
+    "field": "seat_id",
+    "is": "the player's id: ctrl vtable entry 144 (the patched id function)"
+   },
+   "access": "read",
+   "tag": "code"
+  },
+  "walk_base": {
+   "object": "body",
+   "offset": 316,
+   "type": "f32",
+   "access": "owner_write",
+   "range": [
+    22.5,
+    270.0
+   ],
+   "default": 90.0,
+   "tag": "code",
+   "check": "S9",
+   "note": "walk vx = +-((body+392 + body+388) x k + c) x body+316 (the shared walk); init sets 90.0 (rva 0x2370)"
+  },
+  "jump_vy": {
+   "object": "jump_state",
+   "offset": 28,
+   "type": "f32",
+   "access": "owner_write",
+   "range": [
+    -870.0,
+    -72.5
+   ],
+   "default": -290.0,
+   "tag": "code",
+   "check": "S9",
+   "note": "read by the jump's enter (the jump object's ctor rva 0x1C740 sets it from rva 0x22A8)"
+  },
+  "jump_g": {
+   "object": "ctrl",
+   "offset": 708,
+   "type": "f32",
+   "access": "owner_write",
+   "range": [
+    145.0,
+    1740.0
+   ],
+   "default": 580.0,
+   "tag": "inferred",
+   "check": "S9",
+   "note": "copied to body+348 at jump start; init's entry-10 call with f1 = 580.0 (rva 0x2374), as Soma's and Simon's (Simon's measured 580.0 in game, H2 C5)"
+  },
+  "attack_param": {
+   "object": "ctrl",
+   "offset": 312,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "the attack request's parameter: the spell's id in kinds 2-5 (state 23's enter reads it; id 9 is cast another way)"
+  },
+  "capabilities": {
+   "object": "ctrl",
+   "offset": 528,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "init ors in 0x10 (Soma 0x83, Simon 1): neither 0x80 (the exe's guardian path) nor 0x200 (the exe's held-0x100 weapon) is set"
+  },
+  "charge_mp": {
+   "object": "ctrl",
+   "offset": 764,
+   "type": "i32",
+   "access": "read",
+   "tag": "inferred",
+   "check": "S3",
+   "note": "read as the spell charge's MP per second (states 37-39): TryCharge needs MP >= it, the update drains it x the frame's seconds [code]; but init's entry-139 call (15, 1, 0) leaves it 0, so its real writer (likely the equipped spell) is not traced: check S3"
+  }
+ },
+ "absent": {"frame": "the animation frame isn't in Charlotte's ctrl (the shared layout; H1 found no field in Simon's); the engine reads it from the entity's sprite when H5 catalogues it"},
+ "move": {
+  "walk_speed": {
+   "kind": "scale",
+   "field": "walk_base",
+   "range": [
+    0.25,
+    3.0
+   ],
+   "apply": "spawn_and_write",
+   "tag": "code",
+   "check": "S9"
+  },
+  "jump_velocity": {
+   "kind": "scale",
+   "field": "jump_vy",
+   "range": [
+    0.25,
+    3.0
+   ],
+   "apply": "spawn_and_write",
+   "tag": "code",
+   "check": "S9",
+   "note": "the first jump only; the double jump (state 12) has its own constants, not traced"
+  },
+  "gravity_scale": {
+   "kind": "scale",
+   "field": "jump_g",
+   "range": [
+    0.25,
+    3.0
+   ],
+   "apply": "spawn_and_write",
+   "tag": "inferred",
+   "check": "S9"
+  },
+  "air_jumps_max": {
+   "kind": "air_jump_counter",
+   "range": [
+    0,
+    3
+   ],
+   "native": 1,
+   "used_field": "air_jumps_used",
+   "take_off_states": [
+    11,
+    15
+   ],
+   "air_jump_state": 12,
+   "reset_states": [
+    17,
+    18
+   ],
+   "tag": "inferred",
+   "check": "S10",
+   "note": "native: one air jump while air_jumps_used is 0. The engine counts enters of state 12 since the last reset state; after an enter it writes air_jumps_used = 0 while the count < max, and for max 0 it writes 1 on enter of a take-off state (the v0.21 A state_rule pattern, engine-side)"
+  }
+ },
+ "states": {
+  "count": 54,
+  "valid": [
+   1,
+   53
+  ],
+  "idle": 1,
+  "fall": 15,
+  "death": 31,
+  "hurt": [
+   26,
+   27,
+   28,
+   29,
+   30
+  ],
+  "landing": [
+   17,
+   18
+  ],
+  "native_attack": [
+   23,
+   24,
+   25
+  ],
+  "slots": [
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52
+  ],
+  "slot_object": {
+   "states": [
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52
+   ],
+   "size": 40,
+   "vtable_rva": "0x3480",
+   "alloc_word_rva": "0x31330",
+   "free_word_rva": "0x31334",
+   "words": {
+    "4": "ctrl",
+    "8": "body",
+    "12": "input",
+    "16": "zero"
+   },
+   "make_after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78; only into a null slot",
+   "note": "state 39's vtable (acc 0 = refuses native attacks, reset rva 0x1ADA0); input = what ctrl entry 271 returns; allocated through the allocator word (the factory's stw at rva 0x31330, free 0x31334) so teardown (entry 5, frees ids 0-53) frees it; 40 bytes >= state 39's 24"
+  },
+  "exit_by_engine": true,
+  "note": "setState (entry 86, rva 0x154E8, the base class's) ignores ids <= 0 and >= 54; a normal change never calls the old state's exit. Slots are 40-52 only: Charlotte's init makes objects for 1-39 and 53 (37-39 her spell charge, 34-36 a three-part action, 29 hurt kind 13)",
+  "native": {
+   "1": {
+    "name": "stand",
+    "enter": {
+     "rva": "0x1E1D0",
+     "words": 81,
+     "sig": "0xD1963CBC21784735"
+    },
+    "update": {
+     "rva": "0x12620",
+     "words": 22,
+     "sig": "0xDF9BEED9A78F216C"
+    },
+    "exit": {
+     "rva": "0x1E520",
+     "words": 47,
+     "sig": "0x251F54342DB7DF34"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "7": {
+    "name": "crouch",
+    "enter": {
+     "rva": "0x1DBB8",
+     "words": 36,
+     "sig": "0xB6B600C4070603FC"
+    },
+    "update": {
+     "rva": "0x12570",
+     "words": 22,
+     "sig": "0x320079DD2765CCA0"
+    },
+    "exit": {
+     "rva": "0x1DD90",
+     "words": 12,
+     "sig": "0xA920A64D76E469E0"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "11": {
+    "name": "jump",
+    "enter": {
+     "rva": "0x11BC8",
+     "words": 5,
+     "sig": "0xF60998CE5D54E1C0"
+    },
+    "update": {
+     "rva": "0x11BE0",
+     "words": 20,
+     "sig": "0x0E6351659FB1DDDE"
+    },
+    "exit": {
+     "rva": "0x1C8A8",
+     "words": 10,
+     "sig": "0x5A611C3B45EF0751"
+    },
+    "tag": "code"
+   },
+   "12": {
+    "name": "double jump",
+    "enter": {
+     "rva": "0x11C98",
+     "words": 5,
+     "sig": "0x8BDB09E63A6D629F"
+    },
+    "update": {
+     "rva": "0x11CB0",
+     "words": 20,
+     "sig": "0xF9EFB774CC17A46C"
+    },
+    "exit": {
+     "rva": "0x1C8A8",
+     "words": 10,
+     "sig": "0x5A611C3B45EF0751"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "15": {
+    "name": "fall",
+    "enter": {
+     "rva": "0x11AD0",
+     "words": 5,
+     "sig": "0x58947FBA69BCED3F"
+    },
+    "update": {
+     "rva": "0x11AE8",
+     "words": 22,
+     "sig": "0x7C2E5327D02E96B8"
+    },
+    "exit": {
+     "rva": "0x11B40",
+     "words": 12,
+     "sig": "0x87E1700DB93E7E88"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "17": {
+    "name": "landing",
+    "enter": {
+     "rva": "0x11D50",
+     "words": 5,
+     "sig": "0x44CD4DAE31C2EBA3"
+    },
+    "update": {
+     "rva": "0x11D80",
+     "words": 22,
+     "sig": "0xF3664CE71FF4BCBF"
+    },
+    "exit": {
+     "rva": "0x1EFA8",
+     "words": 12,
+     "sig": "0x6E82FC3F5FEF80A3"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "18": {
+    "name": "landing",
+    "enter": {
+     "rva": "0x11D68",
+     "words": 5,
+     "sig": "0x33957AF694E787F0"
+    },
+    "update": {
+     "rva": "0x11D80",
+     "words": 22,
+     "sig": "0xF3664CE71FF4BCBF"
+    },
+    "exit": {
+     "rva": "0x1EFA8",
+     "words": 12,
+     "sig": "0x6E82FC3F5FEF80A3"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "23": {
+    "name": "attack (ground)",
+    "enter": {
+     "rva": "0x116A0",
+     "words": 65,
+     "sig": "0xF0BEDFA8E54F64CA"
+    },
+    "update": {
+     "rva": "0x117A8",
+     "words": 5,
+     "sig": "0xC9F844490387667D"
+    },
+    "exit": {
+     "rva": "0x117C0",
+     "words": 1,
+     "sig": "0x4D6738D7DE6991B9"
+    },
+    "tag": "code"
+   },
+   "24": {
+    "name": "attack (crouch)",
+    "enter": {
+     "rva": "0x117C8",
+     "words": 78,
+     "sig": "0x30922175AA352D57"
+    },
+    "update": {
+     "rva": "0x11900",
+     "words": 5,
+     "sig": "0x42E9C8641A27BC5B"
+    },
+    "exit": {
+     "rva": "0x11918",
+     "words": 1,
+     "sig": "0x4D6D04D7DE6DA50B"
+    },
+    "tag": "code"
+   },
+   "25": {
+    "name": "attack (air)",
+    "enter": {
+     "rva": "0x11920",
+     "words": 78,
+     "sig": "0x6A51E2D40361146B"
+    },
+    "update": {
+     "rva": "0x11A58",
+     "words": 5,
+     "sig": "0xD97F4FC85AE63F93"
+    },
+    "exit": {
+     "rva": "0x11A70",
+     "words": 1,
+     "sig": "0x4D51A4D7DE563A33"
+    },
+    "tag": "code"
+   },
+   "26": {
+    "name": "hurt (kinds 1-2)",
+    "enter": {
+     "rva": "0x18090",
+     "words": 90,
+     "sig": "0x3DBD5C2CA1DABC9E"
+    },
+    "update": {
+     "rva": "0x181F8",
+     "words": 25,
+     "sig": "0x024CCB9E564BB287"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code"
+   },
+   "27": {
+    "name": "hurt (kinds 3-4)",
+    "enter": {
+     "rva": "0x18260",
+     "words": 66,
+     "sig": "0x4F3095B2CDDB9B5E"
+    },
+    "update": {
+     "rva": "0x18368",
+     "words": 25,
+     "sig": "0x9DFC3BFDE2B15184"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code"
+   },
+   "28": {
+    "name": "hurt (kinds 5-10)",
+    "enter": {
+     "rva": "0x183D0",
+     "words": 49,
+     "sig": "0x7834419E5103CFC5"
+    },
+    "update": {
+     "rva": "0x18498",
+     "words": 45,
+     "sig": "0x8A27B374F48318D7"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code"
+   },
+   "29": {
+    "name": "hurt (kind 13)",
+    "enter": {
+     "rva": "0x18550",
+     "words": 52,
+     "sig": "0xED5C9E79B5B867A3"
+    },
+    "update": {
+     "rva": "0x18620",
+     "words": 40,
+     "sig": "0x5D64ED009C9B9415"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "30": {
+    "name": "hurt (launch, kinds 11-12)",
+    "enter": {
+     "rva": "0x186C0",
+     "words": 94,
+     "sig": "0xC34B2B63D97FF179"
+    },
+    "update": {
+     "rva": "0x18838",
+     "words": 74,
+     "sig": "0x4E8A9BA6FA950AC6"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code"
+   },
+   "31": {
+    "name": "death",
+    "enter": {
+     "rva": "0x18BD8",
+     "words": 174,
+     "sig": "0x71C25A1C4C336778"
+    },
+    "update": {
+     "rva": "0x18E90",
+     "words": 39,
+     "sig": "0x59669694397B4D6B"
+    },
+    "exit": {
+     "rva": "0x18F30",
+     "words": 17,
+     "sig": "0x86420736104B2DAE"
+    },
+    "tag": "code"
+   },
+   "37": {
+    "name": "spell charge (ground; live)",
+    "enter": {
+     "rva": "0x11E08",
+     "words": 57,
+     "sig": "0xECEB950F184623C9"
+    },
+    "update": {
+     "rva": "0x11EF0",
+     "words": 52,
+     "sig": "0x2AECA2518CF1148F"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "38": {
+    "name": "spell charge (crouch; live)",
+    "enter": {
+     "rva": "0x120A0",
+     "words": 55,
+     "sig": "0x7E73936B0C0384E8"
+    },
+    "update": {
+     "rva": "0x12180",
+     "words": 51,
+     "sig": "0xBE4401088FF18C2C"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "39": {
+    "name": "spell charge (air; live), its vtable lends the slot objects' words 3-4",
+    "enter": {
+     "rva": "0x12250",
+     "words": 53,
+     "sig": "0xD9A01AF2E0DE1864"
+    },
+    "update": {
+     "rva": "0x12328",
+     "words": 125,
+     "sig": "0x964DB2090F409C06"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "53": {
+    "name": "unnamed action (pressed attack_x/attack_y with ctrl entry 42)",
+    "enter": {
+     "rva": "0x19C98",
+     "words": 58,
+     "sig": "0xBD3BC063AB20A219"
+    },
+    "update": {
+     "rva": "0x19D80",
+     "words": 96,
+     "sig": "0x6EF0BD99A401F1CD"
+    },
+    "exit": {
+     "rva": "0x19F00",
+     "words": 19,
+     "sig": "0xE30B573FA072AD28"
+    },
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   }
+  }
+ },
+ "native_off": [
+  {
+   "group": "spell",
+   "suppress_pressed": "0x80",
+   "buttons": [
+    "subweapon"
+   ],
+   "tag": "code",
+   "check": "S8",
+   "note": "the exe's 82450C88 starts the spell cast (attack request kinds 2-5 -> states 23-25, motion 239/240) from pressed 0x80 + direction, gated by ctrl+596"
+  },
+  {
+   "group": "spell_charge",
+   "suppress_pressed": "0x100",
+   "buttons": [
+    "special"
+   ],
+   "tag": "code",
+   "check": "S3",
+   "note": "the module's TryCharge rva 0x1B8A8 (called from the stand, walk, crouch and air updates) enters 37/38/39 only on pressed 0x100 (input+4 bit 0x100) with MP >= ctrl+764; nothing else enters them (no other setState with 37-39 in the module; ctrl+528 has neither 0x80 nor 0x200, so the exe's 0x100 paths stay off)"
+  },
+  {
+   "group": "weapon_y",
+   "suppress_pressed": "0x40",
+   "buttons": [
+    "attack_y"
+   ],
+   "also_stops": [
+    53
+   ],
+   "tag": "code",
+   "check": "S8"
+  },
+  {
+   "group": "weapon_x",
+   "suppress_pressed": "0x20",
+   "buttons": [
+    "attack_x"
+   ],
+   "also_stops": [
+    53
+   ],
+   "tag": "code",
+   "check": "S8",
+   "note": "the character then has no native weapon attack (kind 0, the book)"
+  },
+  {
+   "group": "action_53",
+   "redirect_state": {
+    "from": 53,
+    "to": 1
+   },
+   "hook": "state_53",
+   "tag": "inferred",
+   "check": "S8",
+   "note": "keeps the buttons, drops state 53 (as Simon's and Soma's): its enter asks for the idle state (setState 1)"
+  }
+ ],
+ "patches": [
+  {
+   "name": "id",
+   "kind": "id_function",
+   "rva": "0x11218",
+   "entries": [
+    143,
+    144
+   ],
+   "stock": "386000074e800020",
+   "tag": "code",
+   "note": "Charlotte's own id function (li r3,7; blr): referenced only by vtable entries 143/144 (playermodule.patch_id finds it), so the seat's id is written in place"
+  },
+  {
+   "name": "package_files",
+   "kind": "vtable_word",
+   "entry": 147,
+   "stock_rva": "0x154D8",
+   "stock_code": "386000004e800020",
+   "new_rva": "0x15090",
+   "new_code": "386000014e800020",
+   "used_by": "exe 824481B0/82448330 (body sprite path) and 824537B8 (voice bank path): non-zero = the player's package drive (player+2344's row) goes in front of the path, zero = the path as it is (D:, game:)",
+   "tag": "code",
+   "note": "stock Charlotte is a base-game character: entry 147 points at the shared li r3,0; blr (as Soma's), so a host's body would be opened from D:, never from its package. Pointed at the module's shared li r3,1; blr (entries 146 and 263 use it)"
+  },
+  {
+   "name": "body_sprite",
+   "kind": "string",
+   "rva": "0x226C",
+   "stock": "data/opd/player/tpf/p_tpf.opd",
+   "room": 36,
+   "value": "data/opd/player/chost{seat}/p_ch{seat}.opd",
+   "placeholder": "data/opd/player/chost/p_body.opd",
+   "used_by": "ctrl vtable entry 152 (the stage body sprite; data word rva 0x2364 also points at it)",
+   "tag": "code",
+   "note": "29 characters + NUL, then zeros to the float table at rva 0x2290 (read only from 0x2290 on): 36 bytes, so Simon's chost<seat> folder fits (34 + NUL). A file name of the seat's own (p_ch<seat>): the game reuses a body sprite already loaded under the same file name, whatever its folder"
+  },
+  {
+   "name": "voice_bank_en",
+   "kind": "string",
+   "rva": "0x2234",
+   "stock": "\\data\\sound\\VX_CHARLOTTE",
+   "room": 28,
+   "value": "\\data\\sound\\VX_CH{seat}",
+   "used_by": "ctrl vtable entry 274 (bank path, r4 = 0)",
+   "tag": "code",
+   "note": "24 characters + NUL; the next string at rva 0x2250"
+  },
+  {
+   "name": "voice_bank_ja",
+   "kind": "string",
+   "rva": "0x2250",
+   "stock": "\\data\\sound\\VXJ_CHARLOTTE",
+   "room": 28,
+   "value": "\\data\\sound\\VXJ_CH{seat}",
+   "used_by": "ctrl vtable entry 274 (bank path, r4 != 0)",
+   "tag": "code"
+  },
+  {
+   "name": "voice_cues",
+   "kind": "string_prefix",
+   "stock": "VX_CHA_",
+   "value": "VX_C{seat}_",
+   "table_rva": "0x2BF0",
+   "table_count": 114,
+   "rvas": [
+    "0x1C68",
+    "0x1C7C",
+    "0x1C90",
+    "0x1CA4",
+    "0x1CB8",
+    "0x1CCC",
+    "0x1CDC",
+    "0x1CE8",
+    "0x1CF8",
+    "0x1D08",
+    "0x1D18",
+    "0x1D28",
+    "0x1D38",
+    "0x1D48",
+    "0x1D58",
+    "0x1D68",
+    "0x1D78",
+    "0x1D8C",
+    "0x1D9C",
+    "0x1DAC",
+    "0x1DBC",
+    "0x1DD0",
+    "0x1DDC",
+    "0x1DE8",
+    "0x1DF4",
+    "0x1E00",
+    "0x1E0C",
+    "0x1E18",
+    "0x1E24",
+    "0x1E30",
+    "0x1E3C",
+    "0x1E48",
+    "0x1E58",
+    "0x1E68",
+    "0x1E74",
+    "0x1E80",
+    "0x1E8C",
+    "0x1E98",
+    "0x1EA4",
+    "0x1EB0",
+    "0x1EC0",
+    "0x1ED0",
+    "0x1EE0",
+    "0x1EF0",
+    "0x1F00",
+    "0x1F10",
+    "0x1F20",
+    "0x1F30",
+    "0x1F40",
+    "0x1F50",
+    "0x1F60",
+    "0x1F70",
+    "0x1F80",
+    "0x1F90",
+    "0x1FA0",
+    "0x1FB0",
+    "0x1FC0",
+    "0x1FD0",
+    "0x1FE0",
+    "0x1FF0",
+    "0x2000",
+    "0x2010",
+    "0x2020",
+    "0x2030",
+    "0x2040",
+    "0x2050",
+    "0x2060",
+    "0x2070",
+    "0x2080",
+    "0x2090",
+    "0x20A0",
+    "0x20B4",
+    "0x20C8",
+    "0x20D8",
+    "0x20E8",
+    "0x20F8",
+    "0x2108",
+    "0x2118",
+    "0x2128",
+    "0x2138",
+    "0x2148",
+    "0x2158",
+    "0x2168",
+    "0x2178",
+    "0x2188",
+    "0x219C",
+    "0x21AC",
+    "0x21BC",
+    "0x21C8",
+    "0x21D4",
+    "0x21E0",
+    "0x21EC",
+    "0x21F8",
+    "0x2204",
+    "0x2210",
+    "0x221C",
+    "0x2228"
+   ],
+   "used_by": "ctrl vtable entry 276 (voice cue by index, 97 named); entry 279 gives indexes into it",
+   "tag": "code",
+   "note": "every cue name starts VX_CHA_ (7): a same-length seat prefix keeps each string in its place. The mod's voice bank names its cues VX_C<seat>_<cue> (VX_C13_ATK1...)"
+  }
+ ],
+ "hooks": [
+  {
+   "name": "script_states",
+   "kind": "state_replace",
+   "state": 39,
+   "serves": [
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52
+   ],
+   "vtable_rva": "0x3480",
+   "functions": {
+    "enter": {
+     "rva": "0x12250",
+     "words": 53,
+     "sig": "0xD9A01AF2E0DE1864"
+    },
+    "update": {
+     "rva": "0x12328",
+     "words": 125,
+     "sig": "0x964DB2090F409C06"
+    },
+    "exit": {
+     "rva": "0x1EDE0",
+     "words": 1,
+     "sig": "0xB6F2E0C4BC8017BB"
+    }
+   },
+   "direct_calls": 0,
+   "context_current": true,
+   "owner_only": true,
+   "tag": "code",
+   "check": "S7",
+   "answerable": true,
+   "side_effects": [
+    "whatever the script state's handlers do (v0.8 owner-update rules)"
+   ],
+   "note": "one replacement serves all 13 slots (40-52's objects get a copy of state 39's vtable with the engine's thunks: charhost.h's vtable copy, so the native 39 is never changed and stays live). Its enter and update are referenced only by its vtable; its exit is the module's shared blr (rva 0x1EDE0, many states)"
+  },
+  {
+   "name": "state_53",
+   "kind": "state_replace",
+   "state": 53,
+   "serves": [
+    53
+   ],
+   "vtable_rva": "0x3B3C",
+   "functions": {
+    "enter": {
+     "rva": "0x19C98",
+     "words": 58,
+     "sig": "0xBD3BC063AB20A219"
+    },
+    "update": {
+     "rva": "0x19D80",
+     "words": 96,
+     "sig": "0x6EF0BD99A401F1CD"
+    },
+    "exit": {
+     "rva": "0x19F00",
+     "words": 19,
+     "sig": "0xE30B573FA072AD28"
+    }
+   },
+   "direct_calls": 0,
+   "context_current": true,
+   "owner_only": true,
+   "tag": "code",
+   "check": "S8",
+   "side_effects": [
+    "state change"
+   ],
+   "answerable": false,
+   "note": "used only by native_off action_53"
+  },
+  {
+   "name": "martial_query",
+   "kind": "command",
+   "vtable_rva": "0x2EA0",
+   "entry": 268,
+   "function": {
+    "rva": "0x15488",
+    "words": 11,
+    "sig": "0xE3590A04209382A5"
+   },
+   "shape": "(ctrl, r4 = command index, r5 = &type out, r6 = &art out)",
+   "native": "*r6 = ctrl+348 ? table[r4] : -1; *r5 = ctrl+344 (the base class's function)",
+   "tag": "code",
+   "answerable": true,
+   "side_effects": [
+    "writes its two results"
+   ],
+   "note": "the base class's function (Soma's 0x16808 by fingerprint match); no direct calls"
+  },
+  {
+   "name": "voice_cue",
+   "kind": "slot",
+   "vtable_rva": "0x2EA0",
+   "entry": 276,
+   "stock_rva": "0x114C0",
+   "answers": {
+    "silent": {
+     "rva": "0x154D8",
+     "words": 2,
+     "sig": "0x70C5385F517C34D3"
+    }
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": true,
+   "note": "return 0 = no cue (the module's shared li r3,0; blr); per seat: each seat has its own clone"
+  },
+  {
+   "name": "motions",
+   "kind": "table",
+   "rva": "0x2390",
+   "entry_size": 8,
+   "count": 268,
+   "player_copy": "0x74",
+   "copied_by_entry": 153,
+   "writable": true,
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "free": [
+    141,
+    142,
+    143,
+    144,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150,
+    151,
+    152,
+    153,
+    154,
+    155,
+    156,
+    157,
+    158,
+    159,
+    160,
+    161,
+    162,
+    163,
+    164,
+    165,
+    166,
+    167,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174,
+    175,
+    176,
+    177,
+    178,
+    179,
+    180,
+    181,
+    182,
+    183,
+    184,
+    185,
+    186,
+    187,
+    188,
+    189,
+    190,
+    191,
+    192,
+    193,
+    194,
+    195,
+    196,
+    197,
+    198,
+    199,
+    200,
+    201,
+    202,
+    203,
+    204
+   ],
+   "note": "ctrl entry 153 (rva 0x11290) copies it to entity+116 at creation. free: stock word 0 0xFF, never written by the module (its ctrl+584 writes are 0-81, 236-240, 252, 253, 258-260 and the attack recoveries 77/0x4B through the stand/crouch arg) nor the exe (overrides < 0x4A); entry 285 maps 141-196 only to group bases without art (139-193), so it never writes for them"
+  },
+  {
+   "name": "hurt_reactions",
+   "kind": "table",
+   "rva": "0x2E50",
+   "entry_size": 1,
+   "count": 13,
+   "player_copy": null,
+   "copied_by_entry": null,
+   "writable": false,
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "the same 13 bytes as Simon's and Soma's (kinds 1-2 26, 3-4 27, 5-10 28, 11-12 30, 13 29). Read-only: the recompiler turns TryHurt's table into a switch"
+  },
+  {
+   "name": "enter_1",
+   "kind": "state",
+   "states": [
+    1
+   ],
+   "enter": {
+    "rva": "0x1E1D0",
+    "words": 81,
+    "sig": "0xD1963CBC21784735"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "fallback (idle) and state_enter"
+  },
+  {
+   "name": "enter_11",
+   "kind": "state",
+   "states": [
+    11
+   ],
+   "enter": {
+    "rva": "0x11BC8",
+    "words": 5,
+    "sig": "0xF60998CE5D54E1C0"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "air_jumps_max take-off"
+  },
+  {
+   "name": "enter_12",
+   "kind": "state",
+   "states": [
+    12
+   ],
+   "enter": {
+    "rva": "0x11C98",
+    "words": 5,
+    "sig": "0x8BDB09E63A6D629F"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "air_jumps_max counter"
+  },
+  {
+   "name": "enter_15",
+   "kind": "state",
+   "states": [
+    15
+   ],
+   "enter": {
+    "rva": "0x11AD0",
+    "words": 5,
+    "sig": "0x58947FBA69BCED3F"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "air_jumps_max take-off (walked off a ledge)"
+  },
+  {
+   "name": "enter_17",
+   "kind": "state",
+   "states": [
+    17
+   ],
+   "enter": {
+    "rva": "0x11D50",
+    "words": 5,
+    "sig": "0x44CD4DAE31C2EBA3"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "land; air_jumps_max reset"
+  },
+  {
+   "name": "enter_18",
+   "kind": "state",
+   "states": [
+    18
+   ],
+   "enter": {
+    "rva": "0x11D68",
+    "words": 5,
+    "sig": "0x33957AF694E787F0"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "land; air_jumps_max reset"
+  },
+  {
+   "name": "enter_26",
+   "kind": "state",
+   "states": [
+    26
+   ],
+   "enter": {
+    "rva": "0x18090",
+    "words": 90,
+    "sig": "0x3DBD5C2CA1DABC9E"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_27",
+   "kind": "state",
+   "states": [
+    27
+   ],
+   "enter": {
+    "rva": "0x18260",
+    "words": 66,
+    "sig": "0x4F3095B2CDDB9B5E"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_28",
+   "kind": "state",
+   "states": [
+    28
+   ],
+   "enter": {
+    "rva": "0x183D0",
+    "words": 49,
+    "sig": "0x7834419E5103CFC5"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_29",
+   "kind": "state",
+   "states": [
+    29
+   ],
+   "enter": {
+    "rva": "0x18550",
+    "words": 52,
+    "sig": "0xED5C9E79B5B867A3"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_30",
+   "kind": "state",
+   "states": [
+    30
+   ],
+   "enter": {
+    "rva": "0x186C0",
+    "words": 94,
+    "sig": "0xC34B2B63D97FF179"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_31",
+   "kind": "state",
+   "states": [
+    31
+   ],
+   "enter": {
+    "rva": "0x18BD8",
+    "words": 174,
+    "sig": "0x71C25A1C4C336778"
+   },
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "death"
+  }
+ ],
+ "events": {
+  "character_spawn": {
+   "supported": true,
+   "after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78"
+  },
+  "land": {
+   "supported": true,
+   "hooks": [
+    "enter_17",
+    "enter_18"
+   ]
+  },
+  "hurt_react": {
+   "supported": false,
+   "hooks": [
+    "enter_26",
+    "enter_27",
+    "enter_28",
+    "enter_29",
+    "enter_30"
+   ],
+   "why": "the reaction is chosen in TryHurt rva 0x1A9E0, called directly from every state update (not replaceable by SetFunction) with its kind table compiled into a switch: hod.hurt_rule and a hurt_react answer are refused at load for host:charlotte; the native reaction's state enter is still a state_enter"
+  },
+  "state_enter": {"supported": true},
+  "state_exit": {"supported": true},
+  "display": {"supported": true},
+  "character_off": {"supported": true}
+ },
+ "checks": {
+  "S1": {
+   "needs": "a game copy now (memory reads on a stock Charlotte player)",
+   "tag": "Charlotte RE C1",
+   "do": "at stage start read ctrl+0, ctrl+528, ctrl+596, ctrl+764, body+316, [jump obj]+28, ctrl+708 and the slot words ctrl+92+4*id",
+   "expect": "ctrl+0 = 0x831B2EA0 (TU2 data: the same), +528 has 0x10, +596 = 1, +764 = 0 (init's entry 139: 15, 1, 0 -> +756/+760/+764; note it again with a spell equipped), 90.0, -290.0, 580.0; slots 0 for 40-52, non-zero for 1-39 and 53"
+  },
+  "S3": {
+   "needs": "a game copy now (MP above 1)",
+   "tag": "Charlotte RE C3",
+   "do": "press and hold the 0x100 button standing, crouching and in the air; log ctrl+572, ctrl+584, MP; release",
+   "expect": "37 / 38 / 39 with motion 258 / 259 / 260 while held, MP falling at ctrl+764 per second; back to 1 / 8 / 15 on release or when MP runs out"
+  },
+  "S6": {
+   "needs": "a seat-13 Charlotte host clone and its library + a seat-13 def-clone from host charlotte",
+   "do": "boot with the seat-13 Charlotte host; read ctrl vtable words 143/144/147; take hits and attack in states 1-25",
+   "expect": "the game boots, the lobby shows seat 13, entries 143/144 point at image base + 0x11218 (li r3,13; blr), 147 at + 0x15090 (li r3,1); the body sprite opens from the package (DLCnn:\\data\\opd\\player\\chost13\\p_ch13.opd)"
+  },
+  "S7": {
+   "needs": "the Charlotte host + H5 (state_replace, slot objects)",
+   "do": "the engine makes slot 40's object; setState(40, 0) through ctrl entry 86; log ctrl+572, ctrl+568 and the handler calls; then take a hit",
+   "expect": "+572 = 40, enter once then update every frame (+568 rises); on the hit TryHurt calls the slot object's vt[2] (the replaced exit runs) and the state becomes 26-30"
+  },
+  "S8": {
+   "needs": "H5 (input suppress, state_replace)",
+   "do": "native_off spell: press 0x80 with and without a direction; spell_charge: press 0x100; weapon_y / weapon_x likewise; action_53 with the buttons on: reach state 53",
+   "expect": "no spell cast (attack_kind never 2-5, no MP spent) and no 37-39 while the book still swings; state 53 -> state 1 on the next frame"
+  },
+  "S9": {
+   "needs": "a game copy now (memory writes on a stock Charlotte player)",
+   "do": "as Simon's C5 on Charlotte: body+316 = 180.0 (walk, log x); [jump object]+28 = -400.0 (jump, log y); ctrl+708 = 1160.0 (jump, log y and air frames)",
+   "expect": "twice the walk speed; a higher jump; a lower, shorter jump means ctrl+708 is gravity"
+  },
+  "S10": {
+   "needs": "H5 (the air_jumps_max counter)",
+   "do": "move.air_jumps_max = 2, then 0; jump and press jump in the air repeatedly; land; repeat (also in water)",
+   "expect": "2: exactly two air jumps (state 12 twice), 0: none; landing (17/18) gives them back; in water the game itself allows more (its in-water rule)"
+  },
+  "S11": {
+   "needs": "a game copy now (memory reads on a stock Charlotte player; a room with water)",
+   "do": "log ctrl+572, ctrl+308 (u32), ctrl+724 and ctrl+598 (u8) standing, walking, holding Down, jumping, double jumping, jump-kicking, landing, walking off a ledge, in and out of water",
+   "expect": "states 1, 2, 7, 11, 12, 22, 17/18, 15; ctrl+308 0/1 on the ground, 2 in the air, 3 in the kick; ctrl+724 nonzero only in water"
+  }
+ }
+}

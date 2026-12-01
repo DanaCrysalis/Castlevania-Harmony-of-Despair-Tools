@@ -1,0 +1,8 @@
+{
+  "base": "eye",
+  "settings": [
+    {"label": "Start", "expr": "field(0xF42C, u32)",
+     "what": "0 rests, 1 rests (+0xF430 = 1), 2 wanders from the start (sub_822CC418: the placement byte 0 / 1 / 2+ -> +0xF42C; read by state 0, 0x822CD570)"}
+  ],
+  "sources": ["docs/research/ai_copies/eye.md"]
+}

@@ -1,0 +1,8 @@
+{
+  "base": "DLL_FCnomi",
+  "settings": [
+    {"label": "Mode", "expr": "field(17636, u8) + 16 * (field(17636, u8) == 0) * field(17672, u8)",
+     "what": "0 normal, 1 rides an eagle (+17636 [0x44E4] from bit 0), 16 Igor mode (+17672 [0x4508] from bit 4, only when bit 0 is clear): its placement hook s4 0x888917E0"}
+  ],
+  "sources": ["docs/research/ai_copies/DLL_FCnomi.md"]
+}

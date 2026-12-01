@@ -1,0 +1,8 @@
+{
+  "base": "amala",
+  "settings": [
+    {"label": "Hidden", "expr": "field(0xF824, u8) == 0",
+     "what": "1 waits unseen until a player in its room is within 400 px, then appears; 0 appears at once (vt+0x4C 0x822ED0B0: byte 0 -> +0xF824 = 1, else +0xF824 = 0)"}
+  ],
+  "sources": ["docs/research/ai_copies/amala.md"]
+}

@@ -1,0 +1,43 @@
+{
+  "base": "sf_une",
+  "kind": "basegame",
+  "title": "Une",
+  "summary": [
+    "Waits as a small bud on the floor and does not move at all; its touch does not hurt while it is a bud.",
+    "When a player comes within 128 px to the side and 64 px up or down, and is in its room or in plain sight, it sprouts with a sound.",
+    "Sprouting swaps the bud for the full plant and turns its touch damage on.",
+    "It plays its sprout animation once through, then stays grown with its idle animation for good.",
+    "When it dies it fades out over half a second."
+  ],
+  "states": [
+    {
+      "name": "bud",
+      "what": "state 0: waits for a player inside its box (128 px across, 64 px up or down from its bud) who is in the same room or in plain sight, or until it is hit (its hurt call sets its sprout flag)"
+    },
+    {
+      "name": "sprout",
+      "what": "state 1: sound 153, hides the bud picture, shows the plant, plays animation 0, turns its touch on"
+    },
+    {
+      "name": "growing",
+      "what": "state 2: when animation 0 ends, plays animation 1 (looped)"
+    },
+    {
+      "name": "grown",
+      "what": "state 3: does nothing more"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4: fades both pictures out over 0.5 s with sound 56, then removes itself"
+    }
+  ],
+  "script": "# Une (sf_une): its own think, states 0-3 below (docs/research/ai_copies/sf_une.md). Its death is always its own\n# (both pictures fade out over 0.5 s).\nstate bud:                      # state 0: a bud; its touch box is off until it sprouts\n    move stop\n    harmless on\n    # its box: 128 px across, 64 px up or down; then the player in its room, or else no wall between them\n    if players and abs(dx(player)) < 128 and abs(dy(player)) < 64:\n        if room(player) == room or sees_player:\n            goto sprout\n    if hit:                     # its hurt call sets its sprout flag: a blow wakes it too\n        goto sprout\n\nstate sprout:                   # state 1: its sound, the plant shown, animation 0, its touch on\n    sound 153   # SE_EN_UNE_HAERU\n    harmless off\n    anim 0\n    goto growing\n\nstate growing:                  # state 2: when animation 0 ends, animation 1 (looped)\n    if anim_done:\n        anim 1\n        goto grown\n\nstate grown:                    # state 3: nothing more\n    move stop\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "The bud and the grown plant are two separate pictures of its own; the copy can't swap one for the other, so the copy's animations play on the bud picture."
+  ],
+  "sources": [
+    "docs/research/ai_copies/sf_une.md (decoded 2026-11-29: its box, room and sight test, states 0-5, sounds)",
+    "0x82354E58 think (state +0xF3A4, states 0-5); 0x82354C28 its wake test (+0xF3A8 = 128, +0xF3AC = 64; sub_823C3150 rooms, sub_823C37D0 line mask 3); 0x82354C10 vt+0x84 (the hurt call, by the look of every class in this batch) sets its sprout flag +0xF3B4; 0x823554D8 vt+0x88 death; 0x82354B68 vt+0x68 activation"
+  ]
+}

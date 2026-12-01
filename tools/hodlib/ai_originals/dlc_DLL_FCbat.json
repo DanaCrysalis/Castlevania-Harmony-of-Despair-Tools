@@ -1,0 +1,50 @@
+{
+  "base": "DLL_FCbat",
+  "kind": "dlc",
+  "title": "R. Vampire Bat",
+  "summary": [
+    "Hangs still until a player in its room is within 160 px across and between 27 px above and 96 px below it (or until it is hit).",
+    "Then it turns to the player and swoops down in a curve to the player's height (8-96 px lower), taking 0.3-1 s depending on the drop (0.3-0.7 s on Hard).",
+    "During the swoop its forward speed builds up from 0 to 90 px/s (120 on Hard) while its drop slows to 0.",
+    "After that it flies straight on at that speed and height, through walls, never turning.",
+    "With the placement's \"Flight\" 0 (sine bob) its picture bobs 16 px up and down once a second (twice on Hard) as it flies; with 1 (straight dive) it does not.",
+    "When it leaves its room it flickers for 0.3 s and vanishes for good."
+  ],
+  "states": [
+    {
+      "name": "hang",
+      "what": "still; notes its room; wakes when a player in its room is within 160 px across and 27 px above to 96 px below, or when it is hit"
+    },
+    {
+      "name": "swoop",
+      "what": "faces the player; drops d = the player's height below it (8-96 px) in T = 0.3 + 0.7 x (d - 8) / 88 s (0.4 on Hard), its drop speed starting at 2d/T and slowing to 0 while its forward speed builds to 90 px/s (120 on Hard); Flight 0 lowers its picture 16 px meanwhile"
+    },
+    {
+      "name": "fly",
+      "what": "90 px/s (120 on Hard) straight ahead, level; Flight 0 bobs its picture 16 px once a second (0.5 s on Hard); outside its room it vanishes"
+    },
+    {
+      "name": "vanish",
+      "what": "flies on, flickering every frame for 0.3 s, then hidden for good"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "stops, plays its death animation, then removes itself"
+    }
+  ],
+  "script": "# R. Vampire Bat (DLL_FCbat): its own AI, written down (docs/research/ai_copies/DLL_FCbat.md). Think 0x883117E8, state\n# +17600: 0 hang 0x883118E8, 1 swoop 0x883119C8, 2 fly 0x88311DD8, 3 vanish 0x88311FA0, 4 dying (its own); no collision.\n# Placement \"Flight\" (+17640): 0 sine bob (its picture bobs), 1 straight dive.\nstate hang:                     # state 0\n    gravity off\n    walls off\n    velocity 0, 0\n    if hit or (players and room(player) == room and dy(player) > -27 and dy(player) < 96 and abs(dx(player)) < 160):\n        goto swoop\n\nstate swoop:                    # state 1's entry\n    sp = 90                     # its flying speed, px/s\n    kt = 0.7                    # its swoop's extra time for the deepest drop\n    if hard_mode:\n        sp = 120\n        kt = 0.4\n    side = 1\n    if dx(player) < 0:\n        side = -1\n    if side > 0:\n        face right\n    else:\n        face left\n    d = min(max(dy(player), 8), 96)\n    tt = 0.3 + min(max((d - 8) / 88, 0), 1) * kt\n    wx = 0\n    wy = 2 * d / tt             # its drop speed, slowing to 0 at the end (it lands on the player's height)\n    ax = side * sp / tt         # its forward speed builds to sp\n    ay = 0 - wy / tt\n    t = 0\n    anim 1\n    goto swoop_go\n\nstate swoop_go:\n    t = t + frame_time\n    if t < tt:\n        wx = wx + ax * frame_time\n        wy = wy + ay * frame_time\n        velocity wx / 60, wy / 60\n        if placement(1) == 0:   # sine bob: its picture sinks 16 px during the swoop\n            offset 0, sin(90 * t / tt) * 16\n    else:\n        goto fly\n\nstate fly:                      # state 2\n    velocity side * sp / 60, 0\n    per = 1                     # its bob: once a second, twice on Hard\n    if hard_mode:\n        per = 0.5\n    ph = 0\n    goto fly_go\n\nstate fly_go:\n    if placement(1) == 0:\n        ph = ph + frame_time\n        if ph > per:\n            ph = ph - per\n        offset 0, sin(360 * ph / per + 90) * 16\n    if room != room(home):      # out of its room: it vanishes\n        goto vanish\n\nstate vanish:                   # state 3: flies on, flickering every frame for 0.3 s, then gone\n    t = 0\n    vis = 0\n    goto vanish_go\n\nstate vanish_go:\n    if placement(1) == 0:\n        ph = ph + frame_time\n        if ph > per:\n            ph = ph - per\n        offset 0, sin(360 * ph / per + 90) * 16\n    t = t + frame_time\n    if t < 0.3:\n        vis = 1 - vis\n        if vis == 1:\n            show\n        else:\n            hide\n    else:\n        hide\n        harmless on\n        velocity 0, 0\n        goto gone\n\nstate gone:\n    velocity 0, 0\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "After it vanishes the original is gone for good; the copy stays where it vanished, hidden and harmless, and could still be hit there.",
+    "Its wings stop flapping during the swoop (its animation's speed is set to 0 until it flies level); the copy's animation keeps playing."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCbat.md (decoded 2026-11-29: placement, think, states 0-3, death)",
+    "0x88311588 placement (s4): bit 0 -> +17640 = 1 (straight dive); 0x883115A0 activation",
+    "0x883117E8 think: state switch on +17600; a hit (+17618) in state 0 starts the swoop; +17619 (OnDied) -> 4",
+    "0x883118E8 state 0: home room = own room (vt+164); wake +545 == +544, -27 < dy < 96, |dx| < 160",
+    "0x883119C8 state 1: d = clamp(dy, 8, 96), T = 0.3 + clamp((d-8)/88)*0.7 (0.4 with s16 Hard), vx 0, vy = 2d/T, ax = side*90/T (120), ay = -2d/T^2; +17640 == 0: part offset y = sin(pi/2 t/T)*16",
+    "0x88311DD8 state 2: vx = side*90 (120 with s16), vy = 0; +17640 == 0: offset y = sin(2 pi phase/P + pi/2)*16, P = 1 (0.5); +545 != +543 -> state 3",
+    "0x88311FA0 state 3: 0.3 s part+41 toggled each frame, then hidden, done (+17617), vt+668(1), v = 0"
+  ]
+}

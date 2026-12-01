@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HoD Map Editor</title>
+<link rel="stylesheet" href="/static/editor.css">
+</head>
+<body>
+<!-- Icons: 16 px, single colour, drawn for this editor. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-select" viewBox="0 0 16 16"><path d="M3 2l9 6-4 1 2 4.5-1.6.7-2-4.5L3 12z"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 16 16"><path d="M10 2l4 4-6.5 6.5-4-4zM3 10l3 3-4 1z"/></symbol>
+    <symbol id="i-erase" viewBox="0 0 16 16"><path d="M9 2.5l4.5 4.5-6 6H4l-2-2zM6 13.5h8"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1"/></symbol>
+    <symbol id="i-pick" viewBox="0 0 16 16"><path d="M10.5 2.5a1.4 1.4 0 012 0l1 1a1.4 1.4 0 010 2L12 7 9 4zM9 4l3 3-6 6H3v-3z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M5 8l-1.5 1.5a2.5 2.5 0 003.5 3.5L8.5 11.5M11 8l1.5-1.5a2.5 2.5 0 00-3.5-3.5L7.5 4.5"/></symbol>
+    <symbol id="i-place" viewBox="0 0 16 16"><path d="M8 14s-4.5-4.6-4.5-7.5a4.5 4.5 0 019 0C12.5 9.4 8 14 8 14z"/><circle cx="8" cy="6.5" r="1.5"/></symbol>
+    <symbol id="i-pan" viewBox="0 0 16 16"><path d="M8 1.5v13M1.5 8h13M8 1.5L6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5 4L2 7l3 3M2.5 7H10a3.5 3.5 0 010 7H7"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 16 16"><path d="M11 4l3 3-3 3M13.5 7H6a3.5 3.5 0 000 7h3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5V3a.5.5 0 00-.5-.5H3a.5.5 0 00-.5.5v7a.5.5 0 00.5.5h2.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z"/></symbol>
+    <symbol id="i-export" viewBox="0 0 16 16"><path d="M8 2v8M5 7l3 3 3-3M3 12.5h10"/></symbol>
+    <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.2a1.8 1.8 0 113 1.4c-.8.5-1.3.9-1.3 1.9M8 11.6v.2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 16 16"><path d="M2 5.5h12M2 10.5h12M5.5 2v12M10.5 2v12"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 16 16"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 16 16"><path d="M3 5h10M10 2l3 3-3 3M13 11H3M6 8l-3 3 3 3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.5 4h.5M2.5 8h.5M2.5 12h.5"/></symbol>
+    <symbol id="i-dup" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="8" height="8" rx="1"/><path d="M13.5 5.5v8h-8"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol>
+    <symbol id="i-tiles" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></symbol>
+    <symbol id="i-layers-far" viewBox="0 0 16 16"><path d="M1.5 12l4-5 3 3.5 2-2.5 4 4z"/><circle cx="11.5" cy="4.5" r="1.5"/></symbol>
+    <symbol id="i-slope" viewBox="0 0 16 16"><path d="M2 13.5h3l7-7h2M2 13.5h12"/><circle cx="2.5" cy="13.5" r="1.3"/><circle cx="13.5" cy="6.5" r="1.3"/></symbol>
+    <symbol id="i-coll" viewBox="0 0 16 16"><path d="M2 13.5h12M2 13.5V9h4v4.5M10 13.5L14 7"/></symbol>
+    <symbol id="i-rooms" viewBox="0 0 16 16"><rect x="1.5" y="3" width="6" height="10"/><rect x="8.5" y="3" width="6" height="10"/></symbol>
+    <symbol id="i-enemy" viewBox="0 0 16 16"><path d="M3 13V7a5 5 0 0110 0v6l-2-1.5L9.5 13 8 11.5 6.5 13 5 11.5z"/><circle cx="6" cy="7" r=".8"/><circle cx="10" cy="7" r=".8"/></symbol>
+    <symbol id="i-gimmick" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8M3.4 12.6l1.8-1.8M10.8 5.2l1.8-1.8"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 16 16"><path d="M3.5 14.5V2M3.5 2.5h9l-2 3 2 3h-9"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M5 6l3 3 3-3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></symbol>
+    <symbol id="i-marquee" viewBox="0 0 16 16"><path d="M2.5 5V2.5H5M8 2.5h1.5M11 2.5h2.5V5M13.5 8v1.5M13.5 11v2.5H11M8 13.5H6.5M5 13.5H2.5V11M2.5 8V6.5"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 16 16"><rect x="1.5" y="3" width="5.5" height="10" rx="1"/><rect x="9" y="3" width="5.5" height="10" rx="1" stroke-dasharray="2 1.5"/></symbol>
+    <symbol id="i-target" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.5"/><path d="M8 0.5v3M8 12.5v3M0.5 8h3M12.5 8h3"/></symbol>
+    <symbol id="i-import" viewBox="0 0 16 16"><path d="M8 10V2M5 5l3-3 3 3M2.5 9.5v4h11v-4"/></symbol>
+  </defs>
+</svg>
+
+<header id="top">
+  <span class="logo" title="HoD Map Editor">HoD</span>
+  <button id="btn-level" class="level-name" title="Level settings: title, music, background, size">
+    <span id="level-title">No level</span><svg class="ic sm"><use href="#i-chevron"/></svg>
+  </button>
+  <button id="btn-new" class="ghost">New</button>
+  <select id="sel-project" title="Open a saved level"><option value="">Open…</option></select>
+  <button id="btn-pack-import" class="ghost" title="Open a level someone shared (.hodlevel.zip share pack or .hodchapter chapter package)">Import pack…</button>
+  <input id="pack-file" type="file" accept=".zip,.hodlevel.zip,.hodchapter,application/zip" class="hidden">
+  <span class="sep"></span>
+  <button id="btn-undo" class="icon" title="Undo (Ctrl+Z)"><svg class="ic"><use href="#i-undo"/></svg></button>
+  <button id="btn-redo" class="icon" title="Redo (Ctrl+Y)"><svg class="ic"><use href="#i-redo"/></svg></button>
+  <span class="sep"></span>
+  <div class="seg" role="group" title="Which difficulty's placements you are editing">
+    <select id="sel-mode"><option value="normal">Normal</option><option value="hard">Hard</option><option value="survival" title="The level's Survival layer: the battle mode's placements (a Survival arena)">Survival</option><option value="survival_hard" title="The Survival layer on Hard">Survival (Hard)</option></select>
+  </div>
+  <button id="btn-copy-mode" class="icon" title="Copy these placements to the other difficulty"><svg class="ic"><use href="#i-copy"/></svg></button>
+  <button id="btn-compare" class="icon" title="Compare with the other difficulty"><svg class="ic"><use href="#i-compare"/></svg></button>
+  <button id="btn-source" class="ghost" title="Copy a piece of any shipped stage (tiles, physics, rooms, enemies, gimmicks) as a brush">Copy from stage…</button>
+  <span class="grow"></span>
+  <a href="/enemies" target="_blank" class="small toplink" title="Make enemies of your own, usable in any level">Enemy Maker</a>
+  <a href="/music" target="_blank" class="small toplink" title="Make music packs (.hodmusic) and convert older ones">Music packs</a>
+  <a href="/hodmods" target="_blank" class="small toplink" title="Look inside any game mod (.hodmod), read-only: files, code, pictures, sounds">HoD Mods</a>
+  <button id="btn-grid" class="icon" title="Screen grid (G)"><svg class="ic"><use href="#i-grid"/></svg></button>
+  <button id="btn-zoom-out" class="icon" title="Zoom out">−</button>
+  <button id="zoom-label" class="zoom" title="Fit level (F)">100%</button>
+  <button id="btn-zoom-in" class="icon" title="Zoom in">+</button>
+  <button id="btn-fit" class="icon" title="Fit level (F)"><svg class="ic"><use href="#i-fit"/></svg></button>
+  <button id="btn-check" class="ghost" title="Check the level for problems (K)"><svg class="ic"><use href="#i-check"/></svg><span id="check-count"></span></button>
+  <button id="btn-reach" class="ghost" title="Show where players can reach from the starts (approximate)">Reach</button>
+  <button id="btn-help" class="icon" title="Shortcuts and guide (H)"><svg class="ic"><use href="#i-help"/></svg></button>
+  <span class="sep"></span>
+  <button id="btn-save" class="ghost" title="Save (Ctrl+S)">Save<i id="dirty-dot"></i></button>
+  <button id="btn-export" class="ghost" title="Write the level as a DLC chapter into the game's content folder"><svg class="ic"><use href="#i-export"/></svg>Install</button>
+  <button id="btn-test" class="ghost" title="Test from a spot: click the map where the players should start (installs a separate test copy)"><svg class="ic"><use href="#i-target"/></svg>Test here</button>
+  <span class="play-group"><button id="btn-play" class="primary" title="Start the game straight into this level (installed as chapter 32, the editor's test chapter)"><svg class="ic"><use href="#i-play"/></svg>Play</button><button id="btn-play-opts" class="primary" title="Character and difficulty for Play and Test here">▾</button></span>
+  <div id="play-opts" class="popover hidden">
+    <label class="fl">Character</label><select id="po-character"></select>
+    <label class="fl">Difficulty</label><select id="po-difficulty"><option value="normal">Normal</option><option value="hard">Hard</option></select>
+    <p class="muted small">Play and Test here put a copy of the level in chapter 32, which the editor keeps for itself, and start straight into it. Install puts the level in its own chapter.</p>
+  </div>
+</header>
+
+<main class="no-inspector">
+  <aside id="left">
+    <div class="label">Layers</div>
+    <ul id="layers">
+      <li data-layer="far"><svg class="ic" style="color:var(--l-far)"><use href="#i-layers-far"/></svg><span class="nm">Parallax</span>
+        <span class="cnt"></span><label class="tog" title="Show"><input type="checkbox" id="show-far"><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="bg"><svg class="ic" style="color:var(--l-bg)"><use href="#i-tiles"/></svg><span class="nm">Background tiles</span>
+        <span class="op" data-op="bg">100%</span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="bg"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-bg" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="fg"><svg class="ic" style="color:var(--l-fg)"><use href="#i-tiles"/></svg><span class="nm">Foreground tiles</span>
+        <span class="op" data-op="fg">100%</span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="fg"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-fg" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="hit"><svg class="ic" style="color:var(--l-hit)"><use href="#i-coll"/></svg><span class="nm">Collision</span>
+        <span class="op" data-op="hit">50%</span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="hit"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-hit"><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="rooms"><svg class="ic" style="color:var(--l-rooms)"><use href="#i-rooms"/></svg><span class="nm">Rooms</span>
+        <span class="cnt" id="cnt-rooms"></span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="rooms"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-rooms"><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="enemies"><svg class="ic" style="color:var(--l-enemy)"><use href="#i-enemy"/></svg><span class="nm">Enemies</span>
+        <span class="cnt" id="cnt-enemies"></span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="enemies"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-enemies" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="gimmicks"><svg class="ic" style="color:var(--l-gimmick)"><use href="#i-gimmick"/></svg><span class="nm">Gimmicks</span>
+        <span class="cnt" id="cnt-gimmicks"></span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="gimmicks"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-gimmicks" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="gimmicks" class="sub" title="Hidden walls (eraseWall) and breakable walls (attackBreakWall) are drawn with pictures made to look like the stage around them. Hide the pictures to see the tiles behind them; their dashed outlines and tags stay, and you can still select them."><span class="nm">Wall pictures</span>
+        <label class="tog" title="Show the hidden and breakable walls' pictures"><input type="checkbox" id="show-wallpics" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="players"><svg class="ic" style="color:var(--l-player)"><use href="#i-flag"/></svg><span class="nm">Player starts</span>
+        <span class="cnt" id="cnt-players"></span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="players"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-players" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+    </ul>
+
+    <div id="toolbar" class="toolbar">
+      <button data-tool="area" data-layers="bg fg hit rooms enemies gimmicks players" title="Select an area: copy, cut, move, delete (M)"><svg class="ic"><use href="#i-marquee"/></svg></button>
+      <button data-tool="select" data-layers="bg fg enemies gimmicks players" title="Select / move (V) — on a tile layer: placed prefabs"><svg class="ic"><use href="#i-select"/></svg></button>
+      <button data-tool="stamp" data-layers="bg fg hit rooms" title="Paint the brush (B)"><svg class="ic"><use href="#i-brush"/></svg></button>
+      <button data-tool="pick" data-layers="bg fg" title="Pick a tile from the map (I, or Alt-click while painting): it becomes the brush and is shown in the palette"><svg class="ic"><use href="#i-pick"/></svg></button>
+      <button data-tool="collision" data-layers="hit" title="Paint collision (B)"><svg class="ic"><use href="#i-brush"/></svg></button>
+      <button data-tool="slope" data-layers="hit" title="Slope line (S): click where a slope starts, then where it ends; the editor picks the slope pieces that follow the line best"><svg class="ic"><use href="#i-slope"/></svg></button>
+      <button data-tool="room" data-layers="rooms" title="Paint room (B)"><svg class="ic"><use href="#i-brush"/></svg></button>
+      <button data-tool="erase" data-layers="bg fg hit rooms" title="Erase on this layer (E)"><svg class="ic"><use href="#i-erase"/></svg></button>
+      <button data-tool="rect" data-layers="bg fg hit rooms" title="Fill a rectangle (R, or Shift-drag)"><svg class="ic"><use href="#i-rect"/></svg></button>
+      <button data-tool="enemy" data-layers="enemies" title="Place the chosen enemy (A)"><svg class="ic"><use href="#i-place"/></svg></button>
+      <button data-tool="gimmick" data-layers="gimmicks" title="Place the chosen gimmick (A)"><svg class="ic"><use href="#i-place"/></svg></button>
+      <button data-tool="link" data-layers="gimmicks" title="Link a trigger to its target (L)"><svg class="ic"><use href="#i-link"/></svg></button>
+      <button data-tool="player" data-layers="players" title="Move player starts"><svg class="ic"><use href="#i-select"/></svg></button>
+      <button data-tool="pan" data-layers="far bg fg hit rooms enemies gimmicks players" title="Pan (Space-drag or right-drag)"><svg class="ic"><use href="#i-pan"/></svg></button>
+      <span class="grow"></span>
+      <span id="tool-name" class="muted"></span>
+    </div>
+
+    <div id="palette">
+      <!-- Tile layers: tileset browser -->
+      <section class="pal" data-pal="bg fg">
+        <div class="pal-head">
+          <select id="t-set" title="Tileset"></select>
+          <button id="btn-import" class="icon" title="Import a picture as a tileset"><svg class="ic"><use href="#i-import"/></svg></button>
+        </div>
+        <div class="pal-tabs" id="t-tabs">
+          <button type="button" data-ttab="tiles" class="active">Tiles</button>
+          <button type="button" data-ttab="prefabs">Prefabs</button>
+        </div>
+        <label class="chk pal-into" title="On: every brush (picked tiles, Copy from stage, saved areas, prefabs, rooms) paints all its tiles into the layer you are on, Foreground or Background, whichever layer they were taken from; where a brush has tiles on both layers, its foreground tile wins. Off: tiles go back to their own layer (tiles from the palette always go into the layer you are on)."><input type="checkbox" id="t-into"> Paint into this layer</label>
+        <div id="recent-brushes" class="recent hidden"></div>
+        <div class="pal-sub ttab-tiles">
+          <label class="chk"><input type="checkbox" id="t-phys" checked> Paint tile physics</label>
+          <select id="t-order" title="How the tiles are laid out"><option value="pieces" title="The stage's pieces (walls, windows, ledges...) as they look there, packed close; stray tiles last">Pieces</option><option value="stage" title="Each tile once, where the stage first shows it">As in the stage</option><option value="all" title="The stage exactly, every placement with its collision: pieces copied from here come out whole">Every placement</option><option value="used" title="The tiles the stage uses most (plain walls, floors) first">Most used first</option><option value="packed" title="In tileset order">Packed</option><option value="mine" title="Your own arrangement, kept for this tileset: tick Move tiles and drag a selected block where you want it">My layout</option></select>
+          <span id="t-mine" class="t-mine hidden"><label class="chk" title="On: drag a selected block of tiles to another place in your layout (the tiles there swap into the place it left)"><input type="checkbox" id="t-move"> Move tiles</label>
+            <label class="t-cols" title="How many columns your layout has (a narrower one needs its right-hand columns empty first)">Columns <input type="number" id="t-cols" min="4" max="512" step="1"></label>
+            <button id="t-mine-reset" type="button" class="ghost tiny" title="Forget your layout of this tileset and start again">Reset</button></span>
+          <select id="t-layer" class="hidden"><option value="fg">Foreground</option><option value="bg">Background</option></select>
+        </div>
+        <canvas id="t-view" class="ttab-tiles"></canvas>
+        <div id="t-info" class="muted small ttab-tiles">Drag over tiles to make a brush</div>
+        <button type="button" id="tp-from-tiles" class="ghost ttab-tiles" disabled title="Save the tiles selected above as a prefab of this tileset">Save selection as prefab…</button>
+        <div class="ttab-prefabs hidden">
+          <div class="pal-sub">
+            <select id="tp-scope" title="Which prefabs to show"><option value="set">This level</option><option value="all">All levels</option></select>
+            <button type="button" id="tp-suggest" class="ghost" title="Look through this level for tile groups it repeats">Suggest…</button>
+          </div>
+          <ul id="tp-list" class="prefab-grid"></ul>
+          <div id="tp-sugg-box" class="hidden">
+            <div class="label">Repeated in this level <button type="button" id="tp-sugg-close" class="icon" title="Hide suggestions"><svg class="ic"><use href="#i-close"/></svg></button></div>
+            <ul id="tp-sugg" class="prefab-grid"></ul>
+            <p class="muted small">Tile groups this level shows at least twice in the same layout (×N: how often). Click one to keep it as a prefab.</p>
+          </div>
+          <p class="muted small">Click a prefab, then the map: it goes down whole, with the tiles' own physics. With Select (V) on its layer it moves,
+            copies (Ctrl+C, Ctrl+V) and deletes (Del) as one piece. Painting over part of it makes it loose tiles.
+            New ones: select tiles on the Tiles tab, or an area of the map (M), and save them as a prefab.</p>
+        </div>
+        <details id="prefab-box" open>
+          <summary>Saved areas</summary>
+          <ul id="prefab-list" class="prefab-grid"></ul>
+          <p class="muted small">Select an area of a level (M) and press “Save area…” to keep it (any tilesets, with objects). Click one to paint it.</p>
+        </details>
+        <details id="gameroom-box">
+          <summary>Rooms from the game</summary>
+          <select id="gameroom-ch" title="Chapter"></select>
+          <ul id="gameroom-list" class="prefab-grid"></ul>
+          <p class="muted small">The rooms of the base game and of the official DLC stages you have installed, with their tiles, collision and walls. Click one, then the map: it becomes a new room of your level.</p>
+        </details>
+        <details id="t-phys-box">
+          <summary>Tile physics</summary>
+          <div id="t-physics" class="physics-grid"></div>
+          <button id="t-save" type="button" class="ghost">Save physics</button>
+        </details>
+      </section>
+
+      <!-- Collision -->
+      <section class="pal" data-pal="hit">
+        <div class="label">Slope line (S)</div>
+        <div class="slope-opts">
+          <label class="chk" title="Solid below the line: ground to walk on"><input type="radio" name="sl-kind" id="sl-floor" value="floor" checked> Floor</label>
+          <label class="chk" title="Solid above the line: a sloping ceiling"><input type="radio" name="sl-kind" id="sl-ceil" value="ceil"> Ceiling</label>
+          <label class="chk" title="The open side of the slope is water. A water floor uses pieces over 1, 2 or 4 cells, like a dry one; a water ceiling only pieces over 1 or 2 cells (the 4-cell water ceilings are untried in game), so gentler ceiling lines get flat parts"><input type="checkbox" id="sl-water"> in water</label>
+          <label class="chk" title="Also make the cells under a floor slope (over a ceiling slope) solid, down to its low end (up to its high end), so the slope is a solid wedge"><input type="checkbox" id="sl-fill"> fill the solid side</label>
+        </div>
+        <p class="muted small">Click a cell corner where the slope starts, then where it ends: the editor puts the slope pieces (45°, 2 or 4 cells) that follow the line best, with flat solid parts only where it is gentler than 4 cells (on a water ceiling, 2) or no mix of pieces fits exactly. Each click goes on from the last end; a double-click or Esc stops.</p>
+        <div class="label">Collision type</div>
+        <ul id="coll-list" class="list swatches"></ul>
+        <p class="muted small">Shift+1–9 pick a type. The rarely used groups (slopes over 4 cells, slopes with water, codes the game's stages don't use) are folded: click a group's heading to show it. Hover a type of the last group to see what it does in game. Double-click a type to rename it (an empty name brings back the built-in one). Slopes show as their shape on the map; their icons show the whole slope with this cell's part solid. Tile brushes can also carry physics (Paint tile physics).</p>
+      </section>
+
+      <!-- Rooms -->
+      <section class="pal" data-pal="rooms">
+        <div class="pal-head">
+          <span class="label">Rooms</span><span class="grow"></span>
+          <button id="l-autorooms" type="button" class="ghost" title="One room per 16×12 screen that has content">Auto rooms</button>
+        </div>
+        <ul id="room-list" class="list"></ul>
+        <p class="muted small">Enemies notice players in their own room, and many turn back at room edges. Dracula wakes when a player enters his room.</p>
+      </section>
+
+      <!-- Enemies + gimmicks: catalog -->
+      <section class="pal" data-pal="enemies gimmicks">
+        <div class="pal-head">
+          <input id="cat-filter" placeholder="Search…" title="Ctrl+F">
+          <select id="cat-pkg" title="Package"><option value="">All</option></select>
+          <button id="ol-toggle" type="button" class="icon" title="Objects in this level (O)"><svg class="ic"><use href="#i-list"/></svg></button>
+        </div>
+        <div class="seg-row" data-pal-only="gimmicks">
+          <button class="segbtn active" data-gview="types">Types</button>
+          <button class="segbtn" data-gview="script">Script</button>
+        </div>
+        <div data-pal-only="enemies">
+          <div class="label ce-label">Your enemies<button id="ce-open" type="button" class="ghost tiny" title="Make enemy types of your own: a DLC enemy's moves with your name, stats, drops and colours">Custom enemies…</button></div>
+          <ul id="cat-custom" class="list"></ul>
+          <div class="label hidden" id="cat-mod-label" title="Enemies the game mods that come with the tools bring (made on this PC when the mod is on in the Mod Loader)">From game mods</div>
+          <ul id="cat-mod" class="list"></ul>
+          <div class="label">Enemies</div>
+          <ul id="cat-enemies" class="list"></ul>
+          <div class="label">Spawner areas</div>
+          <ul id="cat-spawners" class="list"></ul>
+        </div>
+        <div data-pal-only="gimmicks" data-gpane="types">
+          <ul id="cat-gimmicks" class="list"></ul>
+        </div>
+        <div data-pal-only="gimmicks" data-gpane="script" class="hidden">
+          <div class="toolbar tight">
+            <button id="s-up" class="icon" title="Move up with its children">▲</button>
+            <button id="s-down" class="icon" title="Move down with its children">▼</button>
+            <button id="s-in" class="ghost" title="Make it a target of the trigger above">→ target</button>
+            <button id="s-out" class="ghost" title="Detach one level">← detach</button>
+          </div>
+          <ul id="script-tree" class="list tree"></ul>
+          <p class="muted small">Indented objects are driven by the trigger above them: switches open doors, foot switches start boss fights.</p>
+        </div>
+        <div id="ol-pane">
+          <div id="ol-sum" class="muted small"></div>
+          <ul id="obj-list" class="list objlist"></ul>
+          <datalist id="ol-names"></datalist>
+          <p class="muted small">Objects of this difficulty, by type. Click one to select it and show it on the map. The search box filters by name.</p>
+        </div>
+      </section>
+
+      <!-- Player starts -->
+      <section class="pal" data-pal="players">
+        <p class="muted small">Drag the P1–P6 flags to set where players appear. Keep them out of a sleeping boss's room.</p>
+      </section>
+
+      <!-- Parallax -->
+      <section class="pal" data-pal="far">
+        <p class="muted small">The far background is set in Level settings (click the level name): borrow any stage's, or upload a picture.</p>
+      </section>
+    </div>
+  </aside>
+
+  <section id="stage-wrap">
+    <canvas id="view"></canvas>
+    <div id="tray" class="hidden"><span class="muted small" title="Stage-wide gimmicks work on the whole stage and have no place of their own: click one to edit it">Stage-wide</span><span id="tray-items"></span></div>
+    <div id="draft-bar" class="hidden"><span id="draft-text"></span><button type="button" class="primary" id="draft-restore">Restore</button><button type="button" class="ghost" id="draft-discard">Discard</button></div>
+    <div id="area-bar" class="hidden">
+      <span id="area-size" class="mono"></span>
+      <span class="muted small" title="Tiles are shared by Normal and Hard; objects belong to the difficulty you are editing">objects: this difficulty</span>
+      <label class="chk"><input type="checkbox" id="area-tiles" checked> tiles</label>
+      <label class="chk"><input type="checkbox" id="area-phys" checked> collision + rooms</label>
+      <label class="chk" title="Enemies, spawner areas and gimmicks of the difficulty you are editing"><input type="checkbox" id="area-objs" checked> objects</label>
+      <label class="chk" title="Copy, cut, move, delete and Save area take only the layer you are editing (Background or Foreground tiles, Collision, Rooms, Enemies or Gimmicks) instead of the kinds ticked on the left; paste puts down only that layer's part of what was copied (a copy of one layer goes down as it is)"><input type="checkbox" id="area-one"> only <span id="area-one-name">this layer</span></label>
+      <span class="sep"></span>
+      <button type="button" class="ghost" id="area-copy" title="Copy (Ctrl+C)">Copy</button>
+      <button type="button" class="ghost" id="area-cut" title="Cut (Ctrl+X)">Cut</button>
+      <button type="button" class="ghost" id="area-move" title="Cut and pick it up as a brush to put down elsewhere">Move</button>
+      <button type="button" class="ghost" id="area-del" title="Delete contents (Del)">Delete</button>
+      <button type="button" class="ghost" id="area-swap" title="Swap the foreground and background tiles in the area: painted tiles move to the other layer (where the other layer is empty it is a plain move; every tile is kept; collision stays as it is)">Swap layers</button>
+      <button type="button" class="ghost" id="area-tprefab" title="Save the active tile layer's tiles in the area as a prefab of their tileset (one piece, placed and moved as a whole)">Save as prefab…</button>
+      <button type="button" class="ghost" id="area-prefab" title="Save the area as a reusable saved area (tiles of any tileset, collision, objects)">Save area…</button>
+      <button type="button" class="icon" id="area-close" title="Clear selection (Esc)"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+  </section>
+
+  <aside id="inspector">
+    <form id="props" onsubmit="return false">
+      <div class="insp-head">
+        <span id="props-icon"></span>
+        <span id="props-kind" class="kind"></span>
+        <span class="grow"></span>
+        <button id="p-dup" type="button" class="icon" title="Duplicate (Ctrl+D)"><svg class="ic"><use href="#i-dup"/></svg></button>
+        <button id="p-del" type="button" class="icon danger" title="Delete (Del)"><svg class="ic"><use href="#i-trash"/></svg></button>
+        <button id="p-close" type="button" class="icon" title="Deselect (Esc)"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="p-multi"></div>
+      <div class="fields">
+        <label class="fl">Type</label><input id="p-name" list="all-names">
+        <label class="fl">Position</label><div class="pair"><input id="p-x" type="number" title="x px"><input id="p-y" type="number" title="y px"></div>
+        <label class="fl rect-f hidden">Size to</label><div id="p-rect" class="pair hidden"><input id="p-x2" type="number" title="x2 px"><input id="p-y2" type="number" title="y2 px"></div>
+        <label class="fl face-f hidden">Facing</label>
+        <div id="p-facing" class="seg hidden"><button type="button" data-face="0">◀ Left</button><button type="button" data-face="1">Right ▶</button></div>
+        <label class="fl cond-f hidden">Spawns</label>
+        <div id="p-cond" class="seg hidden"><button type="button" data-cond="0">Always</button><button type="button" data-cond="1">Co-op</button><button type="button" data-cond="2">Solo</button></div>
+        <label class="fl other-f hidden" id="p-other-label">On Hard</label>
+        <div id="p-other" class="pair hidden" title="The enemy at the same place on the other difficulty: change its type there, add it there or take it out there (each difficulty has its own enemies)">
+          <input id="p-other-name" list="all-names"><button id="p-other-act" type="button" class="ghost"></button></div>
+        <label class="fl hidden" id="p-snap-label">Snap</label>
+        <div id="p-snap" class="hidden"><button id="p-snap-ceil" type="button" class="ghost" title="Move it to the underside of the first ceiling above it (for enemies that hang from the ceiling); the same enemy on the other difficulty moves along">To the ceiling above</button></div>
+      </div>
+      <div id="p-room" class="muted small"></div>
+
+      <div id="p-flags-wrap">
+        <p id="p-boss" class="muted small hidden"></p>
+        <div class="label">Behaviour</div>
+        <div id="p-flagfields" class="fields"></div>
+        <div class="fields">
+          <label class="fl">Variant</label><select id="p-flag-variant"></select>
+          <label class="fl">Flags</label><input id="p-flags" type="number" min="0" class="mono">
+        </div>
+        <p class="muted small" id="p-flags-hint"></p>
+      </div>
+
+      <div id="p-spawn" class="hidden">
+        <div class="label">Spawner</div>
+        <div class="fields">
+          <label class="fl">Total</label><input id="sp-limit" type="number" min="0" max="255" title="How many it spawns in all (0 = endless)">
+          <label class="fl">At once</label><input id="sp-alive" type="number" min="0" max="255" title="How many can be alive at the same time">
+          <label class="fl">On floor</label><label class="chk"><input type="checkbox" id="sp-floor"> snap spawns to the floor</label>
+          <label class="fl">Child flags</label><input id="sp-flags" type="number" min="0" class="mono" title="Flags word given to every spawned enemy">
+        </div>
+      </div>
+
+      <div id="p-gimmick" class="hidden">
+        <div class="label">Settings</div>
+        <div id="p-gnote" class="small"></div>
+        <div id="p-gfields" class="fields"></div>
+      </div>
+
+      <div id="p-links" class="hidden">
+        <div class="label">Links</div>
+        <div id="p-links-body"></div>
+      </div>
+
+      <div id="p-loot" class="hidden"></div>
+
+      <details id="p-raw">
+        <summary>Raw parameters</summary>
+        <textarea id="p-params" rows="3" spellcheck="false" class="mono"></textarea>
+        <div id="p-words" class="small mono muted"></div>
+        <button id="p-apply" type="button" class="ghost">Apply raw</button>
+      </details>
+    </form>
+    <datalist id="all-names"></datalist>
+  </aside>
+  <div id="gutter-l" class="gutter" title="Drag to resize the panel (double-click: default width)"></div>
+  <div id="gutter-r" class="gutter" title="Drag to resize the panel (double-click: default width)"></div>
+</main>
+
+<!-- Level check: floating problem list, click an entry to jump to it -->
+<section id="check-panel" class="hidden">
+  <div class="dlg-head"><h3>Level check</h3><span id="check-summary" class="muted small"></span><span class="grow"></span>
+    <button type="button" id="check-rerun" class="ghost" title="Run the checks again">Re-check</button>
+    <button type="button" id="check-close" class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <ul id="check-list" class="list"></ul>
+</section>
+
+<section id="reach-panel" class="hidden">
+  <div class="dlg-head"><h3>Reach preview</h3><span class="muted small">approximate</span><span class="grow"></span>
+    <button type="button" id="rp-close" class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <div class="fields wide" style="grid-template-columns: 120px 1fr">
+    <label class="fl">Player height</label><div class="pair"><input id="rp-h" type="number" min="1" max="8" value="3"><span class="muted small">cells</span></div>
+    <label class="fl">Jump height</label><div class="pair"><input id="rp-j" type="number" min="0" max="20" value="4"><span class="muted small">cells</span></div>
+    <label class="fl">Jump distance</label><div class="pair"><input id="rp-g" type="number" min="0" max="30" value="5"><span class="muted small">cells each way</span></div>
+    <label class="fl">Double jump</label><label class="chk"><input type="checkbox" id="rp-d"> characters with a double jump</label>
+  </div>
+  <p class="muted small">Green = space a player can move through. Tune the numbers to the character you test with.</p>
+  <ul id="rp-out" class="list"></ul>
+</section>
+
+<section id="diff-panel" class="hidden">
+  <div class="dlg-head"><h3>Normal vs Hard</h3><span id="diff-summary" class="muted small"></span><span class="grow"></span>
+    <button type="button" id="diff-copy-all" class="ghost" title="Add each difference to the difficulty that lacks it">Merge both ways</button>
+    <button type="button" id="diff-close" class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <p class="muted small">Dashed purple shapes on the map are the other difficulty's objects that this one lacks.</p>
+  <ul id="diff-list" class="list"></ul>
+</section>
+
+<footer id="statusbar">
+  <span id="status"></span>
+  <span id="cursor-info"></span>
+  <span class="grow"></span>
+  <span id="sel-info"></span>
+  <span id="brush-info">No brush</span>
+  <span class="credit">Thanks to Rocher (Discord: rocher_) from the CV:HoD and HarmonyRecomp Discord servers for being our first tester</span>
+</footer>
+
+<!-- Level settings drawer -->
+<dialog id="dlg-level" class="drawer">
+  <form method="dialog" onsubmit="return true">
+    <div class="dlg-head"><h3>Level settings</h3><span class="grow"></span><button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="fields wide">
+      <label class="fl">Project</label><input id="l-name">
+      <label class="fl">Identity</label><div class="pair"><code id="l-uuid" class="muted small"></code><button id="l-uuid-copy" type="button" class="ghost" title="Copy this level's full uuid (what it is on every PC; hand-made mods name levels by it)">Copy</button><span id="l-forked" class="muted small"></span>
+        <button id="btn-save-copy" type="button" class="ghost" title="Save the level under another name as a level of its own (its own identity and installs); the original keeps its last save">Save as copy…</button></div>
+      <label class="fl">Chapter title</label><textarea id="l-title" rows="2"></textarea>
+      <label class="fl">Translations</label><details id="l-titles"><summary>title per game language (optional)</summary>
+        <div class="fields wide" style="grid-template-columns: 34px 1fr">
+          <label class="fl">EN</label><input data-lang="en"><label class="fl">DE</label><input data-lang="de">
+          <label class="fl">FR</label><input data-lang="fr"><label class="fl">ES</label><input data-lang="es">
+          <label class="fl">IT</label><input data-lang="it"><label class="fl">JA</label><input data-lang="ja">
+        </div></details>
+      <label class="fl">Music</label><select id="l-bgm"></select>
+      <label class="fl">Boss music</label><select id="l-bgm-boss"></select>
+      <label class="fl">Your music</label><div class="pair"><button id="btn-music" type="button" class="ghost">Import music…</button><button id="btn-soundfonts" type="button" class="ghost">SoundFonts…</button></div>
+      <label class="fl">Enemies</label><div class="pair"><button id="btn-custom-enemies" type="button" class="ghost">Custom enemies…</button><span id="l-ce-count" class="muted small"></span></div>
+      <label class="fl">Enemy strength</label><div class="strength-box">
+        <table id="l-str" class="strength" title="The game multiplies its enemies' HP, attack and defence by these (bosses have their own three). Its own stages use about ×4 on Hard.">
+          <tr><th></th><th colspan="3">Enemies ×</th><th colspan="3">Bosses ×</th></tr>
+          <tr><th></th><th>HP</th><th>Attack</th><th>Defence</th><th>HP</th><th>Attack</th><th>Defence</th></tr>
+          <tr data-mode="normal"><th>Normal</th></tr>
+          <tr data-mode="hard"><th>Hard</th></tr>
+        </table>
+        <div class="pair"><select id="l-str-from"><option value="">Set both from a chapter…</option></select><button id="l-str-default" type="button" class="ghost" title="Normal ×1, Hard like Chapter 1's Hard">Defaults</button></div>
+      </div>
+      <label class="fl">Collision</label><label class="chk" title="Half blocks (left, right) and quarter blocks (8×8) in the Collision list. They need the Enhanced Level Editor Features game mod (built in, Wrexxial v0.6.0): turn it on in the Mod Loader's Game mods (the game starts only with it on), and everyone playing it online needs it."><input type="checkbox" id="l-collext"> Extended collision: half and quarter blocks (needs the game mod)</label>
+      <label class="fl">Time limit</label><div class="pair" title="The stage's countdown, instead of the game's 30:00 (3 to 99 minutes, whole minutes). It needs the Custom time limit game mod (built in, Wrexxial): turn it on in the Mod Loader's Game mods (the game starts only with it on) and keep the Mod Loader open while you play. Online, a player without the mod sees 30:00."><label class="chk"><input type="checkbox" id="l-timelimit"> Custom time limit (needs the game mod)</label><input id="l-timelimit-min" type="number" min="3" max="99" step="1" value="30" aria-label="Time limit in minutes"><span class="unit">min</span></div>
+      <label class="fl">Hard layer</label><div class="pair"><button id="btn-make-hard" type="button" class="ghost" title="Replace the Hard layer with a copy of the Normal layer (enemies, spawners, gimmicks, player starts). Hard keeps its own enemy strength.">Make Hard from Normal…</button></div>
+      <label class="fl">Survival layer</label><div><div class="pair" style="flex-wrap: wrap" title="Survival is the game's battle mode (up to 6 players, until the timer runs out or one is left). A level with a Survival layer is also a Survival arena once installed: the Survival arena game mod in the Mod Loader plays it in place of the game's own Survival stage. Edit the layer by picking Survival or Survival (Hard) next to Normal/Hard: 6 player starts, survivalItem pickups, and its own doors, lifts and enemies."><button id="l-surv-layout" type="button" class="ghost">From the level's layout…</button><button id="l-surv-official" type="button" class="ghost" title="The game's own Survival placements (made for Chapter 1's map)">From the game's own…</button><button id="l-surv-remove" type="button" class="ghost">Remove…</button></div>
+        <div id="l-surv-note" class="muted small"></div></div>
+      <label class="fl">Parallax</label><select id="l-far"></select>
+      <label class="fl">…or picture</label><select id="l-far-image"><option value="">(none)</option></select>
+      <label class="fl">Picture fit</label><select id="l-far-fit" title="How an uploaded background picture fills the screen"><option value="tile">Tile (repeat)</option><option value="cover">Cover (fill, crop the edges)</option></select>
+      <label class="fl">Upload</label><input id="l-far-upload" type="file" accept="image/png,image/jpeg">
+      <label class="fl">Area style</label><input id="l-area" type="number" min="0" max="4">
+      <label class="fl">Boss room</label><input id="l-boss" type="number" min="0" max="255" title="Room id marked on the pause-menu map">
+      <label class="fl">Share</label><div class="pair"><button id="btn-pack-export" type="button" class="ghost" title="One zip with the level, its custom tilesets, picture and music">Export share pack</button>
+        <button id="btn-image" type="button" class="ghost" title="Save the whole level as a PNG picture">Save level image</button></div>
+      <label class="fl">Pause map</label><div><canvas id="l-minimap" width="511" height="399" title="The map players see when pausing. Click a room to make it the boss room."></canvas>
+        <div class="muted small">Click a room to mark it as the boss room.</div></div>
+      <label class="fl">Mod loader</label><div class="pair"><button id="btn-chapter-export" type="button" class="ghost" title="Save this level as a .hodchapter file to share (the mod loader installs it; nothing is installed here)">Export chapter package</button></div>
+      <label class="fl">Size (cells)</label><div class="pair"><input id="l-w" type="number" min="120" max="512"><input id="l-h" type="number" min="68" max="512"><button id="l-resize" type="button" class="ghost">Resize</button></div>
+      <label class="fl">Resize keeps</label><div class="anchor-row"><div id="l-anchor" class="anchor-grid"><button type="button" data-a="0" title="the level in the top left">↖</button><button type="button" data-a="1" title="the level at the top">↑</button><button type="button" data-a="2" title="the level in the top right">↗</button><button type="button" data-a="3" title="the level on the left">←</button><button type="button" data-a="4" title="the level in the middle">●</button><button type="button" data-a="5" title="the level on the right">→</button><button type="button" data-a="6" title="the level in the bottom left">↙</button><button type="button" data-a="7" title="the level at the bottom">↓</button><button type="button" data-a="8" title="the level in the bottom right">↘</button></div><span class="muted small">where the level goes in the new size: new space (or the cut) is on the other sides</span></div>
+    </div>
+    <div id="l-info" class="muted small"></div>
+  </form>
+</dialog>
+
+<!-- Copy from stage -->
+<dialog id="dlg-source" class="big">
+  <form method="dialog">
+    <div class="dlg-head">
+      <h3>Copy from stage</h3>
+      <select id="src-stage"></select>
+      <label class="chk"><input type="checkbox" id="src-fg" checked> Foreground</label>
+      <label class="chk"><input type="checkbox" id="src-bg" checked> Background</label>
+      <label class="chk"><input type="checkbox" id="src-hit" checked> Collision</label>
+      <label class="chk"><input type="checkbox" id="src-rooms"> Rooms</label>
+      <label class="chk" title="Enemies and spawner areas in the rectangle, from the difficulty you are editing (Normal or Hard)"><input type="checkbox" id="src-enemies"> Enemies</label>
+      <label class="chk" title="Gimmicks in the rectangle (switches, doors, chests, platforms, candles…), from the difficulty you are editing, with their links. Stage-wide gimmicks (lift, sluice, weather…) come only with a whole-stage copy. Player starts never come along."><input type="checkbox" id="src-gimmicks"> Gimmicks</label>
+      <span class="grow"></span>
+      <button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <canvas id="src-view"></canvas>
+    <p class="muted small">Drag a rectangle to take it as your brush, then paint with the brush tool. Wheel zooms, right-drag pans.</p>
+  </form>
+</dialog>
+
+<!-- Import picture -->
+<dialog id="dlg-import">
+  <form method="dialog">
+    <div class="dlg-head"><h3>Import a picture</h3><span class="grow"></span><button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="fields wide">
+      <label class="fl">Picture</label><input id="t-file" type="file" accept="image/png,image/jpeg">
+      <label class="fl">Tileset name</label><input id="t-name" placeholder="my_tiles">
+      <label class="fl">Default physics</label><select id="t-default"></select>
+      <label class="fl">Fill level</label><label class="chk"><input type="checkbox" id="t-fit"> scale to the level and fill the background</label>
+    </div>
+    <p class="muted small">The picture is cut into 16×16 tiles (duplicates merged) and becomes a brush.</p>
+    <menu><button id="t-import" type="button" class="primary">Import</button></menu>
+  </form>
+</dialog>
+
+<!-- SoundFonts: download on request, audition -->
+<dialog id="dlg-sf">
+  <form method="dialog">
+    <div class="dlg-head"><h3>SoundFonts</h3><span class="grow"></span><button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <p class="muted small">MIDI music is turned into audio with a SoundFont (a bank of instrument samples). These are free to
+      redistribute; each downloads from its official source and is checked before it is saved to toolchain/soundfonts.</p>
+    <ul id="sf-list" class="list sf-list"></ul>
+    <div class="label" style="padding-left:0">Listen</div>
+    <div class="fields wide">
+      <label class="fl">SoundFont</label><select id="sf-pick"></select>
+      <label class="fl">Tune</label><div class="pair"><select id="sf-tune"><option value="">Demo tune (castle)</option><option value="file">My MIDI file…</option></select></div>
+      <label class="fl sf-file-f hidden">MIDI file</label><input id="sf-file" class="hidden" type="file" accept=".mid,.midi,audio/midi">
+    </div>
+    <div class="pair"><button id="sf-play" type="button" class="primary"><svg class="ic"><use href="#i-play"/></svg>Render &amp; play</button><span id="sf-msg" class="muted small"></span></div>
+    <audio id="sf-audio" controls style="width:100%;margin-top:8px"></audio>
+  </form>
+</dialog>
+
+<!-- Music: import any audio / MIDI as stage or boss music -->
+<dialog id="dlg-music">
+  <form method="dialog">
+    <div class="dlg-head"><h3>Music</h3><span class="grow"></span><button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="label" style="padding-left:0">Your tracks</div>
+    <ul id="mu-list" class="list sf-list"></ul>
+    <audio id="mu-audio" controls style="width:100%;margin:6px 0"></audio>
+    <div class="label" style="padding-left:0">Import a track</div>
+    <div class="fields wide">
+      <label class="fl">File</label><input id="mu-file" type="file" accept=".mp3,.ogg,.oga,.wav,.ac3,.flac,.m4a,.aac,.opus,.wma,.mid,.midi,audio/*">
+      <label class="fl">Title</label><input id="mu-title" placeholder="Shown in the game's music list">
+      <label class="fl">Quality</label><select id="mu-preset"></select>
+      <label class="fl">Loop</label><div class="pair"><label class="chk"><input type="checkbox" id="mu-loop" checked> loop</label>
+        <input id="mu-ls" type="number" min="0" step="0.01" placeholder="start s"><input id="mu-le" type="number" min="0" step="0.01" placeholder="end s"></div>
+      <label class="fl">Volume</label><div class="pair"><input id="mu-vol" type="number" step="0.5" value="0" style="max-width:70px"><span class="muted small">dB</span></div>
+      <label class="fl mu-sf-f">MIDI sound</label><select id="mu-sf" class="mu-sf-f"></select>
+    </div>
+    <p class="muted small" id="mu-hint">All game sound shares one small memory budget, so longer music needs lower quality.
+      Loop start/end are optional (whole track by default); audio after the loop end is cut.</p>
+    <p class="small" id="mu-xma-hint"></p>
+    <div class="pair"><button id="mu-import" type="button" class="primary">Import</button><span id="mu-msg" class="muted small"></span></div>
+  </form>
+</dialog>
+
+<!-- The level's own hidden/breakable wall picture: painted with the tile palette's brush (not modal: the palette stays usable) -->
+<dialog id="dlg-wallpaint" class="wallpaint">
+  <div class="wp-head"><b id="wp-title">Wall picture</b><span class="grow"></span><button type="button" class="icon" id="wp-close" title="Close (the picture is kept only after Save picture)">×</button></div>
+  <div class="wp-row">
+    <label title="Width and height in 16 px cells (at most 64 × 64: 1024 px)">Size <input type="number" id="wp-w" min="1" max="64" style="width:4em"> ×
+      <input type="number" id="wp-h" min="1" max="64" style="width:4em"> cells</label>
+    <label title="Which layer a brush paints into and a right click erases: the background is drawn first, the foreground over it">Layer
+      <select id="wp-layer"><option value="bg">background</option><option value="fg" selected>foreground</option></select></label>
+  </div>
+  <div class="wp-row">
+    <button type="button" class="ghost" id="wp-from-map" title="Click two opposite corners on the map: the tiles there (both layers) become the picture">Copy from map…</button>
+    <button type="button" class="ghost" id="wp-clear">Clear</button>
+  </div>
+  <div class="wp-canvas-wrap"><canvas id="wp-canvas"></canvas></div>
+  <p class="muted small">Pick tiles in the tile palette, then left-click here to paint them; right-click erases a cell of the layer. Empty cells are see-through in the game. <span id="wp-note"></span></p>
+  <div class="wp-foot"><button type="button" class="primary" id="wp-save" title="Saves the picture as the level's own and gives it to the selected wall">Save picture</button></div>
+</dialog>
+<dialog id="dlg-pools" class="big">
+  <form method="dialog">
+    <div class="dlg-head"><h3>Level pools</h3><span class="muted small">item lists for chests</span><span class="grow"></span>
+      <button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="ce-wrap">
+      <div class="ce-side">
+        <ul id="cp-list" class="list"></ul>
+        <div class="pair"><button id="cp-add" type="button" class="primary">New</button><button id="cp-dup" type="button" class="ghost">Duplicate</button><button id="cp-del" type="button" class="ghost">Delete</button></div>
+        <p class="muted small">The game's own pools (Pool 1 and 2 of a chest) are the same in every stage and can't be changed by a
+          level. A level pool is a list of items kept in your level: every chest linked to it (Chest loot, "Items from") gets
+          these items as its own, each with the same chance, and changes when you change the pool.</p>
+      </div>
+      <div id="cp-main" class="ce-main"></div>
+    </div>
+  </form>
+</dialog>
+<!-- Custom enemies: a DLC enemy's code with this level's own name, stats, drops, colours and bestiary entry -->
+<dialog id="dlg-enemies" class="big">
+  <form method="dialog">
+    <div class="dlg-head"><h3>Custom enemies</h3><span id="ce-count" class="muted small"></span><span class="grow"></span>
+      <button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="ce-wrap">
+      <div class="ce-side">
+        <ul id="ce-list" class="list"></ul>
+        <div class="label" style="padding-left:0">New enemy type, moving like</div>
+        <select id="ce-base"></select>
+        <div class="pair"><button id="ce-add" type="button" class="primary">New</button><button id="ce-dup" type="button" class="ghost">Duplicate</button><button id="ce-del" type="button" class="ghost">Delete</button></div>
+        <p id="ce-limits" class="muted small"></p>
+        <div class="label" style="padding-left:0">From your enemy library</div>
+        <select id="ce-lib" title="Enemies made in the Enemy Maker: the level gets a copy, and remembers where it came from"></select>
+        <div class="pair"><button id="ce-lib-add" type="button" class="ghost">Add</button><a href="/enemies" target="_blank" class="small" title="Make enemies of your own, usable in any level">Enemy Maker…</a></div>
+        <div class="label" style="padding-left:0" title="A copy of a boss that fights like it but is a normal enemy: beating it does not clear the stage, and a stage can have several">Mini-boss (a boss as a normal enemy)</div>
+        <select id="ce-mini"></select>
+        <div class="pair"><button id="ce-mini-add" type="button" class="ghost" title="Makes it in your enemy library (once), builds its module, and adds it to this level">Make and add</button></div>
+        <p id="ce-mini-note" class="muted small"></p>
+      </div>
+      <div id="ce-main" class="ce-main">
+        <p id="ce-empty" class="muted">Make an enemy type of your own: pick which DLC enemy it moves and attacks like, then give it a name,
+          stats, drops, colours and a bestiary entry. It is placed like any enemy (Enemies layer, list on the left).</p>
+        <div id="ce-form" class="hidden">
+          <p id="ce-lib-note" class="muted small hidden"><span id="ce-lib-text"></span>
+            <button id="ce-lib-update" type="button" class="ghost tiny hidden" title="Copy the library's newer version into this level (its stats, drops, look and bestiary entry)">Update from library</button></p>
+          <div class="ce-top">
+            <div class="ce-pv"><canvas id="ce-pv" width="160" height="128" title="Your enemy"></canvas><span class="muted small">yours</span></div>
+            <div class="ce-pv"><canvas id="ce-pv-base" width="160" height="128" title="The enemy it is made from"></canvas><span id="ce-pv-base-name" class="muted small">original</span></div>
+            <div class="fields wide ce-names">
+              <label class="fl">Name</label><input id="ce-name" maxlength="40" placeholder="Shown in the bestiary">
+              <label class="fl">Description</label><textarea id="ce-desc" rows="2" maxlength="120" placeholder="Bestiary text (optional)"></textarea>
+              <label class="fl">Moves like</label><select id="ce-base-now" title="Its code: movement, attacks, size and sounds come from this DLC enemy"></select>
+              <label class="fl">Bestiary</label><label class="chk"><input type="checkbox" id="ce-bestiary"> show it in the bestiary</label>
+              <label class="fl">Picture</label><div class="ce-pic"><select id="ce-portrait"><option value="">the original's (in your colours)</option></select><input id="ce-portrait-file" type="file" accept="image/png,image/jpeg" title="Your own bestiary picture (fitted into 384×272)"></div>
+            </div>
+          </div>
+          <div class="ce-cols">
+            <section>
+              <h4>Stats <button id="ce-reset-stats" type="button" class="ghost tiny" title="Back to the original's values">original values</button></h4>
+              <div class="fields ce-stats">
+                <label class="fl">HP</label><input id="ce-hp" type="number" min="1" max="999999" data-k="hp">
+                <label class="fl">Attack</label><input id="ce-attack" type="number" min="0" max="9999" data-k="attack">
+                <label class="fl">Defence</label><input id="ce-defense" type="number" min="0" max="999" data-k="defense" title="Record +0x10 (the DLC's bosses set it like the next one)">
+                <label class="fl">Defence 2</label><input id="ce-defense2" type="number" min="0" max="999" data-k="defense2" title="Record +0x14: probably magic defence (not checked in the game)">
+                <label class="fl">Points</label><input id="ce-points" type="number" min="0" max="999999" data-k="points" title="Added to the score per kill">
+              </div>
+              <h4>Drops</h4>
+              <table class="loot ce-drops">
+                <tr><th></th><th>Item</th><th>Chance %</th></tr>
+                <tr><td>Common</td><td><select id="ce-common" data-k="common"></select></td><td><input id="ce-common-chance" type="number" min="0" max="100" step="0.1" data-k="common_chance"></td></tr>
+                <tr><td>Rare</td><td><select id="ce-rare" data-k="rare"></select></td><td><input id="ce-rare-chance" type="number" min="0" max="100" step="0.1" data-k="rare_chance"></td></tr>
+                <tr><td>Soul</td><td><select id="ce-soul" data-k="soul" title="Soma's soul from it"></select></td><td><input id="ce-soul-chance" type="number" min="0" max="100" step="0.1" data-k="soul_chance"></td></tr>
+              </table>
+              <p class="muted small">Chances before Luck. Drops are this enemy type's own: the original keeps its drops.</p>
+            </section>
+            <section>
+              <h4>Resistances</h4>
+              <div id="ce-resist" class="ce-resist"></div>
+              <p class="muted small">-100 to 100, as in the game's own enemies. Negative: weak to it (takes more). Positive: resists it;
+                100 = immune. For poison, curse and stone the meaning of the sign is not checked in the game.</p>
+            </section>
+            <section id="ce-art-sec">
+              <h4>Colours <button id="ce-art-reset" type="button" class="ghost tiny">original colours</button></h4>
+              <div class="fields ce-art">
+                <label class="fl">Hue</label><div class="pair"><input id="ce-hue" type="range" min="-180" max="180" step="5"><span id="ce-hue-v" class="muted small"></span></div>
+                <label class="fl">Saturation</label><div class="pair"><input id="ce-sat" type="range" min="0" max="200" step="5"><span id="ce-sat-v" class="muted small"></span></div>
+                <label class="fl">Light</label><div class="pair"><input id="ce-light" type="range" min="20" max="200" step="5"><span id="ce-light-v" class="muted small"></span></div>
+              </div>
+              <div id="ce-swatches" class="ce-swatches"></div>
+              <p id="ce-art-note" class="muted small"></p>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-idcopy">
+  <form method="dialog" onsubmit="return false">
+    <div class="dlg-head"><h3>Is this a copy?</h3></div>
+    <p id="idcopy-text"></p>
+    <p class="muted small">A copy gets its own identity: installs, kill counts and mods then tell the two levels apart. The same level (moved, or a second file of it) keeps one identity.</p>
+    <menu><button type="button" id="idcopy-yes" class="primary">Yes: give it its own identity</button><button type="button" id="idcopy-no" class="ghost">No: it's the same level (moved)</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-keepuuid">
+  <form method="dialog" onsubmit="return false">
+    <div class="dlg-head"><h3>Keep this level's UUID?</h3></div>
+    <p id="keepuuid-text"></p>
+    <p class="muted small">The UUID is what tells levels apart: installs, kill counts and mods follow it. A new UUID makes this a different level; the old one is remembered as the level it was made from.</p>
+    <menu><button type="button" id="keepuuid-keep" class="primary">Keep the UUID (same level, updated)</button><button type="button" id="keepuuid-new" class="ghost">Give it a new UUID</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-name">
+  <form method="dialog" onsubmit="return false">
+    <div class="dlg-head"><h3 id="dlg-name-title">Name</h3></div>
+    <div class="fields wide"><label class="fl" id="dlg-name-label">Name</label><input id="dlg-name-input" maxlength="48"></div>
+    <menu><button type="submit" id="dlg-name-ok" class="primary">Save</button><button type="button" id="dlg-name-cancel" class="ghost">Cancel</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-new">
+  <form method="dialog">
+    <div class="dlg-head"><h3>New level</h3></div>
+    <div class="fields wide">
+      <label class="fl">Start from</label><select id="n-from" title="An empty level, or a copy of one of the game's stages to change"><option value="">An empty level</option></select>
+      <label class="fl">Name</label><input id="n-name" value="my_level" required>
+      <label class="fl">Title</label><input id="n-title" value="My Level">
+      <label class="fl">Width × height</label><div class="pair"><input id="n-w" type="number" value="160" min="120" max="512"><input id="n-h" type="number" value="96" min="68" max="512"></div>
+    </div>
+    <p id="n-note" class="muted small">Sizes are in 16 px cells; one screen is 16×12 cells. The game's camera shows 120×68 cells:
+      a level is at least that big (a smaller one makes the picture jump), even if part of it stays empty.</p>
+    <menu><button value="ok" class="primary">Create</button><button value="cancel" formnovalidate class="ghost">Cancel</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-help">
+  <form method="dialog">
+    <div class="dlg-head"><h3>Guide</h3><span class="grow"></span><button type="button" data-close class="icon" title="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <ol class="guide">
+      <li>Pick a <b>layer</b> on the left; the palette and tools below follow it.</li>
+      <li><b>Tiles</b>: choose a tileset and drag over tiles for a brush (as in its stage, every placement, most used first, or packed), or <b>Copy from stage…</b> to grab a whole piece of any chapter (tiles, physics, rooms, enemies, gimmicks). <b>Pick tile</b> (I, or Alt-click while painting) takes a tile from the map as the brush. Palette tiles go into the layer you are on; tick <b>Paint into this layer</b> (above the tiles) and every other brush does too, wherever its tiles were taken from.</li>
+      <li><b>Rooms from the game</b> (below the tiles): the base game's rooms, and those of the official DLC stages you have installed, with their walls and collision; each one you place becomes a new room.</li>
+      <li><b>Collision</b> and <b>Rooms</b>: paint physics and camera rooms. Enemies notice players only in their own room.</li>
+      <li><b>Enemies / Gimmicks</b>: search, click one, then click the map. Select an object to edit it on the right: facing, co-op/solo spawning, its behaviour flags, chest loot (the game's pools are listed with their items; <b>Level pools…</b> keeps item lists of your own that linked chests share). Enemies go by their wiki names with the game's name under them. Walking enemies and chests land on the floor under the cursor (hold Alt to place freely). A selected moving floor shows its stops: drag one, drag a <b>+</b> to add one, Alt-click to remove one. Shift-click or Shift-drag selects several objects. Stage-wide gimmicks are listed at the top left of the map.</li>
+      <li>Link a switch to the door it opens with the <b>link</b> tool; links are drawn as arrows.</li>
+      <li>Click the <b>level name</b> for title, music, background and size. <b>Play</b> puts a copy in chapter 32 (kept for the editor) and starts the game straight into it, with the character and difficulty from <b>▾</b>; <b>Install</b> installs the level through the Mod Loader, which picks its chapter and package.</li>
+    </ol>
+    <table class="keys">
+      <tr><td>V</td><td>select</td><td>B</td><td>brush</td><td>E</td><td>erase</td><td>R</td><td>rectangle</td></tr>
+      <tr><td>M</td><td>select area</td><td>Ctrl+C / X / V</td><td>copy / cut / paste area</td><td>S</td><td>slope line (Collision)</td><td></td><td></td></tr>
+      <tr><td>A</td><td>place</td><td>L</td><td>link</td><td>G</td><td>grid</td><td>F</td><td>fit</td></tr>
+      <tr><td>O</td><td>objects in the level</td><td>I</td><td>pick a tile</td><td>Alt-click</td><td>pick while painting</td><td></td><td></td></tr>
+      <tr><td>1–8</td><td>layer</td><td>Shift+1–9</td><td>collision type</td><td>Tab</td><td>hide panels</td><td>H</td><td>this guide</td></tr>
+      <tr><td>Ctrl+Z / Y</td><td>undo / redo</td><td>Ctrl+S</td><td>save</td><td>Ctrl+D</td><td>duplicate</td><td>Del</td><td>delete</td></tr>
+      <tr><td>Arrows</td><td>nudge 1 px</td><td>Shift+arrows</td><td>16 px</td><td>Space-drag</td><td>pan</td><td>Esc</td><td>deselect</td></tr>
+      <tr><td>Shift+click</td><td>add to selection</td><td>Shift-drag</td><td>select in a box</td><td>Shift+F</td><td>zoom to selection</td><td>Alt</td><td>place freely (no floor snap)</td></tr>
+    </table>
+    <menu><button value="ok" class="primary">Got it</button></menu>
+  </form>
+</dialog>
+
+<script src="/static/shapes.js"></script>
+<script src="/static/editor.js"></script>
+</body>
+</html>

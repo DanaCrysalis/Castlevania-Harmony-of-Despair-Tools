@@ -1,0 +1,10 @@
+{"schema": "hod-enemy-template/1", "name": "legion_body", "kind": "shot",
+ "vt_slots": 356,
+ "module": {"file": "dllshotRegionHuman.dll", "package": "9CF520072EB8FA1F1BFFAE7F2C4CC375043CDA9658", "path": "dll/shot/dllshotRegionHuman.dll",
+            "sha256": "5e70b3244b5a462c5b19b2d8cc768607b7b2b6826e47864971f2927f2689be87"},
+ "sources": ["tools/cotmmodule/src/cotm_puppet_shot.h (the body's state +0x324: 4 ends it, 2 its death spray)"],
+ "think": "0x11D40", "think_words": ["0x7D8802A6", "0x48007569", "0x3981FFC0", "0x48012CAD", "0x9421FED0", "0x81630000", "0x7C7F1B78", "0xFFC00890"],
+ "pointers": {"layer": "0x258"}, "sprite": "layer", "extra_layers": "0x268",
+ "fields": {"state": ["i32", "0x324"]},
+ "recipes": {"end": {"repeat": "once", "lines": ["vel_x set 0", "vel_y set 0", "state set 4"]},
+             "die": {"repeat": "once", "lines": ["vel_x set 0", "vel_y set 0", "state set 2"]}}}

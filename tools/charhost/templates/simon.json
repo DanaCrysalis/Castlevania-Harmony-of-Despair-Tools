@@ -1,0 +1,841 @@
+{
+ "schema": "hod-charhost-template/1",
+ "template": "simon",
+ "base": "host:simon",
+ "title": "Simon Belmont's player module (dllSimon.dll, DLC package 15) as a character host",
+ "sources": [
+  "docs/research/charhost/SIMON_TEMPLATE_RE.md (H1, R1-R8, 2026-11-30)",
+  "docs/research/CHARACTER_HOST_DESIGN.md \u00a72-\u00a74 (template data, \u00a73.3)",
+  "docs/research/behaviour_api/BEHAVIOUR_API_SPEC.md v0.19 (catalogue kinds), v0.23 (character host)",
+  "recomps/wrexxial/HarmonyRecomp/generated/dllsimon (v0.6.0): sizes, direct calls; the unpacked image: bytes"
+ ],
+ "module": {
+  "file": "dllSimon.dll",
+  "package": 15,
+  "path": "dlc:15/data/player/dllSimon.dll",
+  "sha256": "c70aede8df743da3b6b90a6a8c77876eafc22ad6603c7a8ee1c2d295b31a33ab",
+  "image_sha256": "0186d6eae976fa825c89a7ca2764aed0bbb69f557f2026e900b0e107575f32a6",
+  "image_base": "0x835A0000",
+  "image_size": "0x80000",
+  "code_rva": "0x10000",
+  "code_size": "0x1BED4",
+  "character_id": 10,
+  "vtable_rva": "0x28E8",
+  "vtable_entries": 288,
+  "missing": "needs Simon's DLC (package 15) for its character host"
+ },
+ "def": {
+  "path": "dlc:15/data/player/player_simon.def",
+  "sha256": "f38d8d161cb7bc6e32cca3dd0c8b1c056359f20e4ea723ef36260cc8e38d89cd",
+  "size": 164,
+  "fields": {
+   "record_count": {"offset": "0x00", "type": "u32", "stock": 1, "clone": "keep"},
+   "id": {
+    "offset": "0x04",
+    "type": "u32",
+    "stock": 10,
+    "clone": "seat",
+    "note": "must equal the module's id function (the host build patches it to the seat)"
+   },
+   "name_text": {"offset": "0x08", "type": "u32", "stock": "0x3C060000", "clone": "mod", "note": "text id; top byte = package x 4"},
+   "title_text": {"offset": "0x0C", "type": "u32", "stock": "0x3C070000", "clone": "mod"},
+   "bio_text": {"offset": "0x10", "type": "u32", "stock": "0x3C080000", "clone": "mod"},
+   "hp": {"offset": "0x20", "type": "u16", "stock": 300, "clone": "mod"},
+   "mp": {"offset": "0x22", "type": "u16", "stock": 100, "clone": "mod"},
+   "stat_0": {
+    "offset": "0x26",
+    "type": "u8",
+    "stock": 7,
+    "clone": "mod",
+    "tag": "inferred",
+    "note": "stat bytes; meaning not traced"
+   },
+   "stat_1": {"offset": "0x27", "type": "u8", "stock": 7, "clone": "mod", "tag": "inferred"},
+   "stat_2": {"offset": "0x28", "type": "u8", "stock": 5, "clone": "mod", "tag": "inferred"},
+   "stat_3": {"offset": "0x29", "type": "u8", "stock": 4, "clone": "mod", "tag": "inferred"},
+   "stat_4": {"offset": "0x2A", "type": "u8", "stock": 4, "clone": "mod", "tag": "inferred"},
+   "permission_bits": {
+    "offset": "0x2C",
+    "type": "u16",
+    "stock": "0x4FFC",
+    "clone": "mod",
+    "note": "Nathan's def-clone sets bits 0x3300 and clears 0x3 here [game]"
+   },
+   "weapon": {
+    "offset": "0x30",
+    "type": "u32",
+    "stock": "0xC2",
+    "clone": "mod",
+    "note": "the starting weapon (Simon's whip item 0xC2; Nathan's Hunter Whip 0xC4) [game]"
+   },
+   "equip_1": {"offset": "0x34", "type": "u32", "stock": 0, "clone": "mod", "note": "Nathan's card swap item [game]"},
+   "item_0": {
+    "offset": "0x50",
+    "type": "u32",
+    "stock": "0x614",
+    "clone": "mod",
+    "tag": "inferred",
+    "note": "H1's start items; it listed them at +0x54..+0x60, 4 bytes off (checked in the file, H2)"
+   },
+   "item_1": {"offset": "0x54", "type": "u32", "stock": "0x610", "clone": "mod", "tag": "inferred"},
+   "item_2": {"offset": "0x58", "type": "u32", "stock": "0x612", "clone": "mod", "tag": "inferred"},
+   "item_3": {"offset": "0x5C", "type": "u32", "stock": "0x611", "clone": "mod", "tag": "inferred"},
+   "equip_60": {"offset": "0x60", "type": "u32", "stock": 0, "clone": "mod", "note": "Nathan's def-clone sets a card here [game]"},
+   "equip_64": {"offset": "0x64", "type": "u32", "stock": 0, "clone": "mod", "note": "Nathan's def-clone sets a card here [game]"},
+   "module_name": {
+    "offset": "0x6C",
+    "type": "ascii:16",
+    "stock": "Simon",
+    "clone": "Test{seat}",
+    "note": "the game loads dll<name>.dll: the seat's host clone (recipes' def-clone seat)"
+   },
+   "model_folder": {
+    "offset": "0x7C",
+    "type": "ascii:16",
+    "stock": "simon/p_simon",
+    "clone": "chost{seat}/p_ch{seat}",
+    "tag": "inferred",
+    "note": "read by the character-select preload (runtime log 2026-12-01: DLCnn:/data/opd/player/<+0x7C>.opd): the body sprite's per-seat path without .opd (the stage body comes from the module string)"
+   },
+   "collection_mode": {"offset": "0x8C", "type": "u8", "stock": 2, "clone": "mod"},
+   "collection_count": {"offset": "0x8D", "type": "u8", "stock": 5, "clone": "mod"},
+   "collection_0": {"offset": "0x90", "type": "u32", "stock": "0x60F", "clone": "mod"},
+   "collection_1": {"offset": "0x94", "type": "u32", "stock": "0x610", "clone": "mod"},
+   "collection_2": {"offset": "0x98", "type": "u32", "stock": "0x611", "clone": "mod"},
+   "collection_3": {"offset": "0x9C", "type": "u32", "stock": "0x612", "clone": "mod"},
+   "collection_4": {"offset": "0xA0", "type": "u32", "stock": "0x614", "clone": "mod"}
+  }
+ },
+ "equipment": {
+  "note": "Simon's whip (weapon 143, item 0xC2) and the rows his bit 0x200 opens; read in the game's files 2026-11-30. A host character's package gets its own copy of the weapon row (mask = the seat's bit, the sprite ids in the seat's slot) and the bits overlays add the seat's bit (design 12g).",
+  "weapon": {"from": "dlc:15/data/item/weaponset_dlc15.dat", "sha256": "2dd99dd04e998de2251ed52b150ec2310b1385836b1ce3b89a31ef023eed3a26", "row": 0, "index": 143, "item": "0xC2", "mask": "0x200", "sprites": "0xFFACABAA", "def_fields": ["weapon"], "text": null,
+             "art": {"folder": "dlc:15/data/opd/weapon/wp/", "files": {"p_wpaa.opd": "9deae2d62821bd7f3d88a65a066d00741bde45af11368b1077225c68c0358678", "f_wpaa.csr": "56527c190254c0f4a40631212efd31374687bf3937bd872fcb9fa90da47eed8b", "c_wpaa.col": "9fcb5aa4116343904021950d00a06bbe67c709a82878996a05ce041c4994ebd6", "p_wpab.opd": "d19585e3cc58f42e5965c6bc7c8e53d3399f82f1156106bc1dcebac18ecc93e9", "f_wpab.csr": "2c13aa17392b15612d66048de28d08f439a330e72152634468e7424f18582539", "c_wpab.col": "f6b31ecedfa939da5848f992800582c5cd3d6916c584f7e8c20efe4542ff05ac", "p_wpac.opd": "c61df30773e62250ed10bb6db1ed929ff74a6ba56beac2e3b23f2c589e761ed4", "f_wpac.csr": "dfd0b1060b1e4da6cf1747a05a5ec60336c14dc2820b3081a2d1711632893c79", "c_wpac.col": "5beb5304e4534a3ce34155941873f0ab65618ad59ce444f4fc288c7a74e10ec8"}}},
+  "text_groups": 17,
+  "bits": [
+   {"table": "data/player/guardset.dat", "magic": "GURD", "version": 1, "size": 78, "offset": "0x14", "test": "0x200", "rows": 150, "sha256": "e00ba6c3ec5caa1380858296be9e2baa33a43014d3d1d1a98611df8d6c6a9050"},
+   {"table": "dlc:02/data/item/guardset_dlc02.dat", "magic": "GURD", "version": 1, "size": 78, "offset": "0x14", "test": "0x200", "rows": 5, "sha256": "ac17aea3fb0b7c494a7475994d0490d97b359ca18719bfc3f8ebb6077b495ce8"},
+   {"table": "dlc:03/data/item/guardset_dlc03.dat", "magic": "GURD", "version": 1, "size": 78, "offset": "0x14", "test": "0x200", "rows": 4, "sha256": "8d2b336d302d6d8ca1dcd7771fbbeba56f417b5d16826523056690c6468b2f7c"},
+   {"table": "dlc:04/data/item/guardset_dlc04.dat", "magic": "GURD", "version": 1, "size": 78, "offset": "0x14", "test": "0x200", "rows": 5, "sha256": "d5892061df4a6c842443b04ec9dd4a57780e6d1e30eb63070cb9c0b6540aec72"},
+   {"table": "dlc:07/data/item/guardset_dlc07.dat", "magic": "GURD", "version": 1, "size": 78, "offset": "0x14", "test": "0x200", "rows": 5, "sha256": "f76b6f71a39c0ded5ae3ddf2f3c7092beda34b7ae69b5f77a61104fc4041cb02"},
+   {"table": "data/player/subweaponset.dat", "magic": "SWPN", "version": 3, "size": 70, "offset": "0x22", "test": "0x200", "rows": 5, "sha256": "d48798a973eda3a9491e9e5d6f69c735ccaf88b952e7484b658460e6049c6e02"},
+   {"table": "dlc:02/data/item/subweaponset_dlc02.dat", "magic": "SWPN", "version": 3, "size": 70, "offset": "0x22", "test": "0x200", "rows": 1, "sha256": "d9e27fc7511818d8a4c92ff5eaba899b20338450cab8ac5a8552aeb067dc8020"},
+   {"table": "dlc:04/data/item/subweaponset_dlc04.dat", "magic": "SWPN", "version": 3, "size": 70, "offset": "0x22", "test": "0x200", "rows": 4, "sha256": "555afb9ed65903cd5315c541a3bbb518f317a014629c9a30129b756f70a4083f"}
+  ]
+ },
+ "objects": {
+  "entity": {"kind": "entity", "note": "the exe's player object (the engine's player handle)"},
+  "ctrl": {"kind": "pointer", "from": "entity", "at": "0x924", "note": "the module's player object (844 bytes)"},
+  "body": {"kind": "pointer", "from": "ctrl", "at": "0x58", "note": "ctrl+88: stats and velocity"},
+  "jump_state": {
+   "kind": "pointer",
+   "from": "ctrl",
+   "at": "0x88",
+   "note": "ctrl+92+4*11: state 11's object (made by init, per player)"
+  }
+ },
+ "fields": {
+  "state": {"object": "ctrl", "offset": 572, "type": "i32", "access": "read", "tag": "code"},
+  "previous_state": {
+   "object": "ctrl",
+   "offset": 576,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "written by the internal state change rva 0x146B0 (H1 \u00a74.1)"
+  },
+  "next_state": {
+   "object": "ctrl",
+   "offset": 580,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "the engine's set_state writes it through setState (vtable entry 86), never a script"
+  },
+  "next_state_arg": {"object": "ctrl", "offset": 588, "type": "i32", "access": "read", "tag": "code"},
+  "motion": {
+   "object": "ctrl",
+   "offset": 584,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "the motion id a state's enter writes"
+  },
+  "time_in_state": {"object": "ctrl", "offset": 568, "type": "f32", "access": "read", "tag": "code"},
+  "local": {
+   "object": "ctrl",
+   "offset": 556,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "1 = this machine's player (= entity+2352); never answerable"
+  },
+  "facing": {
+   "object": "ctrl",
+   "offset": 592,
+   "type": "u32",
+   "access": "read",
+   "tag": "code",
+   "note": "hod.facing writes it through ctrl vtable entry 15 (PAMA's own path), not as a field"
+  },
+  "air_mode": {
+   "object": "ctrl",
+   "offset": 308,
+   "type": "u32",
+   "access": "read",
+   "tag": "inferred",
+   "check": "C7",
+   "note": "0/1 ground, 2 air, 3 kick (the shared layout, CHARLOTTE \u00a71.3)"
+  },
+  "grounded": {"derived": {"field": "air_mode", "in": [0, 1]}, "access": "read", "tag": "inferred", "check": "C7"},
+  "crouching": {"derived": {"field": "state", "in": [7, 24]}, "access": "read", "tag": "inferred", "check": "C7"},
+  "air_jumps_used": {
+   "object": "ctrl",
+   "offset": 598,
+   "type": "u8",
+   "access": "read",
+   "tag": "code",
+   "note": "TryDoubleJump rva 0x1CFB8 allows one while 0; the engine's air_jumps_max counter writes it"
+  },
+  "in_water": {
+   "object": "ctrl",
+   "offset": 724,
+   "type": "u8",
+   "access": "read",
+   "tag": "inferred",
+   "check": "C8",
+   "note": "H1's 'air-jump limit off when != 0': ctrl+0x2D4 is in_water in the shared layout (v0.19); read-only"
+  },
+  "hurt_kind": {
+   "object": "ctrl",
+   "offset": 692,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "1-13, written by the exe through ctrl entry 133; TryHurt maps it to 26-30"
+  },
+  "hurt_ticks": {
+   "object": "ctrl",
+   "offset": 700,
+   "type": "f32",
+   "access": "read",
+   "tag": "code",
+   "note": "the hurt timer (ctrl entry 135 returns it as a float; units not traced)"
+  },
+  "attack_request": {"object": "ctrl", "offset": 604, "type": "i32", "access": "read", "tag": "code", "note": "6 = none"},
+  "attack_kind": {
+   "object": "ctrl",
+   "offset": 608,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "0 whip, 2-5 subweapon throw, 6 none"
+  },
+  "attack_phase": {
+   "object": "ctrl",
+   "offset": 612,
+   "type": "i32",
+   "access": "read",
+   "tag": "code",
+   "note": "the attack's phase; Dana's hold-to-spin writes 2 while the button is held, 3 at the release: a held rule's \"phase\" names it (audit A5)"
+  },
+  "seat": {
+   "derived": {"field": "seat_id", "is": "the player's id: ctrl vtable entry 144 (the patched id function)"},
+   "access": "read",
+   "tag": "code"
+  },
+  "walk_base": {
+   "object": "body",
+   "offset": 316,
+   "type": "f32",
+   "access": "owner_write",
+   "range": [22.5, 270.0],
+   "default": 90.0,
+   "tag": "code",
+   "check": "C5",
+   "note": "walk vx = +-((body+392 + body+388) x 0.01 + 1.0) x body+316; init sets 90.0"
+  },
+  "jump_vy": {
+   "object": "jump_state",
+   "offset": 28,
+   "type": "f32",
+   "access": "owner_write",
+   "range": [-870.0, -72.5],
+   "default": -290.0,
+   "tag": "code",
+   "check": "C5",
+   "note": "read by the jump's enter rva 0x19130"
+  },
+  "jump_g": {
+   "object": "ctrl",
+   "offset": 708,
+   "type": "f32",
+   "access": "owner_write",
+   "range": [145.0, 1740.0],
+   "default": 580.0,
+   "tag": "game",
+   "check": "C5",
+   "note": "copied to body+348 at jump start. Game-measured (C5, b1ba9af): stock 580.0, not H1's constructor value 313.6 (init's later write), and gravity: 2x gave a lower, shorter jump"
+  }
+ },
+ "absent": {
+  "frame": "the animation frame isn't in Simon's ctrl (H1 found no field); the engine reads it from the entity's sprite when H5 catalogues it"
+ },
+ "move": {
+  "walk_speed": {
+   "kind": "scale",
+   "field": "walk_base",
+   "range": [0.25, 3.0],
+   "apply": "spawn_and_write",
+   "tag": "code",
+   "check": "C5"
+  },
+  "jump_velocity": {
+   "kind": "scale",
+   "field": "jump_vy",
+   "range": [0.25, 3.0],
+   "apply": "spawn_and_write",
+   "tag": "code",
+   "check": "C5",
+   "note": "the first jump only; the double jump (state 12) has its own constants, not traced"
+  },
+  "gravity_scale": {
+   "kind": "scale",
+   "field": "jump_g",
+   "range": [0.25, 3.0],
+   "apply": "spawn_and_write",
+   "tag": "game",
+   "check": "C5"
+  },
+  "air_jumps_max": {
+   "kind": "air_jump_counter",
+   "range": [0, 3],
+   "native": 1,
+   "used_field": "air_jumps_used",
+   "take_off_states": [11, 15],
+   "air_jump_state": 12,
+   "reset_states": [17, 18],
+   "tag": "inferred",
+   "check": "C9",
+   "note": "native: one air jump while air_jumps_used is 0. The engine counts enters of state 12 since the last reset state; after an enter it writes air_jumps_used = 0 while the count < max, and for max 0 it writes 1 on enter of a take-off state (the v0.21 A state_rule pattern, engine-side)"
+  }
+ },
+ "states": {
+  "count": 54,
+  "valid": [1, 53],
+  "idle": 1,
+  "fall": 15,
+  "death": 31,
+  "hurt": [26, 27, 28, 29, 30],
+  "landing": [17, 18],
+  "native_attack": [23, 24, 25],
+  "slots": [37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52],
+  "slot_object": {
+   "states": [38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52],
+   "size": 32,
+   "vtable_rva": "0x2DB0",
+   "alloc_word_rva": "0x31330",
+   "free_word_rva": "0x31334",
+   "words": {"4": "ctrl", "8": "body", "12": "input", "16": "zero"},
+   "make_after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78; only into a null slot",
+   "note": "state 37's vtable (acc 0 = refuses native attacks, reset rva 0x1CB18); input = what ctrl entry 271 returns; allocated through the allocator word so teardown (entry 5) frees it (H1 \u00a74.4); size 32 >= state 37's 28"
+  },
+  "exit_by_engine": true,
+  "note": "setState ignores ids <= 0 and >= 54; a normal change never calls the old state's exit, so the engine runs a script state's exit when state leaves the slot (after-update); the game calls vt[2] only from TryHurt, ctrl entries 2/98 and rva 0x17E90 / 0x19750 / 0x1D098",
+  "native": {
+   "1": {
+    "name": "stand",
+    "enter": {"rva": "0x16618", "words": 82, "sig": "0x9C24409214AD5DCD"},
+    "update": {"rva": "0x16760", "words": 112, "sig": "0xBDCB241887109520"},
+    "exit": {"rva": "0x16920", "words": 46, "sig": "0xDA74BBB288901BB1"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "7": {
+    "name": "crouch",
+    "enter": {"rva": "0x17378", "words": 34, "sig": "0xA2418D6D172A7F47"},
+    "update": {"rva": "0x17400", "words": 82, "sig": "0x838F9030FAFF83F2"},
+    "exit": {"rva": "0x17548", "words": 12, "sig": "0xA920A64D76E469E0"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "11": {
+    "name": "jump",
+    "enter": {"rva": "0x19130", "words": 82, "sig": "0xD6AD6ACCA7332712"},
+    "update": {"rva": "0x19280", "words": 86, "sig": "0x7BE43320E07ABEB3"},
+    "exit": {"rva": "0x19750", "words": 10, "sig": "0x5A611C3B45EF0751"},
+    "tag": "code"
+   },
+   "12": {
+    "name": "double jump",
+    "enter": {"rva": "0x19550", "words": 52, "sig": "0xC428DE6AAE049172"},
+    "update": {"rva": "0x19628", "words": 74, "sig": "0xD894BBCF410F1999"},
+    "exit": {"rva": "0x19750", "words": 10, "sig": "0x5A611C3B45EF0751"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "15": {
+    "name": "fall",
+    "enter": {"rva": "0x17BF8", "words": 22, "sig": "0x1CD140E125EA677F"},
+    "update": {"rva": "0x17C50", "words": 88, "sig": "0xB5E8B872C68C960F"},
+    "exit": {"rva": "0x17E90", "words": 12, "sig": "0x87E1700DB93E7E88"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "17": {
+    "name": "landing",
+    "enter": {"rva": "0x18018", "words": 48, "sig": "0xF37C59EDC962B893"},
+    "update": {"rva": "0x180D8", "words": 40, "sig": "0x2FFB47FB26168F68"},
+    "exit": {"rva": "0x17968", "words": 12, "sig": "0x6E82FC3F5FEF80A3"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "18": {
+    "name": "landing",
+    "enter": {"rva": "0x18178", "words": 48, "sig": "0x1C88C43373BAAA97"},
+    "update": {"rva": "0x180D8", "words": 40, "sig": "0x2FFB47FB26168F68"},
+    "exit": {"rva": "0x17968", "words": 12, "sig": "0x6E82FC3F5FEF80A3"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   },
+   "23": {
+    "name": "attack (ground)",
+    "enter": {"rva": "0x113A8", "words": 48, "sig": "0xE741A5D8E271999E"},
+    "update": {"rva": "0x11468", "words": 7, "sig": "0x2B8FF5532E988A05"},
+    "exit": {"rva": "0x11488", "words": 2, "sig": "0x916DAA44BA5A77E8"},
+    "tag": "code"
+   },
+   "24": {
+    "name": "attack (crouch)",
+    "enter": {"rva": "0x11490", "words": 80, "sig": "0x58B319C5438A873F"},
+    "update": {"rva": "0x115D0", "words": 4, "sig": "0x9C6712069DEAFF1E"},
+    "exit": {"rva": "0x115E8", "words": 2, "sig": "0x283AAAC419922CAA"},
+    "tag": "code"
+   },
+   "25": {
+    "name": "attack (air)",
+    "enter": {"rva": "0x115F0", "words": 46, "sig": "0x51269C43B7E7E73B"},
+    "update": {"rva": "0x116A8", "words": 4, "sig": "0x9C8620069E05C777"},
+    "exit": {"rva": "0x116C0", "words": 2, "sig": "0xC9B62C0785A2F1B2"},
+    "tag": "code"
+   },
+   "26": {
+    "name": "hurt (kinds 1-2, >13)",
+    "enter": {"rva": "0x19DA8", "words": 76, "sig": "0x7E29DA256ADD57CD"},
+    "update": {"rva": "0x19ED8", "words": 26, "sig": "0x2DD748F4E5A454D1"},
+    "exit": {"rva": "0x203E8", "words": 2, "sig": "0xE2403A3291B1C4EB"},
+    "tag": "code"
+   },
+   "27": {
+    "name": "hurt (kinds 3-4)",
+    "enter": {"rva": "0x19F40", "words": 72, "sig": "0x3900547289461C96"},
+    "update": {"rva": "0x1A060", "words": 26, "sig": "0x3A821663D16B08E6"},
+    "exit": {"rva": "0x203E8", "words": 2, "sig": "0xE2403A3291B1C4EB"},
+    "tag": "code"
+   },
+   "28": {
+    "name": "hurt (kinds 5-10)",
+    "enter": {"rva": "0x1A0C8", "words": 48, "sig": "0x74EB317A1099A0B7"},
+    "update": {"rva": "0x1A188", "words": 36, "sig": "0x338534E822F2F061"},
+    "exit": {"rva": "0x203E8", "words": 2, "sig": "0xE2403A3291B1C4EB"},
+    "tag": "code"
+   },
+   "29": {
+    "name": "hurt (kind 13)",
+    "enter": {"rva": "0x1A218", "words": 50, "sig": "0x097E5B68AD08699E"},
+    "update": {"rva": "0x1A2E0", "words": 40, "sig": "0xC8EDB8F9E0FEFF43"},
+    "exit": {"rva": "0x203E8", "words": 2, "sig": "0xE2403A3291B1C4EB"},
+    "tag": "code"
+   },
+   "30": {
+    "name": "hurt (launch, kinds 11-12)",
+    "enter": {"rva": "0x1A380", "words": 92, "sig": "0x094598317A64C8BD"},
+    "update": {"rva": "0x1A4F0", "words": 74, "sig": "0x6DDDDB4BCEC13875"},
+    "exit": {"rva": "0x203E8", "words": 2, "sig": "0xE2403A3291B1C4EB"},
+    "tag": "code"
+   },
+   "31": {
+    "name": "death",
+    "enter": {"rva": "0x1A888", "words": 174, "sig": "0xA7797A0283E5114E"},
+    "update": {"rva": "0x1AB40", "words": 40, "sig": "0xAAFF11DDA849DC79"},
+    "exit": {"rva": "0x1ABE0", "words": 18, "sig": "0x1C736425A8605A3C"},
+    "tag": "code"
+   },
+   "37": {
+    "name": "spare special (Nathan's Tackle)",
+    "enter": {"rva": "0x116C8", "words": 56, "sig": "0xCFD1236D99988509"},
+    "update": {"rva": "0x117A8", "words": 68, "sig": "0x407BED1CE5287ECD"},
+    "exit": {"rva": "0x118B8", "words": 36, "sig": "0x172656B7E53CDDA1"},
+    "tag": "code"
+   },
+   "53": {
+    "name": "unnamed action (pressed attack_x/attack_y with ctrl entry 42)",
+    "enter": {"rva": "0x1BA78", "words": 56, "sig": "0x9961425FC13C7C4F"},
+    "update": {"rva": "0x1BB58", "words": 96, "sig": "0xF6AD3D1B8341F749"},
+    "exit": {"rva": "0x1BCD8", "words": 20, "sig": "0x5E8E2C07616573A8"},
+    "tag": "code",
+    "note": "the name is inferred; the functions are read in code"
+   }
+  }
+ },
+ "native_off": [
+  {
+   "group": "subweapon",
+   "suppress_pressed": "0x80",
+   "buttons": ["subweapon"],
+   "tag": "code",
+   "check": "C4",
+   "note": "the exe's 82450C88 starts the throw (attack request kinds 2-5) from pressed 0x80 + direction"
+  },
+  {
+   "group": "weapon_y",
+   "suppress_pressed": "0x40",
+   "buttons": ["attack_y"],
+   "also_stops": [53],
+   "tag": "code",
+   "check": "C4"
+  },
+  {
+   "group": "whip",
+   "suppress_pressed": "0x20",
+   "buttons": ["attack_x"],
+   "also_stops": [53],
+   "tag": "code",
+   "check": "C4",
+   "note": "the character then has no native attack (kind 0, the whip)"
+  },
+  {
+   "group": "action_53",
+   "redirect_state": {"from": 53, "to": 1},
+   "hook": "state_53",
+   "tag": "inferred",
+   "check": "C4",
+   "note": "keeps the buttons, drops state 53: its enter asks for the idle state (setState 1), update and exit do nothing; a no-op alone would strand the player in 53"
+  }
+ ],
+ "patches": [
+  {
+   "name": "id",
+   "kind": "id_function",
+   "rva": "0x11150",
+   "entries": [143, 144],
+   "stock": "3860000a4e800020",
+   "tag": "code"
+  },
+  {
+   "name": "body_sprite",
+   "kind": "string",
+   "rva": "0x1CA4",
+   "stock": "data/opd/player/simon/p_simon.opd",
+   "room": 44,
+   "value": "data/opd/player/chost{seat}/p_ch{seat}.opd",
+   "placeholder": "data/opd/player/chost/p_body.opd",
+   "used_by": "ctrl vtable entry 152 (the stage body sprite)",
+   "tag": "code",
+   "note": "a name of the seat's own (p_ch<seat>): the game reuses a body sprite already loaded under the same file name, whatever its folder (runner check 2026-11-30: two host characters' p_body.opd, the one at seat 14 drew and animated with seat 13's)"
+  },
+  {
+   "name": "voice_bank_en",
+   "kind": "string",
+   "rva": "0x1C74",
+   "stock": "\\data\\sound\\VX_CIMON",
+   "room": 24,
+   "value": "\\data\\sound\\VX_CH{seat}",
+   "used_by": "ctrl vtable entry 274 (bank path, r4 = 0)",
+   "tag": "code"
+  },
+  {
+   "name": "voice_bank_ja",
+   "kind": "string",
+   "rva": "0x1C8C",
+   "stock": "\\data\\sound\\VXJ_CIMON",
+   "room": 24,
+   "value": "\\data\\sound\\VXJ_CH{seat}",
+   "used_by": "ctrl vtable entry 274 (bank path, r4 != 0)",
+   "tag": "code"
+  },
+  {
+   "name": "damage_cue",
+   "kind": "string",
+   "rva": "0x1C68",
+   "stock": "VX_CIM_DAM",
+   "room": 12,
+   "value": "VX_CH{seat}_DAM",
+   "used_by": "ctrl vtable entry 276 (voice indexes 6-11)",
+   "tag": "code",
+   "note": "the mod's voice bank must name its damage cue so"
+  }
+ ],
+ "hooks": [
+  {
+   "name": "script_states",
+   "kind": "state_replace",
+   "state": 37,
+   "serves": [37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52],
+   "vtable_rva": "0x2DB0",
+   "functions": {
+    "enter": {"rva": "0x116C8", "words": 56, "sig": "0xCFD1236D99988509"},
+    "update": {"rva": "0x117A8", "words": 68, "sig": "0x407BED1CE5287ECD"},
+    "exit": {"rva": "0x118B8", "words": 36, "sig": "0x172656B7E53CDDA1"}
+   },
+   "direct_calls": 0,
+   "context_current": true,
+   "owner_only": true,
+   "tag": "code",
+   "check": "C3",
+   "answerable": true,
+   "side_effects": ["whatever the script state's handlers do (v0.8 owner-update rules)"],
+   "note": "one replacement serves all 16 slots (38-52's objects use state 37's vtable): it reads ctrl+572 to pick the script state; the three functions are reached only through state vtables (no direct calls in the recompiled module)"
+  },
+  {
+   "name": "state_53",
+   "kind": "state_replace",
+   "state": 53,
+   "serves": [53],
+   "vtable_rva": "0x3570",
+   "functions": {
+    "enter": {"rva": "0x1BA78", "words": 56, "sig": "0x9961425FC13C7C4F"},
+    "update": {"rva": "0x1BB58", "words": 96, "sig": "0xF6AD3D1B8341F749"},
+    "exit": {"rva": "0x1BCD8", "words": 20, "sig": "0x5E8E2C07616573A8"}
+   },
+   "direct_calls": 0,
+   "context_current": true,
+   "owner_only": true,
+   "tag": "code",
+   "check": "C4",
+   "side_effects": ["state change"],
+   "answerable": false,
+   "note": "used only by native_off action_53"
+  },
+  {
+   "name": "martial_query",
+   "kind": "command",
+   "vtable_rva": "0x28E8",
+   "entry": 268,
+   "function": {"rva": "0x14638", "words": 12, "sig": "0xCF1AF1D841A72B75"},
+   "shape": "(ctrl, r4 = command index, r5 = &type out, r6 = &art out)",
+   "native": "*r6 = ctrl+348 ? table[r4] : -1; *r5 = ctrl+344 (Simon: -1 and 9)",
+   "tag": "code",
+   "answerable": true,
+   "side_effects": ["writes its two results"],
+   "note": "a base-class function (both player vtables); no direct calls; Nathan's 836D4638 override writes the art and type 10"
+  },
+  {
+   "name": "voice_cue",
+   "kind": "slot",
+   "vtable_rva": "0x28E8",
+   "entry": 276,
+   "stock_rva": "0x11378",
+   "answers": {"silent": {"rva": "0x19DA0", "words": 2, "sig": "0x70C5385F517C34D3"}},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": true,
+   "note": "return 0 = no cue (the stock table is null at indexes 0-5 and 12-113); per seat: each seat has its own clone"
+  },
+  {
+   "name": "motions",
+   "kind": "table",
+   "rva": "0x1DD0",
+   "entry_size": 8,
+   "count": 268,
+   "player_copy": "0x74",
+   "copied_by_entry": 153,
+   "writable": true,
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "free": [193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235],
+   "note": "ctrl entry 153 copies it to entity+116 at creation; the engine writes each host player's copy after that"
+  },
+  {
+   "name": "hurt_reactions",
+   "kind": "table",
+   "rva": "0x2898",
+   "entry_size": 1,
+   "count": 13,
+   "player_copy": null,
+   "copied_by_entry": null,
+   "writable": false,
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "kinds 1-13 -> jump offsets 0x70 26, 0x58 27, 0x60 28, 0x68 29, 0x00 30. Read-only: the recompiled TryHurt (sub_835BC760) has this table compiled into a switch, so a data write changes nothing on this runtime"
+  },
+  {
+   "name": "enter_1",
+   "kind": "state",
+   "states": [1],
+   "enter": {"rva": "0x16618", "words": 82, "sig": "0x9C24409214AD5DCD"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "fallback (idle) and state_enter"
+  },
+  {
+   "name": "enter_11",
+   "kind": "state",
+   "states": [11],
+   "enter": {"rva": "0x19130", "words": 82, "sig": "0xD6AD6ACCA7332712"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "air_jumps_max take-off"
+  },
+  {
+   "name": "enter_12",
+   "kind": "state",
+   "states": [12],
+   "enter": {"rva": "0x19550", "words": 52, "sig": "0xC428DE6AAE049172"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "air_jumps_max counter"
+  },
+  {
+   "name": "enter_15",
+   "kind": "state",
+   "states": [15],
+   "enter": {"rva": "0x17BF8", "words": 22, "sig": "0x1CD140E125EA677F"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "air_jumps_max take-off (walked off a ledge)"
+  },
+  {
+   "name": "enter_17",
+   "kind": "state",
+   "states": [17],
+   "enter": {"rva": "0x18018", "words": 48, "sig": "0xF37C59EDC962B893"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "land; air_jumps_max reset"
+  },
+  {
+   "name": "enter_18",
+   "kind": "state",
+   "states": [18],
+   "enter": {"rva": "0x18178", "words": 48, "sig": "0x1C88C43373BAAA97"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "land; air_jumps_max reset"
+  },
+  {
+   "name": "enter_26",
+   "kind": "state",
+   "states": [26],
+   "enter": {"rva": "0x19DA8", "words": 76, "sig": "0x7E29DA256ADD57CD"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_27",
+   "kind": "state",
+   "states": [27],
+   "enter": {"rva": "0x19F40", "words": 72, "sig": "0x3900547289461C96"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_28",
+   "kind": "state",
+   "states": [28],
+   "enter": {"rva": "0x1A0C8", "words": 48, "sig": "0x74EB317A1099A0B7"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_29",
+   "kind": "state",
+   "states": [29],
+   "enter": {"rva": "0x1A218", "words": 50, "sig": "0x097E5B68AD08699E"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_30",
+   "kind": "state",
+   "states": [30],
+   "enter": {"rva": "0x1A380", "words": 92, "sig": "0x094598317A64C8BD"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "hurt notification"
+  },
+  {
+   "name": "enter_31",
+   "kind": "state",
+   "states": [31],
+   "enter": {"rva": "0x1A888", "words": 174, "sig": "0xA7797A0283E5114E"},
+   "tag": "code",
+   "side_effects": [],
+   "answerable": false,
+   "note": "death"
+  }
+ ],
+ "events": {
+  "character_spawn": {"supported": true, "after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78"},
+  "land": {"supported": true, "hooks": ["enter_17", "enter_18"]},
+  "hurt_react": {
+   "supported": false,
+   "hooks": ["enter_26", "enter_27", "enter_28", "enter_29", "enter_30"],
+   "why": "the reaction is chosen in TryHurt rva 0x1C760, called directly from 19 places (not replaceable by SetFunction) with its kind table compiled into a switch: hod.hurt_rule and a hurt_react answer are refused at load for host:simon; the native reaction's state enter is still a state_enter"
+  },
+  "state_enter": {"supported": true},
+  "state_exit": {"supported": true},
+  "display": {"supported": true},
+  "character_off": {"supported": true}
+ },
+ "checks": {
+  "C1": {
+   "needs": "two machines online (or a replay) with a stock Simon",
+   "tag": "H1 C1",
+   "do": "log the remote Simon's ctrl+572 (state) and ctrl+568 (time in state, f32) every frame; confirm 82447D40 runs for his entity",
+   "expect": "+568 rises every frame: the module update runs on remote copies (script handlers then run there as replays)"
+  },
+  "C2": {
+   "needs": "a game copy now (no host build): a def edit",
+   "tag": "H1 C2",
+   "do": "player_simon.def +0x7C = 'simon/p_nobody' (stock module); walk the select and status menus, the lobby and a stage",
+   "expect": "note every place that breaks: that reader takes the def-clone's chost<seat>/p_ch<seat>; nothing broken = unused there"
+  },
+  "C3": {
+   "needs": "H3 (seat-13 Simon host) + H5 (state_replace, slot objects)",
+   "do": "the engine makes slot 40's object; setState(40, 0) through ctrl entry 86; log ctrl+572, ctrl+568 and the handler calls; then take a hit",
+   "expect": "+572 = 40, enter once then update every frame (+568 rises); on the hit TryHurt calls the slot object's vt[2] (the replaced exit runs) and the state becomes 26-30"
+  },
+  "C4": {
+   "needs": "H5 (input suppress, state_replace)",
+   "do": "native_off subweapon: press 0x80 with and without a direction; weapon_y / whip likewise; action_53 with the buttons on: reach state 53",
+   "expect": "no throw (attack_kind never 2-5, no hearts spent) while the whip still swings (state 23, motion 187); state 53 -> state 1 on the next frame"
+  },
+  "C5": {
+   "needs": "a game copy now (memory writes on a stock Simon player)",
+   "do": "ctrl = [entity+0x924], body = [ctrl+0x58], jump object = [ctrl+0x88]. Read the stock values (90.0, -290.0, 580.0). (a) body+316 = 180.0: walk on flat floor, log entity x per frame; re-read body+316 after a room change, an equipment change, a hurt and a death/revive. (b) [jump object]+28 = -400.0: jump, log entity y. (c) ctrl+708 = 1160.0 (2x stock): jump, log y and the frames in the air",
+   "expect": "(a) twice the stock walk speed and 180.0 kept everywhere (nothing rewrites it); (b) a higher peak than stock; (c) record the change: a lower, shorter jump means ctrl+708 is gravity (game result 2026-11-30: it is)"
+  },
+  "C7": {
+   "needs": "a game copy now (memory reads on a stock Simon player)",
+   "do": "log ctrl+572 and ctrl+308 (u32) every frame while standing, walking, holding Down, jumping, double jumping, jump-kicking, landing, walking off a ledge",
+   "expect": "states 1, 2, 7, 11, 12, 22, 17 or 18, 15; ctrl+308 is 0 or 1 on the ground, 2 in the air, 3 in the jump kick"
+  },
+  "C8": {
+   "needs": "a game copy now (memory reads; a stage room with water)",
+   "do": "log ctrl+724 (u8) and ctrl+598 (u8) while walking into the water, double jumping in it, and leaving it",
+   "expect": "ctrl+724 is nonzero only in water and air jumps are free there (the shared layout's in_water)"
+  },
+  "C9": {
+   "needs": "H5 (the air_jumps_max counter)",
+   "do": "move.air_jumps_max = 2, then 0; jump and press jump in the air repeatedly; land; repeat",
+   "expect": "2: exactly two air jumps (state 12 twice), 0: none; landing (17/18) gives them back"
+  }
+ }
+}

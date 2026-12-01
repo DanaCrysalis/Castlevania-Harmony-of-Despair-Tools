@@ -1,0 +1,66 @@
+{
+  "base": "DLL_Region",
+  "kind": "dlc",
+  "title": "Legion",
+  "summary": [
+    "A floating ball of corpses that bobs slowly in place; before anyone enters its room it only drops bodies (small enemies) every 0.6 s (0.4 s on Hard).",
+    "When a player enters its room (or hits it), it attacks every 3 seconds, aiming each attack at the eighth of the circle the player is in.",
+    "While the shell piece facing the player is whole it drops three bodies from it; once that piece is broken it alternates a laser and a 2-second fire stream from there.",
+    "Below half HP its whole shell falls away; then it uses a ring of 8 lasers, single lasers, and a long spinning 4-way fire spray, every 2 seconds.",
+    "Hits make it drop bodies twice as fast for a moment."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "bobs (5 px/s up and down, 45 degrees a second); bodies every 0.6 s (0.4 on Hard) until a player is in its room or it is hit"
+    },
+    {
+      "name": "engage",
+      "what": "3 s (2 s with all pieces gone) between attacks with the bodies meanwhile (twice as often for 1.5 s after a hit; none once all 9 pieces are gone)"
+    },
+    {
+      "name": "pick",
+      "what": "the octant of the player; pieces left: the facing piece whole -> bodies, broken -> laser and fire stream alternating; all gone -> 0x8BF12F98 (below 50 % HP: the spin by a weight that moves 1000 each way; else laser ring 2/3, one laser 1/3)"
+    },
+    {
+      "name": "bodies",
+      "what": "2 s, a body every 0.6 s from the facing piece"
+    },
+    {
+      "name": "laser / laser ring",
+      "what": "1 s then one laser (id 6), 1.5 s; the ring: one laser from each octant every 0.5 s"
+    },
+    {
+      "name": "fire stream",
+      "what": "1 s, then fire (type 11, id 100, 280 px/s) every 0.05 s for 2 s, sound 108 every 0.2 s"
+    },
+    {
+      "name": "spin",
+      "what": "1 s, then 4-way fire every 0.05 s while it turns up to 30 degrees/s for 4.5 s and back for 4.5 s, sound 108 every 0.2 s"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "when killed: its pieces burst, the body falls (sound 171)"
+    }
+  ],
+  "script": "# Legion (DLL_Region): its own AI, written down (docs/research/ai_copies/DLL_Region.md). Think 0x8BF12548; bodies\n# 0x8BF144B0; attack cycle 0x8BF12D78 (+17756), attack +17760: 0 spin 0x8BF139D0, 1 laser ring 0x8BF13BC8, 2/3 laser\n# 0x8BF13F90, 4 fire stream 0x8BF13DC0, 5 bodies 0x8BF140F0; its death is its own.\n# Its 9 shell pieces (bit mask +17604, 511 = all) are its own: no sensor for them, so side_open stays 0 (the piece\n# toward the player is broken) and all_gone (all 9 broken) becomes 1 only below half HP, when it sheds every piece.\n# It bobs all the time (5 px/s up and down, 45 degrees a second); every state below keeps the bob going.\nstate start:\n    gravity off\n    walls off\n    side_open = 0\n    all_gone = 0\n    w = 5000\n    alt = 0\n    phase = 0\n    hit_t = 0\n    body_t = 0\n    pair = 0\n    period = 0.6                # its bodies' period (0.4 s on Hard)\n    if hard_mode:\n        period = 0.4\n    goto idle\n\nstate idle:                     # before anyone is in its room: only the bodies\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    if hit or room(player) == room:\n        goto engage\n    body_t = body_t + frame_time\n    if body_t >= period:\n        body_t = 0\n        shoot \"legion body\" speed 0 angle 0\n\nstate engage:                   # 3 s between attacks (2 s with all pieces gone), the bodies meanwhile\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    face player\n    if hit:                     # bodies twice as often for 1.5 s after a hit\n        hit_t = 1.5\n    hit_t = hit_t - frame_time\n    if hp_percent < 50:         # below half HP it sheds all 9 pieces at once (its core part broken)\n        all_gone = 1\n    if all_gone == 0:\n        body_t = body_t + frame_time\n        if (hit_t > 0 and body_t >= period / 2) or body_t >= period:\n            body_t = 0\n            shoot \"legion body\" speed 0 angle 0\n    if time_in_state >= 3 or (all_gone == 1 and time_in_state >= 2):\n        goto pick\n\nstate pick:                     # the octant the player is in, as a shot angle (0x8BF13908)\n    a = 0\n    if dy(player) < 0 - abs(dx(player)) * 0.414:\n        a = 45\n    if dy(player) < 0 - abs(dx(player)) * 2.414:\n        a = 90\n    if dy(player) > abs(dx(player)) * 0.414:\n        a = -45\n    if dy(player) > abs(dx(player)) * 2.414:\n        a = -90\n    face player\n    k = 0\n    if all_gone == 1:\n        goto pick_all\n    if side_open == 0:\n        goto body_attack\n    alt = 1 - alt\n    if alt == 1:\n        goto laser\n    goto stream\n\nstate pick_all:                 # 0x8BF12F98: below 50 % HP (any HP on Hard) the spin by its weight, else ring / laser\n    if hp_percent < 50 or hard_mode:\n        if randint(0, 10000) < w:\n            w = max(0, w - 1000)\n            goto spin\n        w = min(10000, w + 1000)\n    if randint(0, 30000) < 20000:\n        goto ring\n    goto laser\n\nstate body_attack:              # 2 s, a body every 0.6 s from the piece facing the player (3 in all)\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    if time_in_state >= 0.6 * (k + 1) and k < 3:\n        k = k + 1\n        shoot \"legion body\" speed 0 angle a\n    if time_in_state >= 2:\n        goto engage\n\nstate laser:                    # 1 s, its laser, 1.5 s\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    if time_in_state >= 1 and k == 0:\n        k = 1\n        shoot \"legion laser\" speed 0 angle a\n    if time_in_state >= 2.5:\n        goto engage\n\nstate stream:                   # 1 s, then 2 s of fire every 0.05 s (here at most 8 a second) with its sound every 0.2 s\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    if time_in_state >= 1:\n        every 0.125:\n            shoot \"legion fire\" speed 4.67 angle a\n        every 0.2:\n            sound 108   # SE_EN_ARUTIBA_FIRE_BLAST\n    if time_in_state >= 3:\n        goto engage\n\nstate ring:                     # a laser from each of the 8 octants in turn, every 0.5 s\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    if time_in_state >= 0.5 * (k + 1):\n        shoot \"legion laser\" speed 0 angle -90 - 45 * k\n        k = k + 1\n    if k >= 8:\n        goto engage\n\nstate spin:                     # 1 s, then 4-way fire while it turns up to 30 degrees a second for 4.5 s and back 4.5 s\n    phase = phase + 45 * frame_time\n    velocity 0, 5 * sin(phase) / 60\n    if time_in_state >= 1:\n        t = time_in_state - 1\n        if t < 4.5:\n            spin_a = 30 * t                     # (up to 135 degrees, then back)\n        else:\n            spin_a = 135 - 30 * (t - 4.5)\n        every 0.25:                             # (its 4 ways two at a time: at most 8 shots a second)\n            pair = 1 - pair\n            shoot \"legion fire\" speed 4.67 angle spin_a + 45 * alt + 90 * pair\n            shoot \"legion fire\" speed 4.67 angle spin_a + 45 * alt + 90 * pair + 180\n        every 0.2:\n            sound 108   # SE_EN_ARUTIBA_FIRE_BLAST\n    if time_in_state >= 10:\n        alt = 1 - alt\n        goto engage\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Its 9 shell pieces, each broken separately by the players, and every choice that depends on which are left: the copy assumes the piece facing the player is whole until it sheds the whole shell below half HP.",
+    "Its shots come from the pieces' spots on a ring around it, and its bodies go left or right at random; the copy's shots all leave from its front.",
+    "Its fire comes out 20 times a second (the spin 80); the copy can fire at most 8 shots a second, so its streams are thinner.",
+    "The bodies' and the laser's own motion is theirs: the copy fires them with no speed of its own, as the original does.",
+    "Online play: the host decides each attack and sends it to the other players; the copy's choices send nothing."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_Region.md (decoded 2026-11-29)",
+    "0x8BF12548 think: 9 piece updates (0x8BF13308, sound 299 on a break), the attack running (+18008, kind +17760), host decisions, death (sound 171)",
+    "0x8BF122C0 s6: bob vy = 5 x sin(phase), phase += 45 degrees/s; a player in its room (+544 == +545) starts the fight (+17625)",
+    "0x8BF13798 s31 hit: fight on, 1.5 s faster bodies (+18028); 0x8BF13810 s32: a piece broken -> its bit in +17600 (to break, done by 0x8BF13308 into +17604); its core part (+17452) broken -> +17600 = 511, all 9",
+    "0x8BF144B0 bodies: every 0.6 s (0.4 on Hard), piece = randint(0, 90000) / 10000, ring 70 px +-20, direction 50/50; 0x8BF14968 body request 11/101",
+    "0x8BF12D78 cycle: 3 s (2 s all gone) with the bodies 0x8BF144B0 meanwhile (only in this phase: think skips it while +18008), octant 0x8BF13908, broken side -> 3/4 alternating, intact -> 5, all gone -> 0x8BF12F98 (HP < 50%: weights 5000/5000 +-1000; else 1 or 2 by 20000/30000)",
+    "0x8BF140F0 body attack 2 s / 0.6 s; 0x8BF13F90 laser 1 s + 1.5 s; 0x8BF13DC0 fire stream 1 s + 2 s / 0.05 s, sound 108 every 0.2 s (+18004); 0x8BF13BC8 laser ring 8 x 0.5 s; 0x8BF139D0 spin (sound 108)",
+    "0x8BF147F8 fire request 11/100 at 280 px/s; 0x8BF146F0 laser request id 6; sound push 0x8BF16F88",
+    "enemyclone.NO_FLIP / NO_PARTS (it has no parts the engine can turn)"
+  ]
+}

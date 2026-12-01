@@ -1,0 +1,4 @@
+{"schema": "hod-enemy-template/1", "name": "enemy", "kind": "base_enemy",
+ "sources": ["every DLC enemy module object's base class: cotm_common.h (Attributes +0x1DC, Collision +0x229)",
+             "tools/hodproxy/features.h before spec v0.30: poison_touch, floor_walker, no_collision_dying"],
+ "fields": {"attributes": ["u32", "0x1DC"], "collision_on": ["u8", "0x229"]}}

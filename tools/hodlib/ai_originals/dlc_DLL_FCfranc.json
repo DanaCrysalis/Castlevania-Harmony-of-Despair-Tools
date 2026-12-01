@@ -1,0 +1,55 @@
+{
+  "base": "DLL_FCfranc",
+  "kind": "dlc",
+  "title": "R. The Creature",
+  "summary": [
+    "A slow walker that stands still until a player is in its own room.",
+    "Before every move it stands 1.5 s (1 s on Hard) facing the nearest player in its room.",
+    "Its usual move is a walk of 1-2 s (0.7-1.5 s on Hard) at 50 px/s (80 on Hard); when that player is closer than 64 px across it backs away instead, walking backwards while still facing them (at most 3 times in a row).",
+    "At a wall or ledge it reverses without turning round.",
+    "30% of the time, and always after 7 walks in a row, it dashes instead: a 1 s wind-up, then a charge at 160 px/s toward the player's side for up to 1 s, stopped at once by a wall or ledge.",
+    "When no player is left in its room it pauses once more and stands waiting again; it does not react to being hit."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "state 1: stands (animation 0) until a player is in its own room; its first move is always a walk (backing away when the player is under 64 px across)"
+    },
+    {
+      "name": "decide",
+      "what": "state 2, one frame: stands (animation 0); no player in its room: a pause, then the wait; else a dash after 7 walks in a row or 30% of the time, otherwise a walk (toward the player's side, or backing away when under 64 px across, at most 3 times in a row)"
+    },
+    {
+      "name": "pause",
+      "what": "state 6: stands (animation 0) facing the player's side for 1.5 s (1 s on Hard), then the move it picked; online the other players' games wait for the host's command here"
+    },
+    {
+      "name": "walk",
+      "what": "state 3: animation 1, 50 px/s (80 on Hard) in its walk direction, backwards too (its picture keeps facing the player); a wall or ledge reverses it without turning its picture; for its walk time, then decide"
+    },
+    {
+      "name": "dash",
+      "what": "state 4: animation 1 played four times as fast; 1 s standing, then 160 px/s toward the player's side for up to 1 s; a wall or ledge stops it at once; then decide"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 5: stops, its gravity off, its body hidden and its death picture shown; when that animation ends it hides it and is removed"
+    }
+  ],
+  "script": "# R. The Creature (DLL_FCfranc): its own AI, written down (docs/research/ai_copies/DLL_FCfranc.md). Think 0x88A11B60,\n# state +17600: 0/1 wait, 2 decide (0x88A12350), 3 walk (0x88A11D10), 4 dash (0x88A11E88), 5 dying (its own code),\n# 6 pause (0x88A11FD0). Every move starts with a pause facing its player; it walks with its back to the player when it\n# backs away. `fresh` marks a state's first frame (its code's \"entered\" byte).\nstate start:                    # its numbers on Normal and on Hard\n    walks = 0                   # walks in a row (7: the next move is a dash)\n    aways = 0                   # back-offs in a row (at most 3)\n    pause_t = 1.5               # its pause before each move\n    lo = 1                      # its walk time, lo..hi s\n    hi = 2\n    spd = 50                    # its walk speed, px/s\n    if hard_mode:\n        pause_t = 1\n        lo = 0.7\n        hi = 1.5\n        spd = 80\n    side = 1                    # the side it faces (set at each decision)\n    fresh = 1\n    goto wait\n\nstate wait:                     # state 1: stands (anim 0) until a player is in its own room\n    if fresh == 1:\n        fresh = 0\n        move stop\n        anim 0\n    if players and room(player) == room:\n        side = -1               # its first move: always a walk, away when the player is under 64 px across\n        if dx(player) > 0:\n            side = 1\n        dir = side\n        if abs(dx(player)) < 64:\n            dir = -side\n        walk_time = floor(random(lo, hi) * 100) / 100\n        cmd = 3\n        fresh = 1\n        goto pause\n\nstate decide:                   # state 2 (one frame): stands (anim 0) and picks its next move\n    move stop\n    anim 0\n    if not players or room(player) != room:\n        cmd = 1                 # no player in its room: a pause, then the wait\n    else:\n        side = -1\n        if dx(player) > 0:\n            side = 1\n        dir = side\n        if walks >= 7 or randint(0, 10000) < 3000:\n            walks = 0           # the dash: 30 %, or always after 7 walks in a row\n            cmd = 4\n        else:\n            walks = walks + 1\n            cmd = 3\n            walk_time = floor(random(lo, hi) * 100) / 100\n            if aways < 3 and abs(dx(player)) < 64:\n                dir = -side     # too close: it backs away (at most 3 times in a row)\n                aways = aways + 1\n            else:\n                aways = 0\n    fresh = 1\n    goto pause\n\nstate pause:                    # state 6: stands (anim 0) facing its player for 1.5 s (1 s on Hard)\n    if fresh == 1:\n        fresh = 0\n        move stop\n        anim 0\n        if side == 1:\n            face right\n        else:\n            face left\n    if time_in_state >= pause_t:\n        fresh = 1\n        if cmd == 1:\n            goto wait\n        if cmd == 4:\n            goto windup\n        goto walk\n\nstate walk:                     # state 3: anim 1, its walk speed in its walk direction (backwards when it backs away)\n    if fresh == 1:\n        fresh = 0\n        anim 1\n        last = dx(home)\n    blocked = ledge_ahead       # (its floor probe is on the side it faces, even while it backs away)\n    if dir == side and wall_ahead:\n        blocked = 1\n    if dir != side and time_in_state > 0.05 and abs(dx(home) - last) < 0.2:\n        blocked = 1             # (backing into a wall: no sensor behind it, so it notices it has stopped)\n    if blocked:\n        dir = -dir              # it reverses without turning around\n    last = dx(home)\n    velocity dir * spd / 60, vy\n    if time_in_state >= walk_time:\n        goto decide\n\nstate windup:                   # state 4, first second: stands, anim 1 (played 4 x as fast in the original)\n    if fresh == 1:\n        fresh = 0\n        move stop\n        anim 1\n    if time_in_state >= 1:\n        goto dash\n\nstate dash:                     # then 160 px/s toward its player's side for up to 1 s; a wall or ledge ends it\n    velocity dir * 160 / 60, vy\n    if wall_ahead or ledge_ahead:\n        move stop\n        goto decide\n    if time_in_state >= 1:\n        goto decide\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its animation speed: its walk animation plays four times as fast during the dash's wind-up and charge, and twice as fast on Hard until its first dash; the copy plays them at their normal speed.",
+    "Backing into a wall: it has no sensor behind it, so the copy notices the wall only once it has stopped moving, a moment later than the original.",
+    "With several players in its room it picks the nearest one in its room; the copy follows the nearest player, and pauses or waits when that one is in another room.",
+    "Online play: the host decides each move and sends it to the other players' games, which wait for it; the copy's choices send nothing, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCfranc.md (decoded 2026-11-29: think, states 0-6, the decision, target pick, activation, hooks)",
+    "0x88A11B60 think: state +17600; +17624 (OnDied 0x88A12B88) -> state 5; +17623 (OnDamaged 0x88A12B78) is cleared each frame and never read",
+    "0x88A12350 decision: target 0x88A128C8 (nearest player in its own room +545), side 0x88A12AC0, dash when +17644 >= 7 or RandInt(0, 10000) < 3000, walk time RandFloat(1, 2) (0.7, 1.5 with s16 = +560) truncated to 0.01, back-off when |dx| < 64 at most 3 times (+17640); state 1 compares +545 with +544",
+    "0x88A11FD0 state 6: faces +17712, waits +17692 (1.5 s, 1 s with +560, set in the activation 0x88A11700)",
+    "0x88A11D10 state 3: 50 px/s (80 with +560) along +17636, wall probes +608 / +612 by that direction, floor probe +600 at the facing side (+568 = +17616 x 4), reverses +17636 only, for +17632 s",
+    "0x88A11E88 state 4: part 0 +16 = 4 (1 after), 1 s standing, then +17636 x 160 px/s, stops at a wall or ledge, at most 1 s; 0x88A11800 activation: part 0 +16 = 2 with +560"
+  ]
+}

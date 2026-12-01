@@ -1,0 +1,8 @@
+{
+  "base": "nirus",
+  "settings": [
+    {"label": "Start", "expr": "field(0xF3DC, u32)",
+     "what": "0 hops on the spot, 1 dormant until a player is near, 2 drops first, then hops on the spot (vt+0x4C 0x8233E528: nibble 0 -> +0xF3DC 0 / 1 / else 2)"}
+  ],
+  "sources": ["docs/research/ai_copies/nirus.md"]
+}

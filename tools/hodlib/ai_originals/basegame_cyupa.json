@@ -1,0 +1,59 @@
+{
+  "base": "cyupa",
+  "kind": "basegame",
+  "title": "Cave Troll",
+  "summary": [
+    "Waits until a player comes within 300 px across and 150 px up or down, or until it is hit.",
+    "Moves in small hops (60 px/s ahead, 150 px/s up) and its gravity is only 0.7 of the normal, so it floats a little; each landing has a sound.",
+    "After each landing it stands 0.1 s and picks by the distance across: under 30 px its flail, under 70 px its close attack, under 100 px its leap; farther away it turns round first when the player is behind it, else hops again.",
+    "Its leap goes straight up; in the air it stops, turns its body toward the player and holds a hit at its head for 0.8 s, then springs back and falls.",
+    "Its close attack holds a hit 10 px in front of it for 1 s; its flail lasts about 4 s and throws up dust.",
+    "When killed it is knocked back with a sound, spins and fades out over a second."
+  ],
+  "states": [
+    {
+      "name": "wait (1)",
+      "what": "waits for a player in its box (300 px across, 150 up or down; it then faces them) or a hit (it wakes without turning)"
+    },
+    {
+      "name": "hop (2)",
+      "what": "60 px/s ahead and 150 px/s up, its animations 5, 1, 2, 3 on its second sprites as it rises and falls; on landing a sound (92) and decide"
+    },
+    {
+      "name": "decide (3)",
+      "what": "stands (animation 4, then 0 after 0.1 s), then each frame until a pick is possible: under 30 px flail, under 70 px close attack, under 100 px leap (only with its sweep clear on both sides); farther: the player behind it turns it, else a hop (only with its sweep clear ahead)"
+    },
+    {
+      "name": "turn (4)",
+      "what": "animation 2 on its first sprite; when it has ended and 0.2 s passed it turns, then under 70 px close attack, under 100 px leap, else hop"
+    },
+    {
+      "name": "leap (5, its own code)",
+      "what": "faces, animation 5, straight up at 300 px/s; 0.5 s later it stops in the air and turns toward the player over 24 frames (18 on Hard); a hit object at its head for 48 frames; then 60 px/s back and up, it turns upright as it falls and lands with a sound"
+    },
+    {
+      "name": "close attack (6, its own code)",
+      "what": "stops and faces; after 0.5 s (0.3 s on Hard) a hit object 10 px in front of it, held 1 s, then decide"
+    },
+    {
+      "name": "flail (7, its own code)",
+      "what": "faces, animation 3 on its first sprite, then animation 15 on its second sprites until 2 s have passed, then animation 4 for 2 s with a sound every 15 frames and dust every 0.1 s; then decide"
+    },
+    {
+      "name": "death (9-10, its own code)",
+      "what": "a sound (94), knocked back at 100 px/s away from its front and 200 px/s up, spins and fades out over 1 s with dust, then removes itself"
+    }
+  ],
+  "script": "# Cave Troll (cyupa): its own AI, written down (docs/research/ai_copies/cyupa.md). Its think 0x822FE178 runs states 1\n# wait, 2 hop, 3 decide, 4 turn and its three attacks (+0xF3A4, steps +0xF3C8). Its gravity is 0.7 of the normal (its\n# state 0). Its attacks are its own code: attack own 1 its close attack (a hit object of its own), 2 its leap, 3 its\n# flail. Most of its animations are on its second set of sprites, which `anim` can't play. Its death is its own.\nstate wait:                         # state 1: until a player is in its box (300 px across, 150 up or down) or it is hit\n    move stop\n    if hit:                         # (its hit handler: state 1 -> 2, without turning)\n        goto hop\n    if players and abs(dx(player)) < 300 and abs(dy(player)) < 150:\n        face player\n        goto hop\n\nstate hop:                          # state 2 step 0: a small hop ahead, 60 px/s across and 150 px/s up\n    side = sign(dx(player))         # (the side it faces)\n    if not facing_player:\n        side = -side\n    if side == 0:\n        side = 1\n    velocity side, -2.5\n    goto hop_air\n\nstate hop_air:                      # state 2 steps 1-4: keeps 60 px/s across until it lands; the landing sound\n    velocity side, vy\n    if time_in_state > 0.05 and on_ground and vy >= 0:\n        sound 92   # SE_EN_CHUPA_CHAKUCHI\n        goto decide\n\nstate decide:                       # state 3: stands; 0.1 s later it picks by the distance across, every frame until\n    velocity 0, vy                  # one is possible\n    if time_in_state > 0.1 and players:\n        d = abs(dx(player))\n        if d < 100:\n            if d < 30:\n                goto flail\n            if d < 70:\n                goto grab\n            if not wall_ahead:      # (its own sweep: the leap only with the way clear on both sides)\n                goto leap\n        elif not facing_player and dx(player) != 0:\n            goto turn_round         # the player behind it\n        elif not wall_ahead:        # (its own sweep ahead: the hop only with the way clear)\n            goto hop\n\nstate turn_round:                   # state 4: stands, animation 2 on its first sprite\n    velocity 0, vy\n    anim 2\n    goto turn_wait\n\nstate turn_wait:                    # when animation 2 has ended and 0.2 s passed: turns, then picks without its sweep\n    velocity 0, vy\n    if anim_done and time_in_state > 0.2:\n        d = abs(dx(player))\n        turn\n        if d < 100:\n            if d < 70:\n                goto grab\n            goto leap\n        goto hop\n\nstate grab:                         # state 6, its own code (attack own 1): stops, faces; after 0.5 s (0.3 s on Hard) a\n    velocity 0, vy                  # hit object 10 px ahead of it, held 1 s\n    face player\n    attack own 1   # state 6: its own close attack\n    goto grab_wait\n\nstate grab_wait:\n    velocity 0, vy\n    if time_in_state > 1.5 or (hard_mode and time_in_state > 1.3):\n        goto decide\n\nstate leap:                         # state 5, its own code (attack own 2): faces, winds up (animation 5), leaps straight\n    velocity 0, vy                  # up at 300 px/s; 0.5 s later it stops in the air, turns its body toward the player,\n    face player                     # holds a hit object at its head for 0.8 s, springs back and falls, landing with a sound\n    attack own 2   # state 5: its own leap\n    goto leap_wait\n\nstate leap_wait:\n    if time_in_state > 1 and on_ground:\n        goto decide\n\nstate flail:                        # state 7, its own code (attack own 3): faces, animation 3, then about 2 s of its\n    velocity 0, vy                  # second sprite's animation 15, then animation 4 for 2 s with a sound every 0.25 s\n    face player                     # and dust every 0.1 s\n    attack own 3   # state 7: its own flail\n    goto flail_wait\n\nstate flail_wait:\n    velocity 0, vy\n    if time_in_state > 4:\n        goto decide\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its three attacks are left to its own code (attack own 1 / 2 / 3): their hit objects, the leap's turn in the air and the flail's dust are its own.",
+    "Most of its animations play on its second set of sprites, which the script can't play; the hop, decide and landing show only its first sprite's animation.",
+    "Its own sweep that lets it hop or leap only with the way clear: the script asks only whether a wall is ahead (for the leap it checks both sides)."
+  ],
+  "sources": [
+    "docs/research/ai_copies/cyupa.md (decoded 2026-11-29: think states 0-10 and steps, vt+0x6C the hit objects, the hit and death handlers)",
+    "0x822FE178 think (state +0xF3A4, step +0xF3C8, jump table 0x821DF038); 0x822FE260 wait (box 0x8224EEB8 -300/-150/300/150); 0x822FE300 hop; 0x822FE6AC decide (30 / 70 / 100); 0x822FE9A8 turn; 0x822FEC8C leap; 0x822FF3B4 close attack; 0x822FF594 flail; 0x822FFAE0 death",
+    "0x822FDA28 vt+0x6C (hit objects class 0x330, handle +0xF418); 0x82300138 vt+0x84 hit (1 -> 2); 0x82300158 vt+0x88 death (-> 9); 0x823004C0 its sweep; 0x823005E8 dust"
+  ]
+}

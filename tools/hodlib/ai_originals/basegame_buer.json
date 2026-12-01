@@ -1,0 +1,57 @@
+{
+  "base": "buer",
+  "kind": "basegame",
+  "title": "Buer",
+  "summary": [
+    "Waits 1-4 seconds after it appears, then rolls along the floor the way it faces at 30 px/s, its wheel turning.",
+    "Whenever it hits a wall it bounces off with a burst of sparks and a sound and rolls back the other way.",
+    "When a player comes within 128 px on the side it is rolling toward, it bursts into flame (a sound) and speeds up to 120 px/s in about a third of a second.",
+    "It keeps rolling fast for 3 seconds, leaving a trail of fire, then slows back down over about a second and rolls on slowly.",
+    "It never chases: it only rolls the way it is going and turns at walls."
+  ],
+  "states": [
+    {
+      "name": "start / wait",
+      "what": "state 0: still for its start delay (random 1-4 s from its activation), then rolls at 30 px/s"
+    },
+    {
+      "name": "roll",
+      "what": "state 1: rolls at 30 px/s, its wheel turning 2 rad/s; a player within 128 px on the side it moves toward shows its flaming sprite (a sound) and starts the speed-up"
+    },
+    {
+      "name": "speedup",
+      "what": "state 2: each frame its speed grows by 90 t^2 and its spin by 4 t^2 (t the seconds since it began) up to 120 px/s; a fire particle every 0.1 s"
+    },
+    {
+      "name": "charge",
+      "what": "state 3: rolls at 120 px/s spinning 6 rad/s; a fire particle every 0.25 s; after 3 s hides the flaming sprite"
+    },
+    {
+      "name": "slowdown",
+      "what": "state 4: each frame speed falls by 4.5 t^2 and spin by 0.2 t^2 down to 30 px/s (about 1 s), a particle every 0.05 s, then rolls on"
+    },
+    {
+      "name": "wall bounce",
+      "what": "any state after its delay: a wall hit reverses its side and its speed, flips its flaming sprite, makes ten particles 22 px behind it and a sound"
+    },
+    {
+      "name": "death (its own code)",
+      "what": "state 5: its death code"
+    }
+  ],
+  "script": "# Buer (buer): its own AI, written down (docs/research/ai_copies/buer.md). Its think sub_822C9C58 switches on its\n# state +0xF3A4 (0 start delay, 1 roll, 2 speed-up, 3 charge, 4 slow-down, 5 death); its side +0xF3BC (+-1), its speed\n# +0xF3CC (px/s), its spin rate +0xF3D4 (rad/s), its wheel angle +0xF3C0, its ramp time +0xF3D0. Its speed-up and\n# slow-down add a step every frame (not scaled by the frame's length), as here. Its death is its own.\nstate start:                       # activation: speed 30, a start delay random(1, 4) s; its side from its facing\n    gravity on\n    walls on\n    move stop\n    side = 1                       # (+1 right, -1 left: the side it faces)\n    if players and (dx(player) > 0) != facing_player:\n        side = -1\n    delay = random(1, 4)\n    ang = 0                        # its wheel's turn, degrees\n    goto wait\n\nstate wait:                        # state 0: still until its delay runs out (no wall bounce yet)\n    move stop\n    if time_in_state >= delay:\n        speed = 30\n        goto roll\n\nstate roll:                        # state 1: rolls at 30 px/s, its wheel turning 2 rad/s\n    move forward speed / 60\n    ang = ang + side * 2 * frame_time * 57.29578\n    rotate ang\n    if wall_ahead:                 # its wall bounce (any state from here on): turns, sparks\n        turn\n        side = -side\n        n = 0\n        while n < 10:              # (ten of its particles, 22 px behind it)\n            k = 2\n            if randint(0, 10) < 5:\n                k = 5\n            effect k at -22 * side, 0\n            n = n + 1\n    if players and facing_player and distance(player) < 128:\n        t = 0                      # a player within 128 px on the side it rolls toward: speeds up\n        spin = 2\n        fx = 0\n        goto speedup\n\nstate speedup:                     # state 2: each frame speed + 90 t^2 and spin + 4 t^2, to 120 px/s (about 0.37 s)\n    t = t + frame_time\n    speed = speed + t * t * 90\n    spin = spin + t * t * 4\n    if speed > 120:\n        speed = 120\n        spin = 6\n    move forward speed / 60\n    ang = ang + side * spin * frame_time * 57.29578\n    rotate ang\n    fx = fx + frame_time           # its fire trail: a particle every 0.1 s\n    if fx > 0.1:\n        fx = 0\n        k = 2                      # (its particle: animation 5 or 2, even odds)\n        if randint(0, 10) < 5:\n            k = 5\n        effect k\n    if wall_ahead:\n        turn\n        side = -side\n        n = 0\n        while n < 10:              # (ten of its particles, 22 px behind it)\n            k = 2\n            if randint(0, 10) < 5:\n                k = 5\n            effect k at -22 * side, 0\n            n = n + 1\n    if speed >= 120:\n        t3 = 0\n        goto charge\n\nstate charge:                      # state 3: 120 px/s, spin 6 rad/s, for 3 s; a particle every 0.25 s\n    move forward 2\n    ang = ang + side * 6 * frame_time * 57.29578\n    rotate ang\n    fx = fx + frame_time\n    if fx > 0.25:\n        fx = 0\n        k = 2                      # (its particle: animation 5 or 2, even odds)\n        if randint(0, 10) < 5:\n            k = 5\n        effect k\n    if wall_ahead:\n        turn\n        side = -side\n        n = 0\n        while n < 10:              # (ten of its particles, 22 px behind it)\n            k = 2\n            if randint(0, 10) < 5:\n                k = 5\n            effect k at -22 * side, 0\n            n = n + 1\n    t3 = t3 + frame_time\n    if t3 > 3:\n        t = 0\n        goto slowdown\n\nstate slowdown:                    # state 4: each frame speed - 4.5 t^2 and spin - 0.2 t^2, to 30 px/s (about 1 s)\n    t = t + frame_time\n    speed = speed - t * t * 4.5\n    spin = spin - t * t * 0.2\n    back = 0\n    if speed < 30:\n        speed = 30\n        back = 1\n    move forward speed / 60\n    ang = ang + side * spin * frame_time * 57.29578\n    rotate ang\n    fx = fx + frame_time\n    if fx > 0.05:\n        fx = 0\n        k = 2                      # (its particle: animation 5 or 2, even odds)\n        if randint(0, 10) < 5:\n            k = 5\n        effect k\n    if wall_ahead:\n        turn\n        side = -side\n        n = 0\n        while n < 10:              # (ten of its particles, 22 px behind it)\n            k = 2\n            if randint(0, 10) < 5:\n                k = 5\n            effect k at -22 * side, 0\n            n = n + 1\n    if back == 1:\n        goto roll\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its flaming sprite, shown while it charges, is a second picture of its own that our AI language can't show or hide.",
+    "Its sounds (the roll-up when it sees a player, the hit on a wall bounce) are asked for by name, not by number, so the script plays none.",
+    "Its fire and spark particles fly off with their own speed and fall; the copy's particles stay where they appear.",
+    "On slopes its own code bends its speed along the slope and, landing on a slope, turns it to roll downhill; the copy leaves that to the game's walls and gravity.",
+    "It turns on a real wall hit; the copy turns when a wall is just ahead."
+  ],
+  "sources": [
+    "docs/research/ai_copies/buer.md (decoded 2026-11-29: activation, think states 0-4, the wall bounce, the detection, the particles, the sounds)",
+    "0x822C97D8 activation (speed 30, delay random 1..4, spin 2); 0x822C9C58 think: wall bounce 0x822C9CD4..0x822C9F28, detection 0x822C9F60..0x822CA1F8, slopes 0x822CA23C..0x822CA924, switch 0x822CA930",
+    "0x822CAFA0 state 0, 0x822CAF08 state 1, 0x822CACE0 state 2, 0x822CAB74 state 3, 0x822CA96C state 4; 0x822CBA88 its particle (0xA8 bytes, animation 5 or 2)",
+    "docs/research/ENEMY_AI.md 4.5 (Turning: buer)"
+  ]
+}

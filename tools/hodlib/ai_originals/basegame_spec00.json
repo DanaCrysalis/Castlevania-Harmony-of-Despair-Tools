@@ -1,0 +1,52 @@
+{
+  "base": "spec00",
+  "kind": "basegame",
+  "title": "Specter",
+  "summary": [
+    "Floats through walls, gliding forward and speeding up gently to about 100 px a second.",
+    "Keeps turning to face the player: when the player is behind it, it brakes, flips round and glides again.",
+    "Once a second, if a player is within 192 px in front of it, it flies straight at them until it reaches them.",
+    "Never strays more than 576 px from where it started: past that it flies back home.",
+    "It floats 20 px up and down and fades in and out, each once every 4 seconds.",
+    "When it dies it fades away (its own code)."
+  ],
+  "states": [
+    {
+      "name": "glide (0)",
+      "what": "glides forward, accelerating 30 px/s² up to 100 px/s; with a 1 s timer checks for a player within 192 px; turns when the player is behind and farther than 64-80 px (random); heads home past 576 px"
+    },
+    {
+      "name": "brake (1)",
+      "what": "brakes at 45 px/s² to a stop, flips its picture (moved 11.5 px), back to state 0"
+    },
+    {
+      "name": "chase (2)",
+      "what": "flies at its target, accelerating as in state 0, until within 8 px (or past it), then state 0; home past 576 px"
+    },
+    {
+      "name": "go_home (3)",
+      "what": "flies toward its home point until within 28.8 px, then state 0"
+    },
+    {
+      "name": "every frame",
+      "what": "floats 20 px up and down (once in 4 s) and fades in and out (once in 4 s)"
+    },
+    {
+      "name": "dying (4)",
+      "what": "fades out with its sound, then removes itself (its own code)"
+    }
+  ],
+  "script": "# Specter (spec00): its own AI, written down (docs/research/ai_copies/spec00.md). Think 0x822E6720, state +0xF3A4\n# (asked for in +0xF3A8, entered by 0x822E6780). Speeds: it accelerates 30 px/s^2 up to 100 px/s, brakes 45 px/s^2 to\n# turn. Every frame (0x822E64A8) it floats 20 px up and down (once in 4 s) and its picture fades in and out\n# (|sin|, once in 4 s). Its death is always its own (it fades out, with its sound).\nstate start:\n    near = random(64, 80)      # 64 + random 0..16 px (picked again each time state 0 starts)\n    spd = 0\n    wave = random(0, 360)      # (its two phases start at random)\n    glow = random(0, 180)\n    goto glide\n\n# state 0 (0x822E6C80): glides on, facing the player; turns when the player is behind and farther than `near`\nstate glide:\n    wave = wave + 90 * frame_time      # (its float: 20 px, pi/2 rad a second)\n    glow = glow + 45 * frame_time      # (its fade: pi/4 rad a second)\n    if glow > 360:\n        glow = 0\n    offset 0, 20 * sin(wave)\n    opacity abs(sin(glow)) * 100\n    spd = min(spd + 0.0083, 1.67)\n    move forward spd\n    if spd >= 1:               # its decisions wait until it is up to 60 px/s\n        if distance(home) >= 576:\n            goto go_home       # 0x822E7AA0: 576 px or more from home\n        if distance(player) > near and facing_player == 0:\n            goto brake\n        every 1:               # its 1 s timer +0xF3FC; a player within 192 px (0x822E7B18) starts the chase\n            if distance(player) < 192:\n                if facing_player:\n                    goto chase\n                goto brake\n\n# state 1 (0x822E6F80): brakes, flips round (its picture moves 11.5 px), then glides again\nstate brake:\n    wave = wave + 90 * frame_time\n    glow = glow + 45 * frame_time\n    if glow > 360:\n        glow = 0\n    offset 0, 20 * sin(wave)\n    opacity abs(sin(glow)) * 100\n    spd = spd - 0.0125\n    move forward max(spd, 0)\n    if spd <= 0:\n        spd = 0\n        turn\n        near = random(64, 80)\n        goto glide\n\n# state 2 (0x822E7130): flies at the player, accelerating as in glide, until within 8 px\nstate chase:\n    wave = wave + 90 * frame_time\n    glow = glow + 45 * frame_time\n    if glow > 360:\n        glow = 0\n    offset 0, 20 * sin(wave)\n    opacity abs(sin(glow)) * 100\n    spd = min(spd + 0.0083, 1.67)\n    move fly toward player spd\n    if distance(player) < 8:\n        near = random(64, 80)\n        goto glide\n    if distance(home) >= 576:\n        goto go_home\n\n# state 3 (0x822E74C0): flies back toward home until within 28.8 px\nstate go_home:\n    wave = wave + 90 * frame_time\n    glow = glow + 45 * frame_time\n    if glow > 360:\n        glow = 0\n    offset 0, 20 * sin(wave)\n    opacity abs(sin(glow)) * 100\n    spd = min(spd + 0.0083, 1.67)\n    move home spd\n    if distance(home) < 28.8:\n        near = random(64, 80)\n        goto glide\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its float moves its whole body in the original; the copy floats only its picture, so its touch area stays level.",
+    "A glow that follows it (an object of its own) is not made by the copy.",
+    "Its exact steering in the chase and the way home (and its check for having flown past the player) was read only in outline."
+  ],
+  "sources": [
+    "docs/research/ai_copies/spec00.md (decoded 2026-11-29: float and fade, states 0-4)",
+    "0x822E6720 think; 0x822E6780 state entry; 0x822E6980 dispatch and position; 0x822E64A8 float / fade; 0x822E6210 activation",
+    "0x822E6C80 glide, 0x822E6F80 brake, 0x822E7130 chase, 0x822E74C0 home; 0x822E7AA0 576 px; 0x822E7B18 192 px",
+    "docs/research/ENEMY_AI.md 4.5 (turning: base)"
+  ]
+}

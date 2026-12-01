@@ -1,0 +1,51 @@
+{
+  "base": "thdm",
+  "kind": "basegame",
+  "title": "Thunder Demon",
+  "summary": [
+    "Flies (it has no collision of its own) and waits until it finds a player.",
+    "Hovers toward a spot 55-85 px to the player's near side and 55-85 px above them, steering like a spring, at up to 300 px/s.",
+    "After 3 s of hovering (1.5 s on Hard) and once close to that spot it attacks: 40% a dive, 60% a close strike.",
+    "Dive: it climbs to 85-115 px above the player, slows to a stop, then swoops at up to 600 px/s and returns to hovering.",
+    "Strike: it closes in to 40-65 px beside the player (level with them), then strikes in timed steps and returns to hovering."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "until it has a target; it starts in one of two waits and fades in when it appears"
+    },
+    {
+      "name": "hover",
+      "what": "animation 0, steers to its spot beside and above the player (300 px/s at most), after 3 s (1.5 s on Hard) within 30 px of the spot it attacks"
+    },
+    {
+      "name": "dive",
+      "what": "climbs to 85-115 px above the player, brakes until nearly still, then animation 1 and a swoop at up to 600 px/s"
+    },
+    {
+      "name": "strike",
+      "what": "closes to 40-65 px beside the player, then its jointed body strikes in steps of 0.4, 0.1, 0.3 and 1 s"
+    },
+    {
+      "name": "dying",
+      "what": "its own code"
+    }
+  ],
+  "script": "# Thunder Demon (thdm): its own AI, written down (docs/research/ai_copies/thdm.md). A chain of handler functions in\n# +0xF430 run from its think; every handler steers toward a goal point next to the player like a spring (6 x the gap,\n# less 3 x its velocity, in px/s^2) under its speed limit. It has no collision of its own. Its death is always its own.\nstate wait:                     # its wait states: until it has a target\n    gravity off\n    walls off\n    velocity 0, 0\n    if players:\n        goto hover\n\nstate hover:                    # hover entry: animation 0, 300 px/s at most, a goal 55-85 px to its side of the player, 55-85 px above\n    anim 0\n    cap = 300\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    ox = -side * random(55, 85)\n    oy = -random(55, 85)\n    goto hovering\n\nstate hovering:\n    if not players:\n        goto wait\n    face player\n    ex = dx(player) + ox        # (from it to its goal point beside / above the player)\n    ey = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (6 * ex - 3 * v_x) * frame_time   # its steering: 6 x the gap, less 3 x its velocity\n    v_y = v_y + (6 * ey - 3 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > cap:                 # its speed limit\n        v_x = v_x * cap / s\n        v_y = v_y * cap / s\n    velocity v_x / 60, v_y / 60\n    gap = sqrt(ex * ex + ey * ey)\n    wait_for = 3                # its hover time: 3 s (1.5 s on Hard), and close to its goal\n    if hard_mode:\n        wait_for = 1.5\n    if time_in_state > wait_for and gap < 30:\n        if randint(0, 5) < 2:   # 2 in 5 a dive, else a strike\n            goto dive_rise\n        goto strike_close\n\nstate dive_rise:                # dive step 1: to 85-115 px above the player\n    ox = 0\n    oy = -random(85, 115)\n    goto dive_rising\n\nstate dive_rising:\n    face player\n    ex = dx(player) + ox        # (from it to its goal point beside / above the player)\n    ey = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (6 * ex - 3 * v_x) * frame_time   # its steering: 6 x the gap, less 3 x its velocity\n    v_y = v_y + (6 * ey - 3 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > cap:                 # its speed limit\n        v_x = v_x * cap / s\n        v_y = v_y * cap / s\n    velocity v_x / 60, v_y / 60\n    gap = sqrt(ex * ex + ey * ey)\n    if gap < 40:\n        goto dive_pause\n\nstate dive_pause:               # steps 2-3: brakes until nearly still (10 px/s), aims\n    face player\n    v_x = vx * 60 * (1 - 3 * frame_time)\n    v_y = vy * 60 * (1 - 3 * frame_time)\n    velocity v_x / 60, v_y / 60\n    if sqrt(v_x * v_x + v_y * v_y) < 10:\n        goto dive\n\nstate dive:                     # step 4: animation 1, at the player at up to 600 px/s\n    anim 1\n    cap = 600\n    ox = 0\n    oy = 0\n    goto diving\n\nstate diving:\n    ex = dx(player) + ox        # (from it to its goal point beside / above the player)\n    ey = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (6 * ex - 3 * v_x) * frame_time   # its steering: 6 x the gap, less 3 x its velocity\n    v_y = v_y + (6 * ey - 3 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > cap:                 # its speed limit\n        v_x = v_x * cap / s\n        v_y = v_y * cap / s\n    velocity v_x / 60, v_y / 60\n    gap = sqrt(ex * ex + ey * ey)\n    if gap < 40 or time_in_state > 1.5:\n        goto hover\n\nstate strike_close:             # strike step 1: to 40-65 px beside the player, level with them (+-10 px)\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    ox = -side * random(40, 65)\n    oy = random(-10, 10)\n    goto strike_closing\n\nstate strike_closing:\n    face player\n    ex = dx(player) + ox        # (from it to its goal point beside / above the player)\n    ey = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (6 * ex - 3 * v_x) * frame_time   # its steering: 6 x the gap, less 3 x its velocity\n    v_y = v_y + (6 * ey - 3 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > cap:                 # its speed limit\n        v_x = v_x * cap / s\n        v_y = v_y * cap / s\n    velocity v_x / 60, v_y / 60\n    gap = sqrt(ex * ex + ey * ey)\n    if gap < 15 or time_in_state > 3:\n        goto strike\n\nstate strike:                   # steps 2-5: its jointed body's strike, timed (0.4, 0.1, 0.3, then up to 1 s)\n    velocity 0, 0\n    face player\n    wait 0.4\n    wait 0.1\n    wait 0.3\n    wait 1\n    goto hover\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its fade-in when it appears, and which of its two waits it starts in (picked by the map under it), are not in the script.",
+    "Its strike is its jointed body's own motion, which the language can't play; the copy only waits through the strike's steps, and the damage the strike does was not traced.",
+    "The swoop's exact goal and the end of its dive were read only in outline; the copy swoops at the player for at most 1.5 s.",
+    "Its wing flaps (a joint of its body it swings, with a flap sound each beat) are not in the script."
+  ],
+  "sources": [
+    "docs/research/ai_copies/thdm.md (decoded 2026-11-29: the steering, hover, Hard, the attacks in outline)",
+    "0x8235F9F0 think: calls the handler in obj+0xF430 with dt, speed limit obj+0xF3CC",
+    "0x82360DF8 hover: anim 0, 300.0, RANDF(55, 85) / RANDF(-85, -55), gains 6.0 / 3.0 (sub_823604A8), 30.0 px",
+    "0x8235EFB0 activation: hover time +0xF3D0 = 3.0 (1.5 on Hard)",
+    "0x823625E0 attack choice; 0x82361098 / 0x823613D8 / 0x82361510 / 0x82361770 dive; 0x82361A60 / 0x82361D00 / 0x82361E60 / 0x82361FC0 / 0x82362148 strike",
+    "0x823626B0 wing flaps (sound 0xD0)",
+    "docs/research/ENEMY_AI.md 4.5 (turning: sub_8234EEB8; no collision of its own)"
+  ]
+}

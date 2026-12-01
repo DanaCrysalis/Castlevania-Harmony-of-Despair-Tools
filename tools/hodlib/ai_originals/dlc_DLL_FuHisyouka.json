@@ -1,0 +1,43 @@
+{
+  "base": "DLL_FuHisyouka",
+  "kind": "dlc",
+  "title": "Flying Flower",
+  "summary": [
+    "A small flower that hops around once it notices a player.",
+    "It waits until a player in its own room comes within 128 px across and 128 px up or down, or until it is hit.",
+    "Awake, it hops every time it lands (after 0.1 s): 80 px/s ahead and 110 px/s up with its own light gravity (320 px/s each second), a floaty hop of about 0.7 s, turning back at walls.",
+    "Before each hop it turns to the player 6 times in 10 (always on Hard).",
+    "When no player has been in its room for 5 s of its pauses it goes back to waiting."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "still (animation 1) until a player in its room is within 128 x 128 px, or it is hit"
+    },
+    {
+      "name": "ready",
+      "what": "still for 0.1 s between hops; counts the time no player is in its room (5 s: back to idle)"
+    },
+    {
+      "name": "hop",
+      "what": "turns to the player (6 in 10; always on Hard), then 80 px/s ahead and 110 px/s up with its own gravity, turning at walls; ready again when it lands"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "its own death"
+    }
+  ],
+  "script": "# Flying Flower (DLL_FuHisyouka): its own AI, written down (docs/research/ai_copies/DLL_FuHisyouka.md). Think\n# 0x88F91920, state +17600: 0 idle 0x88F919E8, 1 ready 0x88F91AD0, 2 hop 0x88F91BD0, 4 dying (its own).\nstate start:\n    side = 1\n    goto idle\n\nstate idle:                     # state 0: animation 1, gravity on\n    gravity on\n    move stop\n    anim 1\n    goto idle_wait\n\nstate idle_wait:                # a hit, or a player in its room within 128 x 128\n    if hit:\n        lost = 0\n        goto ready\n    if players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 128:\n        goto ready\n\nstate ready:                    # state 1\n    gravity on\n    move stop\n    anim 1\n    goto ready_wait\n\nstate ready_wait:               # +17636: the time no player is in its room, counted only here\n    if players and room(player) == room:\n        lost = 0\n    else:\n        lost = lost + frame_time\n        if lost > 5:\n            goto idle\n    if time_in_state > 0.1:\n        goto hop\n\nstate hop:                      # state 2: its side, then the hop with its own gravity\n    if hard_mode or randint(0, 10000) < 6000:\n        face player\n    if players and dx(player) != 0:\n        side = sign(dx(player))\n        if facing_player == 0:\n            side = 0 - side\n    gravity off\n    anim 0\n    fall = -110\n    velocity side * 80 / 60, fall / 60\n    goto hop_air\n\nstate hop_air:\n    if wall_ahead == 1:\n        turn\n        side = 0 - side\n    fall = fall + 320 * frame_time\n    velocity side * 80 / 60, fall / 60\n    if fall > 0 and on_ground == 1:\n        goto ready\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "A ceiling above stops its rise at once; the copy's hop goes on rising along it until its own gravity turns it down."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FuHisyouka.md (decoded 2026-11-29)",
+    "0x88F91920 think: state switch on +17600; a hit (+17619) in state 0 -> state 1 with +17636 = 0",
+    "0x88F919E8 state 0 idle: anim 1, gravity on (s163), wake: +545 == +544, |dx| < 128, |dy| < 128",
+    "0x88F91AD0 state 1 ready: timer +17608 > 0.1 -> state 2; +17636 += dt while +545 != +544, reset when equal, > 5.0 -> state 0",
+    "0x88F91BD0 state 2 hop: RandInt(0, 10000) < 6000 (always with s16 = Hard) -> face the player (+17612 side, part flip +48); vx = side*80, vy = -110, anim 0, gravity off, vy += 320*dt; wall probes +608 / +612 -> turn; ceiling probe +604 -> vy 0; falling and not airborne -> state 1",
+    "constants 0x88F81CC4..0x88F81CEC (0.1, 80, -110, 320, 128, 128, 5)"
+  ]
+}

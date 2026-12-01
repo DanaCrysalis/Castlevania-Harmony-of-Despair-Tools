@@ -1,0 +1,59 @@
+{
+  "base": "DLL_PSberrigan",
+  "kind": "dlc",
+  "title": "Slogra",
+  "summary": [
+    "Stands idle for 2-3 seconds at a time; at the end of each pause it looks for a player in its room within 256 px across and 80 px up or down (once it has seen one it keeps 'seeing' while the player stays in its room). A hit wakes it at once.",
+    "Awake, it paces for 2-3 seconds at 48 px/s (60 px/s on Hard), always facing the player: back toward its start when more than 200 px from it, else a random direction (so it may back away).",
+    "It stops early at a ledge or when a player is within 60 px across and 16 px up or down in the direction it walks, then pauses 1 second (not on Hard).",
+    "Then it attacks only if the player is in front of it: within 200 px a spear lunge (wind-up, then a slide of about 60 px); farther away a long spear thrust that sends out a projectile 72 px in front of it.",
+    "Below half HP, on the next hit, it loses its spear: a short animation, then it walks 1.5 times faster, lunges faster and farther after a longer wind-up, and no longer does the far thrust.",
+    "After each attack (or when the player is behind it) it goes back to standing idle."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "stops, plays its idle animation (1; 10 without the spear) and waits a random 2-3 s; then wakes if a player in its room is within 256 px across and 80 px up/down, or one was seen before and is still in its room; else waits again; a hit wakes it at once"
+    },
+    {
+      "name": "pace",
+      "what": "faces the player; direction toward its start when more than 200 px from it, else 50/50; walks 48 px/s (60 px/s on Hard; x1.5 without the spear) with animation 0 (9 without the spear); floor probe 60 px ahead, 35 px down; random 2-3 s"
+    },
+    {
+      "name": "pace end",
+      "what": "at the timer, a ledge, or a player within 60 x 16 px in the walking direction: stops, idle animation for 1 s (none on Hard), then attack; while airborne it stops and starts pacing over"
+    },
+    {
+      "name": "attack: lunge",
+      "what": "player in front and |dx| < 200: wind-up animation 5 (12 without the spear) for 0.5 s (0.87 s without), then sound 30 (172 without) and a slide at 120 px/s slowing by 120 px/s each second (no spear: 180 px/s slowing by 240), then animation 6 (armed only); back to idle"
+    },
+    {
+      "name": "attack: far thrust",
+      "what": "player in front and |dx| >= 200, armed only: animation 2 (its spear effect shown 72 px ahead after 0.5 s), at its end a projectile (shot type 11, id 2) 72 px ahead and 7 px up, then animations 3 and 4; back to idle. Without the spear it goes straight back to idle"
+    },
+    {
+      "name": "lose spear",
+      "what": "on a hit while armed with HP under 50%: stops, the spear flies off as an effect (sound 83 where it lands), animation 8, then idle without the spear"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "when killed: its own death sequence (sound 56)"
+    }
+  ],
+  "script": "# Slogra (DLL_PSberrigan): its own AI, written down (docs/research/ai_copies/DLL_PSberrigan.md). Think 0x88D119F0,\n# state +17600: 1 idle 0x88D11EF0, 2 pace 0x88D12058, 3 attack 0x88D12360, 4 lose spear (inline), 5 dying 0x88D127A8\n# (its own death); sub-state +17604, timers +17612 / +17616, armed flag +17624; its animation numbers through the\n# table at 0x88D01DA0 (armed / unarmed). A hit below half HP while armed (any state) makes it lose the spear.\nstate start:\n    seen = 0\n    armed = 1\n    goto idle\n\nstate idle:                     # state 1: idle animation, a random 2-3 s\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    velocity 0, vy\n    if armed == 1:\n        anim 1\n    else:\n        anim 10\n    t = random(2, 3)\n    goto idle_wait\n\nstate idle_wait:\n    if hit:                     # a hit wakes it at once (below half HP while armed: it loses the spear)\n        if armed == 1 and hp_percent < 50:\n            goto lose_spear\n        goto pace\n    if seen == 1 and room(player) != room:  # its latched sight lasts while the player stays in its room\n        seen = 0\n    if time_in_state >= t:\n        # 0x88D11C40 (256, 80, no direction): same room, |dx| <= 256, |dy| <= 80\n        if seen == 1 or (room(player) == room and abs(dx(player)) <= 256 and abs(dy(player)) <= 80):\n            seen = 1\n            goto pace\n        goto idle\n\nstate lose_spear:               # state 4: the spear flies off (an effect of its own), animation 8\n    velocity 0, vy\n    armed = 0\n    anim 8\n    goto lose_spear_wait\n\nstate lose_spear_wait:\n    if anim_done == 1:\n        goto idle\n\nstate pace:                     # state 2, sub 0: its walk: back toward its start beyond 200 px, else 50/50\n    if abs(dx(home)) > 200:\n        dir = sign(dx(home))\n    elif chance(50):\n        dir = -1\n    else:\n        dir = 1\n    face player                 # it always faces the player (so it may back away)\n    if dx(player) >= 0:\n        pside = 1\n    else:\n        pside = -1\n    spd = 47.952                # px/s (59.94 on Hard), x 1.5 without the spear\n    if hard_mode:\n        spd = 59.94\n    if armed == 0:\n        spd = spd * 1.5\n    if armed == 1:\n        anim 0\n    else:\n        anim 9\n    t = random(2, 3)\n    goto pacing\n\nstate pacing:\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    if on_ground == 0:          # airborne: stops and starts pacing over\n        velocity 0, vy\n        goto pace\n    velocity dir * spd / 60, vy\n    # a player within 60 x 16 px on its walking side, a ledge ahead, or its time: stop\n    if (abs(dx(player)) <= 60 and abs(dy(player)) <= 16 and dx(player) * dir >= 0) or ledge_ahead == 1 or time_in_state >= t:\n        goto pace_end\n\nstate pace_end:                 # a 1 s pause (none on Hard), then its attack\n    velocity 0, vy\n    if armed == 1:\n        anim 1\n    else:\n        anim 10\n    if hard_mode:\n        goto attack\n    goto pace_wait\n\nstate pace_wait:\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    if time_in_state >= 1:\n        goto attack\n\nstate attack:                   # state 3: only at a player in front (its side when it started pacing)\n    velocity 0, vy\n    if dx(player) * pside < 0:\n        goto idle\n    if abs(dx(player)) < 200:\n        goto lunge\n    if armed == 0:\n        goto idle\n    goto thrust\n\nstate lunge:                    # the wind-up: 0.5 s (0.867 s without the spear)\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    if armed == 1:\n        anim 5\n        wind = 0.5\n        v = 119.88\n        dec = 119.88\n    else:\n        anim 12\n        wind = 0.867\n        v = 179.82\n        dec = 239.76\n    goto lunge_wind\n\nstate lunge_wind:\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    if time_in_state >= wind:\n        if armed == 1:\n            sound 30   # SE_PL_ATK_SPEAR\n        else:\n            sound 172   # SE_PL_ATK_2HSWORD\n        goto lunge_slide\n\nstate lunge_slide:              # slides forward, slowing (120 px/s by 120 a second; no spear 180 by 240)\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    if v > 0:\n        velocity pside * v / 60, vy\n        v = v - dec * frame_time\n    else:\n        velocity 0, vy\n    if anim_done == 1 and v <= 0:\n        if armed == 1:\n            anim 6\n            goto lunge_end\n        goto idle\n\nstate lunge_end:\n    velocity 0, vy\n    if anim_done == 1:\n        goto idle\n\nstate thrust:                   # the far thrust (armed only)\n    velocity 0, vy\n    anim 2\n    goto thrust_a\n\nstate thrust_a:\n    if hit and armed == 1 and hp_percent < 50:\n        goto lose_spear\n    if anim_done == 1:\n        # its own spear shot (type 11, id 2) from 72 px in front and 7 px up:\n        shoot \"slogra spear\"\n        anim 3\n        goto thrust_b\n\nstate thrust_b:\n    if anim_done == 1:\n        anim 4\n        goto thrust_c\n\nstate thrust_c:\n    if anim_done == 1:\n        goto idle\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its far thrust's spear shot: the copy can't send it yet, because it is a projectile the AI's shot list doesn't have (it is written in the script, switched off, until it is added); the copy plays the thrust's animations.",
+    "The spear flying off when it loses it, and the spear flash 72 px ahead during the thrust: pictures of its own the AI can't show.",
+    "It looks for a ledge 60 px ahead; the copy notices a ledge only just in front of its feet."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PSberrigan.md (decoded 2026-11-29)",
+    "0x88D119F0 think: hit flag +17636, HP < 0.5 x max with the spear -> lose spear (state 4, anim 25), death flag +17637 -> state 5",
+    "0x88D11EF0 state 1 idle: anim 18, 2 + rand(0..1) s, then sight 0x88D11C40 (256, 80)",
+    "0x88D11C40 sight: same room, |dx| <= f1, |dy| <= f2, in front when f3 != 0; latch +17625",
+    "0x88D12058 state 2 pace: home +17628 beyond 200 px, else rand 50/50; speed 47.952 (59.94 with +560 = Hard) x1.5 unarmed; sight (60, 16) in the walk direction; floor probe (side*60, 35); 2-3 s; then idle 1 s",
+    "0x88D12360 state 3 attack: |dx| < 200 lunge (0.5 / 0.867 s from 0x88D239C8 / 0x88D239F0), 119.88 / -119.88 or 179.82 / -239.76, sound 30 (armed) / 172 at 0x88D12414 via the sound push 0x88D14220; else armed far thrust, shot request type 11 id 2 at (side*72, -7) through PushEffect 0x88D13FD0",
+    "0x88D11D00 animation table 0x88D01DA0 (armed / unarmed); 0x88D12A60 lose spear effect; 0x88D12B30 the flying spear effect each frame (sound 83); 0x88D127A8 death (sound 56)"
+  ]
+}

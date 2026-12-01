@@ -1,0 +1,833 @@
+"""Offline test of behaviour.txt writing (hodlib/behaviourmod.py): row lines, the proxy's limits, row clashes;
+the block's enemies, shots, assets and characters; rows derived from a mod's items and tables; .wasm files checked.
+
+  .venv/Scripts/python.exe -I tools/hodlib/test_behaviourmod.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from hodlib import behaviourmod as bt  # noqa: E402
+
+ok = fails = 0
+
+
+def check(cond, what):
+    global ok, fails
+    if cond:
+        ok += 1
+    else:
+        fails += 1
+        print("FAIL:", what)
+
+
+def refused(fn, *a, **k):
+    try:
+        fn(*a, **k)
+    except bt.BehaviourError:
+        return True
+    return False
+
+
+def main():
+    rows = bt.parse_rows([{"kind": 5, "index": 300}, {"kind": 1, "index": 0, "default": "native"},
+                          {"kind": 11, "index": 65535, "default": "refuse"}])
+    check(rows == [(5, 300, False), (1, 0, True), (11, 65535, False)], "parse_rows: %r" % rows)
+    check(bt.parse_rows(None) == [] and bt.parse_rows([]) == [], "no rows")
+    for bad in ("x", [1], [{"kind": 0, "index": 1}], [{"kind": 12, "index": 1}], [{"kind": 1, "index": -1}],
+                [{"kind": 1, "index": 65536}], [{"kind": True, "index": 1}], [{"kind": 1.0, "index": 1}],
+                [{"kind": 1, "index": "2"}], [{"kind": 1}], [{"kind": 1, "index": 1, "default": "skip"}],
+                [{"kind": 1, "index": 1, "extra": 1}], [{"kind": 1, "index": 1}, {"kind": 1, "index": 1, "default": "native"}],
+                [{"kind": 1, "index": i} for i in range(65)]):
+        check(refused(bt.parse_rows, bad), "parse_rows refuses %r" % (bad if len(str(bad)) < 80 else "65 rows",))
+    check(len(bt.parse_rows([{"kind": 1, "index": i} for i in range(64)])) == 64, "64 rows")
+
+    t = bt.manifest_text(1, [("rod", "lua"), ("beam", "wasm")], ["spells"], rows, debug=True)
+    check(t == "api 1\nlua rod\nwasm beam\ndata spells\ndebug 1\nrow 5 300\nrow 1 0 native\nrow 11 65535\n", repr(t))
+    check(bt.manifest_text(1, [("a", "lua")]) == "api 1\nlua a\n", "minimal: no debug line when off")
+    check(t.isascii(), "ASCII")
+    for args, kw in (((0, [("a", "lua")]), {}), ((1, []), {}), ((1, [("A", "lua")]), {}), ((1, [("a", "js")]), {}),
+                     ((1, [("a", "lua"), ("a", "wasm")]), {}), ((1, [("a", "lua")], ["a", "a"]), {}),
+                     ((1, [("a", "lua")], ["bad.name"]), {}), ((1, [("s%d" % i, "lua") for i in range(17)]), {}),
+                     ((1, [("a", "lua")], ["d%d" % i for i in range(33)]), {}),
+                     ((1, [("a", "lua")], (), [(1, 1, False), (1, 1, True)]), {}),
+                     ((1, [("a", "lua")], (), [(0, 1, False)]), {}), ((1, [("a", "lua")], (), [(1, 70000, False)]), {}),
+                     ((1, [("a", "lua")], (), [(1, i, False) for i in range(65)]), {})):
+        check(refused(bt.manifest_text, *args, **kw), "manifest_text refuses %r" % (str(args)[:70],))
+    # (the largest manifest the limits allow still fits the proxy's 4096 bytes)
+    big = bt.manifest_text(99999, [("s%02d-" % i + "x" * 36, "wasm") for i in range(16)],
+                           ["d%02d-" % i + "y" * 36 for i in range(32)],
+                           [(11, 65535 - i, True) for i in range(64)], debug=True)
+    check(len(big) <= bt.MANIFEST_MAX, "largest manifest: %d bytes" % len(big))
+    # (each line as bh_loader.h reads it: "row" then kind, index, optional "native")
+    for ln in t.splitlines():
+        if ln.startswith("row "):
+            parts = ln.split(" ")
+            check(len(parts) in (3, 4) and 1 <= int(parts[1]) <= 11 and 0 <= int(parts[2]) <= 65535 and
+                  (len(parts) == 3 or parts[3] == "native"), "row line shape: %r" % ln)
+
+    c = bt.row_clashes([("a", [(5, 1, False), (5, 2, False)]), ("b", [(5, 3, False)]), ("c", [(5, 2, True)]),
+                        ("d", [(5, 2, False)]), ("e", [(6, 2, False)])])
+    check(set(c) == {"c", "d"} and "spell 2" in c["c"] and "added by a" in c["d"], "row_clashes: %r" % c)
+    check(bt.row_clashes([("x", [(7, 9, False)]), ("y", [(7, 9, False)])]) == {"y": "its skill row kind 7 9 is also added by x"},
+          "kind without a name")
+    check(bt.row_clashes([("a", [(1, 1, False)]), ("b", [(1, 1, False), (1, 2, False)]), ("c", [(1, 2, False)])]) ==
+          {"b": "its skill row weapon 1 is also added by a"}, "a refused mod claims nothing")
+    blocks()
+    enemies()
+    fields()
+    shots()
+    assets_characters()
+    derived()
+    wasm_files()
+    built_files()
+    hodmod_side()
+    print("%d ok, %d failed" % (ok, fails))
+    sys.exit(1 if fails else 0)
+
+
+LUA = b"hod.log('info', 'hi')\n"
+WASM = bt.WASM_HEAD   # (an empty module: valid)
+FILES = {"files/behaviour/rod.lua": LUA, "files/behaviour/beam.wasm": WASM,
+         "files/behaviour/spells.json": b'\xef\xbb\xbf{"a": [1, 2, {"b": null}]}'}
+BLOCK = {"api": 1, "scripts": [{"id": "rod", "lua": "files/behaviour/rod.lua"},
+                               {"id": "beam", "wasm": "files/behaviour/beam.wasm"}],
+         "data": {"spells": "files/behaviour/spells.json"}, "rows": [{"kind": 5, "index": 300}], "families": ["wrexxial"]}
+FAMS = ("dojutsu", "wrexxial")
+
+
+def blocks():
+    import copy
+    import json
+    import shutil
+    import tempfile
+    from hodlib import hodmod
+    b = bt.parse_block(BLOCK, set(FILES), FAMS)
+    check(b["scripts"] == [{"id": "rod", "kind": "lua", "file": "files/behaviour/rod.lua"},
+                           {"id": "beam", "kind": "wasm", "file": "files/behaviour/beam.wasm"}] and
+          b["data"] == [{"name": "spells", "file": "files/behaviour/spells.json"}] and b["rows"] == [(5, 300, False)] and
+          b["api"] == 1 and b["families"] == ["wrexxial"], "parse_block: %r" % b)
+    bad = [("assets", {"textures": []}), ("api", 2), ("api", 0), ("api", True), ("scripts", []),
+           ("scripts", [{"id": "a", "lua": "files/behaviour/rod.lua", "wasm": "files/behaviour/beam.wasm"}]),
+           ("scripts", [{"id": "a"}]), ("scripts", [{"id": "A", "lua": "files/behaviour/rod.lua"}]),
+           ("scripts", [{"id": "a", "lua": "files/behaviour/x.lua"}]), ("scripts", [{"id": "a", "lua": "files/rod.lua"}]),
+           ("scripts", [{"id": "a", "lua": "files/behaviour/beam.wasm"}]),
+           ("scripts", [{"id": "a", "lua": "files/behaviour/../behaviour/rod.lua"}]),
+           ("scripts", [{"id": "a", "lua": "files/behaviour/rod.lua"}, {"id": "a", "wasm": "files/behaviour/beam.wasm"}]),
+           ("data", {"Bad": "files/behaviour/spells.json"}), ("data", {"s": "files/behaviour/rod.lua"}), ("data", []),
+           ("families", []), ("families", ["other"]), ("rows", [{"kind": 0, "index": 1}]), ("extra", 1)]
+    for k, v in bad:
+        blk = copy.deepcopy(BLOCK)
+        blk[k] = v
+        check(refused(bt.parse_block, blk, set(FILES), FAMS), "parse_block refuses %s=%r" % (k, v))
+    check(refused(bt.parse_block, [], set(FILES), FAMS), "not an object")
+    blk = copy.deepcopy(BLOCK)
+    del blk["families"]
+    check(refused(bt.parse_block, blk, set(FILES), FAMS), "families required")
+    check(bt.parse_block(dict(BLOCK, data={}), set(FILES), FAMS)["data"] == [], "no data")
+
+    bt.check_files(b, FILES)
+    for name, raw in (("files/behaviour/rod.lua", b"\x1bLua"), ("files/behaviour/rod.lua", b"\xff\xfe"),
+                      ("files/behaviour/rod.lua", b"x" * (bt.LUA_MAX + 1)), ("files/behaviour/beam.wasm", b"\0asm\x02\0\0\0"),
+                      ("files/behaviour/beam.wasm", bt.WASM_HEAD + b"x" * bt.WASM_MAX),
+                      ("files/behaviour/spells.json", b'{"a": 1, "a": 2}'), ("files/behaviour/spells.json", b'{"a": NaN}'),
+                      ("files/behaviour/spells.json", b'[1,]'), ("files/behaviour/spells.json", b'\xff'),
+                      ("files/behaviour/spells.json", b"[" * 33 + b"]" * 33),
+                      ("files/behaviour/spells.json", b"[" * 5000 + b"]" * 5000),
+                      ("files/behaviour/spells.json", b'{"a": 1} x'),
+                      ("files/behaviour/spells.json", b'"' + b"x" * bt.DATA_MAX + b'"')):
+        check(refused(bt.check_files, b, dict(FILES, **{name: raw})), "check_files refuses %s %r" % (name, raw[:12]))
+    bt.check_json(b"[" * 32 + b"]" * 32, "32 deep")
+    bt.check_json(b'{"a": {"a": 1}}', "same key at two levels")
+    ok_depth = True
+    check(ok_depth and bt._depth(5) == 0 and bt._depth({}) == 1 and bt._depth([[[]]]) == 3, "depth")
+
+    tmp = tempfile.mkdtemp(prefix="behaviourmod_")
+    try:
+        os.makedirs(os.path.join(tmp, "behaviour", "old-mod"))
+        open(os.path.join(tmp, "behaviour", "old-mod", "behaviour.txt"), "w").write("api 1\n")
+        os.makedirs(os.path.join(tmp, "behaviour", "rods"))
+        open(os.path.join(tmp, "behaviour", "rods", "stale.lua"), "w").write("x")
+        v = bt.write_mods(tmp, [("rods", b, FILES, True), ("calm", bt.parse_block(
+            {"api": 1, "scripts": [{"id": "rod", "lua": "files/behaviour/rod.lua"}], "families": ["wrexxial"]},
+            set(FILES), FAMS), FILES, False)])
+        check(v == "rods,calm", "HOD_BEHAVIOUR value: %r" % v)
+        d = os.path.join(tmp, "behaviour")
+        check(sorted(os.listdir(d)) == ["calm", "rods"], "other mods' folders go: %r" % os.listdir(d))
+        check(sorted(os.listdir(os.path.join(d, "rods"))) == ["beam.wasm", "behaviour.txt", "rod.lua", "spells.json"],
+              "rods' files: %r" % os.listdir(os.path.join(d, "rods")))
+        txt = open(os.path.join(d, "rods", "behaviour.txt"), "rb").read()
+        check(txt == b"api 1\nlua rod\nwasm beam\ndata spells\ndebug 1\nrow 5 300\n", repr(txt))
+        check(open(os.path.join(d, "calm", "behaviour.txt"), "rb").read() == b"api 1\nlua rod\n", "calm, no debug")
+        check(open(os.path.join(d, "rods", "spells.json"), "rb").read() == FILES["files/behaviour/spells.json"] and
+              open(os.path.join(d, "rods", "beam.wasm"), "rb").read() == WASM, "files as carried")
+        check(bt.write_mods(tmp, []) == "" and os.listdir(d) == [], "none on: the folder emptied")
+        check(refused(bt.write_mods, tmp, [("Bad", b, FILES, False)]), "bad mod id")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # (a whole .hodmod: the block, the Debug option the loader adds, the feature it implies)
+    man = {"format": "hodmod", "format_version": 1, "id": "rods", "version": 1, "title": "Rods",
+           "needs": ["behaviour"], "behaviour": BLOCK,
+           "builds": [{"name": "wrexxial-v0.6.0", "family": "wrexxial", "tested": False}]}
+    data = hodmod.build_patch(man, FILES)
+    p = hodmod.Patch(data)
+    check(p.m["behaviour"]["rows"] == [(5, 300, False)] and {"id": "behaviour", "families": ["wrexxial"]} in p.m["features"],
+          "Patch: block and implied feature: %r" % p.m["features"])
+    check([o["id"] for o in p.m["options"]] == [bt.DEBUG_OPTION] and p.option_values() == {bt.DEBUG_OPTION: "off"},
+          "the Debug option: %r" % p.m["options"])
+    check(p.option_values({bt.DEBUG_OPTION: "on"}) == {bt.DEBUG_OPTION: "on"}, "Debug on")
+    for change, files in ((dict(man, needs=["memory-patch"]), FILES), ({k: v for k, v in man.items() if k != "behaviour"}, FILES),
+                          (dict(man, options=[{"id": bt.DEBUG_OPTION, "choices": [{"value": "x"}], "default": "x"}]), FILES),
+                          (dict(man, features=[{"id": "behaviour", "families": ["wrexxial"]}]), FILES),
+                          (man, dict(FILES, **{"files/behaviour/rod.lua": b"\x1bLua"}))):
+        try:
+            hodmod.build_patch(change, files)
+            check(False, "refused: %s" % json.dumps(change)[:100])
+        except hodmod.PatchError:
+            check(True, "")
+    check(hodmod.proxy_checked("behaviour") and hodmod.proxy_checked("nathan-dss") and
+          not hodmod.proxy_checked("collision-shapes"), "proxy_checked")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modloader"))
+    from hodmods import Mods
+    check("behaviour" not in Mods.CODE and "nathan-dss" in Mods.CODE, "behaviour is not code: any mod may have it")
+    mk = lambda mid, rows, chosen=None: {"id": mid, "title": mid.upper(), "chosen": chosen or {},
+                                         "check": {"plan": {"features": ["behaviour"]}},
+                                         "patch": type("P", (), {"m": {"behaviour": dict(p.m["behaviour"], rows=rows)},
+                                                                 "files": FILES})()}
+    other = {"id": "glyph", "title": "G", "check": {"plan": {"features": ["nathan-dss"]}}, "patch": type("P", (), {"m": {}})()}
+    bm = Mods.behaviour_mods([mk("a", [(5, 1, False)], {bt.DEBUG_OPTION: "on"}), other, mk("b", [(5, 2, False)])])
+    check([(x[0], x[3]) for x in bm] == [("a", True), ("b", False)], "behaviour_mods: order and Debug: %r" % bm)
+    try:
+        Mods.behaviour_mods([mk("a", [(5, 1, False)]), mk("b", [(5, 1, True)])])
+        check(False, "a row clash refuses the start")
+    except hodmod.PatchError as e:
+        check("B: its skill row spell 1 is also added by A" in str(e), "clash message: %s" % e)
+
+
+def enemies():
+    """The block's "enemies": enemy and option lines as the proxy reads them (CotM plan parts A, F, G)."""
+    import copy
+    worm = {"id": "pworm", "slot": "0x87600000", "think": "instead", "base": "bat",
+            "options": {"poison_touch": True, "floor_walker": True, "no_collision_dying": True, "bank": "VX_ENEMY_X",
+                        "no_corpses": False}}
+    cerb = {"id": "cerbs", "slot": "87900000", "think": "beside", "base": "legion",
+            "options": {"hide_layers": "1-30", "no_corpses": True, "own_shots_only": True}}
+    bomb = {"id": "sbomb", "slot": 0x87D00000, "think": "instead", "base": "bat", "options": {"floor_walker": 8.5}}
+    plain = {"id": "plain", "slot": "0x86000000", "think": "beside"}
+    e = bt.parse_enemies([worm, cerb, bomb, plain])
+    check([(x["id"], x["slot"], x["instead"]) for x in e] == [("pworm", 0x87600000, True), ("cerbs", 0x87900000, False),
+                                                           ("sbomb", 0x87D00000, True), ("plain", 0x86000000, False)],
+          "parse_enemies: ids, slots, think: %r" % e)
+    t = bt.manifest_text(1, [("w", "lua")], rows=[(5, 1, False)], enemies=e,
+                         store={"uuid": "a" * 32, "store_from": [], "debug_store": False})
+    want = ("api 1\nlua w\nrow 5 1\n"
+            "enemy pworm 87600000 instead\noption pworm template bat\noption pworm poison_touch\n"
+            "option pworm floor_walker\noption pworm no_collision_dying\noption pworm bank VX_ENEMY_X\n"
+            "enemy cerbs 87900000 beside\noption cerbs template legion\noption cerbs hide_layers 1-30\n"
+            "option cerbs no_corpses\noption cerbs own_shots_only\n"
+            "enemy sbomb 87D00000 instead\noption sbomb template bat\noption sbomb floor_walker 8.5\n"
+            "enemy plain 86000000 beside\nuuid " + "a" * 32 + "\n")
+    check(t == want, "enemy lines, each with its options, before the store lines: %r" % t)
+    check(bt.parse_enemies(None) == [] and bt.parse_enemies([]) == [], "no enemies")
+    check(bt.manifest_text(1, [("w", "lua")]) == "api 1\nlua w\n", "no enemy lines without enemies")
+    check(len(bt.parse_enemies([dict(plain, id="e%d" % i, slot=0x86000000 + i * 0x100000) for i in range(16)])) == 16,
+          "16 enemies")
+    bad = [[dict(plain, slot=s)] for s in ("0x85F00000", "0x88000000", "0x86080000", "nope", -1, True, None, "0x1_00")] + [
+        [dict(plain, id="Bad")], [dict(plain, id="x" * 41)], [dict(plain, think="over")], [dict(plain, think=None)],
+        [plain, dict(plain, slot="0x86100000")], [plain, dict(plain, id="other")],
+        [dict(plain, base="skeleton")], [dict(plain, options={"floor_walker": True})],
+        [dict(plain, base="legion", options={"floor_walker": 3})], [dict(plain, options={"no_corpses": True})],
+        [dict(plain, options={"own_shots_only": True})], [dict(plain, base="bat", options={"own_shots_only": 1})],
+        [dict(plain, base="bat", options={"hide_layers": "1-30"})], [dict(plain, base="legion", options={"hide_layers": "0-3"})],
+        [dict(plain, base="legion", options={"hide_layers": "5-2"})], [dict(plain, base="legion", options={"hide_layers": "1-31"})],
+        [dict(plain, base="bat", options={"floor_walker": 65})], [dict(plain, base="bat", options={"floor_walker": "8"})],
+        [dict(plain, options={"poison_touch": 1})], [dict(plain, options={"bank": "has space"})],
+        [dict(plain, options={"bank": "x" * 32})], [dict(plain, options={"bank": ""})], [dict(plain, options={"poke": 1})],
+        [dict(plain, options=[])], [dict(plain, stats={})], [dict(plain, script="w")], [dict(plain, extra=1)], ["x"],
+        [dict(plain, id="e%d" % i, slot=0x86000000 + i * 0x100000) for i in range(17)], {"a": 1}]
+    for v in bad:
+        check(refused(bt.parse_enemies, v), "parse_enemies refuses %s" % repr(v)[:90])
+    blk = dict(copy.deepcopy(BLOCK), enemies=[worm, cerb])
+    b = bt.parse_block(blk, set(FILES), FAMS)
+    check([x["id"] for x in b["enemies"]] == ["pworm", "cerbs"], "parse_block keeps the enemies")
+    check(bt.parse_block(BLOCK, set(FILES), FAMS)["enemies"] == [], "a block without enemies: none")
+    big = [dict(worm, id="e%02d-%s" % (i, "x" * 30), slot=0x86000000 + i * 0x100000,
+                options={"poison_touch": True, "floor_walker": 63.123456789, "no_collision_dying": True,
+                         "bank": "B" * 31}) for i in range(16)]
+    check(refused(bt.parse_block, dict(copy.deepcopy(BLOCK), enemies=big), set(FILES), FAMS),
+          "parse_block refuses enemies that make behaviour.txt over 4 KB")
+
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="behaviourmod_e_")
+    try:
+        bt.write_mods(tmp, [("worms", b, FILES, False)])
+        txt = open(os.path.join(tmp, "behaviour", "worms", "behaviour.txt"), "rb").read().decode("ascii")
+        check("enemy pworm 87600000 instead\n" in txt and "option cerbs hide_layers 1-30\n" in txt and
+              txt.index("enemy pworm") > txt.index("row 5 300"), "write_mods writes the enemy lines: %r" % txt)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    ew, ec = bt.parse_enemies([worm]), bt.parse_enemies([cerb])
+    check(bt.enemy_clashes([("a", ew), ("b", ec)]) == {}, "enemy_clashes: none")
+    c = bt.enemy_clashes([("a", ew), ("b", bt.parse_enemies([dict(cerb, slot="0x87600000")])), ("c", ew)])
+    check(set(c) == {"b", "c"} and "87600000" in c["b"] and c["b"].endswith("an enemy of a"), "enemy_clashes: %r" % c)
+    check(bt.enemy_clashes([("a", ew), ("c", ew)], refused={"a"}) == {}, "a refused mod claims no slot")
+    many = lambda n, base: bt.parse_enemies([dict(plain, id="e%d" % i, slot=base + i * 0x100000) for i in range(n)])
+    c = bt.enemy_clashes([("a", many(16, 0x86000000)), ("b", many(16, 0x87000000))])
+    check(c == {}, "all 32 clone slots, two mods: fine")
+    fake = lambda mid, n: [{"id": "e%d" % i, "slot": 0x80000000 + (ord(mid) & 0x7) * 0x10000000 + i, "instead": False,
+                            "options": []} for i in range(n)]   # (distinct slots for the ids a-d, the same every run: only the count matters here)
+    c = bt.enemy_clashes([("a", fake("a", 16)), ("b", fake("b", 16)), ("c", fake("c", 16)), ("d", fake("d", 1))])
+    check(c == {"d": "the behaviour mods on would have more than 48 enemies and shots in all"}, "the 49th enemy refuses its mod: %r" % c)
+    c = bt.enemy_clashes([("a", fake("a", 16)), ("b", fake("b", 16)), ("c", fake("c", 16)), ("d", fake("d", 1))],
+                         refused={"b"})
+    check(c == {}, "a refused mod's enemies don't count")
+
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modloader"))
+    from hodmods import Mods
+    from hodlib import hodmod
+    mk = lambda mid, ens: {"id": mid, "title": mid.upper(), "chosen": {}, "check": {"plan": {"features": ["behaviour"]}},
+                           "patch": type("P", (), {"m": {"behaviour": dict(b, rows=[], enemies=ens)}, "files": FILES})()}
+    bm = Mods.behaviour_mods([mk("a", ew), mk("b", ec)])
+    check([x[2]["enemies"] if False else [e["id"] for e in x[1]["enemies"]] for x in bm] == [["pworm"], ["cerbs"]],
+          "behaviour_mods: the enemies go to the start build")
+    try:
+        Mods.behaviour_mods([mk("a", ew), mk("b", ew)])
+        check(False, "an enemy slot clash refuses the start")
+    except hodmod.PatchError as x:
+        check("B: its enemy pworm's clone slot 87600000 is also an enemy of A" in str(x), "slot clash message: %s" % x)
+
+
+def fields():
+    """Spec v0.30: field lines from the catalogue, the old options translated (F), the proxy mark (hodfields 1)."""
+    plain = {"id": "plain", "slot": "0x86000000", "think": "beside"}
+    bat = dict(plain, id="bat", base="bat")
+    leg = dict(plain, id="leg", slot="0x86100000", base="legion")
+    check(bt.templates("enemy") == ("bat", "legion") and bt.templates("shot") == ("legion_body", "zombie_soul"),
+          "the template names come from the catalogue")
+
+    def lines(e, own=None):
+        x = bt.parse_enemies([dict(e, fields=own) if own is not None else e])[0]
+        t = bt.manifest_text(1, [("w", "lua")], enemies=[x], fields=True)
+        return [ln[len("field %s " % x["id"]):] for ln in t.splitlines() if ln.startswith("field ")], t, x
+    rows = [
+        (dict(bat, options={"poison_touch": True}), ["setup attributes or 0x4000"]),
+        (dict(bat, options={"floor_walker": True}), ["setup collision_on set 1", "setup floor_probe set [1,1,1,1]",
+                                                     "setup sensor_x set 12", "setup sensor_y set 0",
+                                                     "setup body_top set -34", "setup body_left set -8",
+                                                     "setup body_right set -14", "setup floor_sensor set 8",
+                                                     "setup collision_mask set 0x24012",
+                                                     "setup collision_mask2 set 0", "setup body_bottom set -14",
+                                                     "setup sprite.ground set 1"]),
+        (dict(bat, options={"floor_walker": 8.5}), None),
+        (dict(bat, options={"no_collision_dying": True}), ["death_start collision_on set 0"]),
+        (dict(leg, options={"hide_layers": "1-30"}), ["activate layer[0].shown set 1", "activate layer[1..30].shown set 0",
+                                                      "death_beside:after layer[0].shown set 1",
+                                                      "death_beside:after layer[1..30].shown set 0"]),
+        (dict(leg, options={"no_corpses": True}), ["died corpse_mask or 0x1FF", "death_beside corpse_mask or 0x1FF"]),
+    ]
+    for e, want in rows:
+        got, t, x = lines(e)
+        name = list(e["options"])[0]
+        if want is None:
+            check(got[7] == "setup floor_sensor set 8.5" and len(got) == 12, "floor_walker 8.5: its sensor line")
+            continue
+        check(got == want and "option %s %s" % (x["id"], name) not in t and x["translated"] == [name],
+              "F: %s gives exactly its lines, and no option line" % name)
+    _g, t, x = lines(dict(bat, options={"floor_walker": True, "poison_touch": True, "no_collision_dying": True,
+                                        "own_shots_only": True, "bank": "VX_A"}))
+    f = [ln.split(" ", 2)[2] for ln in t.splitlines() if ln.startswith("field ")]
+    check(len(f) == 14 and f[0] == "setup attributes or 0x4000" and f[1] == "setup collision_on set 1" and
+          f[-1] == "death_start collision_on set 0" and "option bat own_shots_only\n" in t and
+          "option bat bank VX_A\n" in t and "option bat template bat\n" in t and
+          t.index("option bat bank") < t.index("field bat"),
+          "Skeleton Bomber's 14 lines in F's order, after the kept option lines (template, own_shots_only, bank)")
+    legacy = bt.manifest_text(1, [("w", "lua")], enemies=[x])
+    check("field " not in legacy and "option bat floor_walker\n" in legacy and "option bat poison_touch\n" in legacy,
+          "without the mark: today's option lines, no field lines")
+    got, _t, x = lines(dict(leg, options={"no_corpses": True}),
+                       ["died:after corpse_mask clear 0x1", "after_think corpse_mask copy attributes",
+                        "death_beside   layer[0..30].shown   set 0", "setup attributes set 0x10"])
+    check(got == ["died corpse_mask or 0x1FF", "death_beside corpse_mask or 0x1FF", "died:after corpse_mask clear 0x1",
+                  "after_think corpse_mask copy attributes", "death_beside layer[0..30].shown set 0",
+                  "setup attributes set 0x10"] and x["own_fields"] == 4,
+          "own field lines after the translated ones, spaces normalised")
+    check(refused(bt.manifest_text, 1, [("w", "lua")], enemies=[x]),
+          "own field lines without the mark: refused at the start")
+    ok_lines = ["setup floor_probe[2] set 3", "setup floor_probe set 1", "died collision_on set 255",
+                "after_think sensor_x copy sensor_y", "died sensor_x copy sensor_y -1.5", "setup body_top set -1e3",
+                "after_think sprite.pos copy sprite.drawn_pos", "setup attributes clear 0xFFFFFFFF",
+                "died collision_mask copy collision_mask2 -1", "after_think collision_on copy sprite.ground"]
+    for ln in ok_lines:
+        check(not refused(bt.parse_enemies, [dict(bat, fields=[ln])]), "accepted: %s" % ln)
+    bad = [("setup nothing set 1", "unknown field"), ("setup corpse_mask or 1", "template legion"),
+           ("never attributes set 1", "moment"), ("setup:before attributes set 1", "before"),
+           ("died:middle collision_on set 1", "before"), ("setup attributes poke 1", "op"),
+           ("setup collision_on set 256", "fit"), ("setup collision_on set -1", "fit"),
+           ("setup sensor_x or 1", "whole-number"), ("setup floor_probe set [1,1,1]", "values"),
+           ("setup floor_probe set [1,1,1,1,1]", "values"), ("setup floor_probe[4] set 1", "element"),
+           ("setup floor_probe[1..2] set 1", "field name"), ("setup sensor_x copy attributes", "copy"),
+           ("setup sensor_x copy sensor_y 1", "setup and activate"), ("after_think floor_probe copy floor_probe 1", "one-element"),
+           ("setup attributes set", "one value"), ("setup attributes set 1 2", "one value"), ("setup attributes", "moment"),
+           ("setup attributes set 0x1G", "whole number"), ("setup sensor_x set nan", "number"),
+           ("setup sensor_x set 1e39", "fit"), ("setup attributes set 010", "leading zeros"),
+           ("setup floor_probe set [01,1,1,1]", "leading zeros"), ("setup attributes set 0X10", "whole number"),
+           ("after_think floor_probe[1] copy floor_probe[2]", "whole fields"),
+           ("after_think floor_probe[1] copy sprite.ground", "whole fields"),
+           ("setup sensor_x set 3.5e38", "fit"), ("setup attributes set " + "1" * 200, "whole number"), ("setup attributes set 1\nx", "ASCII"), (7, "ASCII")]
+    for ln, part in bad:
+        try:
+            bt.parse_enemies([dict(bat, fields=[ln])])
+            check(False, "refused: %r" % (ln,))
+        except bt.BehaviourError as e:
+            check(part in str(e), "refused: %r (%s)" % (ln, e))
+    for ln, part in (("activate layer[0..31].shown set 0", "indexes 0-30"), ("activate layer.shown set 0", "array"),
+                     ("activate layer[3].shown or 2", ""), ("activate layer[0..5].shown copy layer[6..30].shown", "copy"),
+                     ("activate layer[0..5].shown copy layer[6..11].shown", "array"),
+                     ("activate layer[2].shown copy layer[3].shown", "array"),
+                     ("activate lay[0]er.shown set 1", "field name"), ("activate layer[3]shown set 1", "field name")):
+        try:
+            bt.parse_enemies([dict(leg, fields=[ln])])
+            check(part == "", "legion: %r%s" % (ln, "" if part == "" else " refused"))
+        except bt.BehaviourError as e:
+            check(part and part in str(e), "legion refuses %r (%s)" % (ln, e))
+    check(refused(bt.parse_enemies, [dict(plain, fields=["setup sensor_x set 1"])]),
+          "a template field with no base is refused")
+    check(not refused(bt.parse_enemies, [dict(plain, fields=["setup attributes or 0x4000"])]),
+          "a base-catalogue field needs no template")
+    check(refused(bt.parse_enemies, [dict(bat, fields="setup attributes set 1")]), "fields is a list")
+    ent = {"id": "x" * 40, "slot": 0x86000000, "instead": False, "shot": False, "options": [], "own_fields": 1}
+    check(refused(bt.manifest_text, 1, [("w", "lua")], enemies=[dict(ent, fields=["s" * 183])], fields=True) and
+          not refused(bt.manifest_text, 1, [("w", "lua")], enemies=[dict(ent, fields=["s" * 182])], fields=True),
+          "a field line with its id over 223 characters is refused (bh_loader.h)")
+    check(refused(bt.parse_enemies, [dict(bat, fields=["setup attributes set 1"] * 33)]), "at most 32 lines")
+    check(refused(bt.parse_enemies, [dict(bat, options={"floor_walker": True}, fields=["setup attributes set 1"] * 21)])
+          and not refused(bt.parse_enemies, [dict(bat, options={"floor_walker": True},
+                                                  fields=["setup attributes set 1"] * 20)]),
+          "the translated lines count toward the 32")
+    check(refused(bt.parse_enemies, [], what="behaviour.enemies",
+                  shots=[{"id": "s", "slot": "0x86200000", "think": "beside", "fields": ["setup vel_x set 1"]}]),
+          "no field lines on a shot")
+    check(refused(bt.parse_enemies, [dict(plain, options={"own_shots_only": True})]) and
+          not refused(bt.parse_enemies, [dict(leg, options={"own_shots_only": True})]),
+          "own_shots_only needs a base, any enemy template")
+    import copy
+    import shutil
+    import tempfile
+    blk = dict(copy.deepcopy(BLOCK), enemies=[dict(bat, fields=["setup attributes or 0x4000"])])
+    b = bt.parse_block(blk, set(FILES), FAMS)
+    tmp = tempfile.mkdtemp(prefix="behaviourmod_f_")
+    try:
+        check(refused(bt.write_mods, tmp, [("m", b, FILES, False)]), "write_mods without fields: own lines refused")
+        bt.write_mods(tmp, [("m", b, FILES, False)], fields=True)
+        txt = open(os.path.join(tmp, "behaviour", "m", "behaviour.txt"), "rb").read().decode("ascii")
+        check("field bat setup attributes or 0x4000\n" in txt, "write_mods(fields=True) writes the field lines")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    big = [dict(bat, id="e%02d-%s" % (i, "x" * 30), slot=0x86000000 + i * 0x100000,
+                options={"floor_walker": True}) for i in range(8)]
+    check(refused(bt.parse_block, dict(copy.deepcopy(BLOCK), enemies=big), set(FILES), FAMS),
+          "fits: the field lines' length counts (4 KB)")
+
+
+def shots():
+    print("-- shots and preloads (CotM plan parts C, D)")
+    e = bt.parse_enemies([{"id": "cerbs", "slot": "0x87800000", "think": "instead", "base": "legion",
+                           "preload_shots": [{"category": 11, "id": 3}, {"category": 0, "id": 0xFFFF}]}],
+                         shots=[{"id": "body", "slot": "87A00000", "think": "beside", "base": "legion_body"},
+                                {"id": "bolt", "slot": 0x87B00000, "think": "instead"},
+                                {"id": "soul", "slot": 0x87C00000, "think": "beside", "base": "zombie_soul"}])
+    check([(x["id"], x["shot"], x["preload"]) for x in e] == [("cerbs", False, [(11, 3), (0, 0xFFFF)]),
+                                                              ("body", True, []), ("bolt", True, []),
+                                                              ("soul", True, [])], "parsed: %r" % e)
+    t = bt.manifest_text(1, [("m", "lua")], enemies=e)
+    check(t.endswith("enemy cerbs 87800000 instead\noption cerbs template legion\npreload cerbs 11 3\n"
+                     "preload cerbs 0 65535\nshot body 87A00000 beside\noption body template legion_body\n"
+                     "shot bolt 87B00000 instead\nshot soul 87C00000 beside\noption soul template zombie_soul\n"),
+          "the lines: %r" % t)
+
+    def sh(**k):
+        return [dict({"id": "s", "slot": "0x87A00000", "think": "beside"}, **k)]
+
+    def en(**k):
+        return [dict({"id": "e", "slot": "0x87800000", "think": "beside"}, **k)]
+    for what, ens, s in [
+            ("a shot with base bat", None, sh(base="bat")),
+            ("a shot with options", None, sh(options={"poison_touch": True})),
+            ("a shot with preloads", None, sh(preload_shots=[{"category": 1, "id": 1}])),
+            ("a shot's id also an enemy's", en(id="s"), sh()),
+            ("a shot's slot also an enemy's", en(slot="0x87A00000"), sh()),
+            ("17 enemies and shots", [{"id": "e%d" % i, "slot": 0x86000000 + i * 0x100000, "think": "beside"}
+                                      for i in range(16)], sh()),
+            ("an enemy with base legion_body", en(base="legion_body"), None),
+            ("an enemy with base zombie_soul", en(base="zombie_soul"), None),
+            ("5 preloads", en(preload_shots=[{"category": 1, "id": i} for i in range(5)]), None),
+            ("a preload twice", en(preload_shots=[{"category": 1, "id": 2}] * 2), None),
+            ("category 12", en(preload_shots=[{"category": 12, "id": 2}]), None),
+            ("a preload id over 0xFFFF", en(preload_shots=[{"category": 1, "id": 0x10000}]), None),
+            ("a preload by name", en(preload_shots=["worm-shot"]), None)]:
+        check(refused(bt.parse_enemies, ens, shots=s), "refused: " + what)
+    c = bt.enemy_clashes([("a", e), ("b", [dict(e[1], id="other")])])
+    check(c == {"b": "its shot other's clone slot 87A00000 is also an enemy of a"}, "a shot's slot clash: %r" % c)
+    b = bt.parse_block(dict(BLOCK, shots=[{"id": "body", "slot": "0x87A00000", "think": "beside"}]), set(FILES), FAMS)
+    check([x["id"] for x in b["enemies"]] == ["body"] and b["enemies"][0]["shot"], "parse_block: the block's shots")
+
+
+def assets_characters():
+    import json
+    import shutil
+    import tempfile
+    print("-- assets and characters")
+    a = bt.parse_assets({"sprites": [{"id": "rod", "path": "data/opd/weapon/ar/p_arsw1b.opd"},
+                                     {"id": "art", "path": "data/opd/x.opd", "names": ["X", "x.opd"]}],
+                         "sounds": [{"id": "voice", "bank": "data/sound/vx_nathn.xsb"},
+                                    {"id": "fx", "bank": "data/sound/se_A.xsb", "wave": "data/sound/se_B.xwb"}]})
+    want = {"sprites": {"rod": {"path": "data/opd/weapon/ar/p_arsw1b.opd", "names": None},
+                        "art": {"path": "data/opd/x.opd", "names": ["X", "x.opd"]}},
+            "sounds": {"voice": {"xsb": "data/sound/vx_nathn.xsb", "xwb": "data/sound/vx_nathn.xwb"},
+                       "fx": {"xsb": "data/sound/se_A.xsb", "xwb": "data/sound/se_B.xwb"}}}
+    check(bt.assets_data(a) == want, "assets_data: %r" % (bt.assets_data(a),))
+    check(bt.parse_assets({"sprites": [{"id": "a", "path": "data/opd/a.opd"}],
+                           "sounds": [{"id": "a", "bank": "data/sound/a.xsb"}]}),
+          "a sprite and a bank may share an id (two maps)")
+
+    def sp(**k):
+        return {"sprites": [dict({"id": "a", "path": "data/opd/a.opd"}, **k)]}
+
+    def so(**k):
+        return {"sounds": [dict({"id": "a", "bank": "data/sound/a.xsb"}, **k)]}
+    for what, v in [("textures", {"textures": []}), ("an unknown key", {"music": []}), ("a list", []),
+                    ("upper case", sp(path="data/opd/A.opd")), ("no data/", sp(path="opd/a.opd")),
+                    ("not .opd", sp(path="data/opd/a.dds")), ("dlc: form", sp(path="dlc:07/data/opd/a.opd")),
+                    ("..", sp(path="data/opd/../a.opd")), ("//", sp(path="data//a.opd")),
+                    ("/.", sp(path="data/.x.opd")), ("96 bytes", sp(path="data/" + "a" * 87 + ".opd")),
+                    ("a bad id", sp(id="A")), ("5 names", sp(names=["a"] * 5)),
+                    ("a name with a space", sp(names=["a b"])), ("a 32-byte name", sp(names=["a" * 32])),
+                    ("an unknown sprite key", sp(frames=1)),
+                    ("17 sprites", {"sprites": [{"id": "s%d" % i, "path": "data/opd/a.opd"} for i in range(17)]}),
+                    ("an id twice", {"sprites": [{"id": "a", "path": "data/opd/a.opd"}] * 2}),
+                    ("5 banks", {"sounds": [{"id": "s%d" % i, "bank": "data/sound/a.xsb"} for i in range(5)]}),
+                    ("a bank not .xsb", so(bank="data/sound/a.xwb")), ("a bank elsewhere", so(bank="data/se/a.xsb")),
+                    ("a bank name with -", so(bank="data/sound/a-b.xsb")),
+                    ("a 41-character bank", so(bank="data/sound/%s.xsb" % ("a" * 41))),
+                    ("a wave not .xwb", so(wave="data/sound/a.xsb"))]:
+        check(refused(bt.parse_assets, v), "assets refused: " + what)
+    check(bt.parse_assets({"sprites": [{"id": "a", "path": "data/" + "a" * 86 + ".opd"}]}), "95 bytes is taken")
+    ch = {"hero": {"character": "00000000-0000-4000-8000-000000000009", "tested": 14}}
+    check(bt.parse_characters(ch) == ch, "parse_characters keeps the references")
+    for what, v in [("a list", []), ("empty", {}), ("a bad name", {"Hero": ch["hero"]}),
+                    ("an item reference", {"h": {"character": "x", "item": "y"}}), ("no character", {"h": {"as": "id"}}),
+                    ("17 characters", {"c%d" % i: ch["hero"] for i in range(17)})]:
+        check(refused(bt.parse_characters, v), "characters refused: " + what)
+    for n in bt.LOADER_DATA:
+        check(refused(bt.parse_block, dict(BLOCK, data={n: "files/behaviour/spells.json"}), set(FILES), FAMS),
+              "a data file named %s is the loader's" % n)
+    b = bt.parse_block(dict(BLOCK, assets={"sprites": [{"id": "rod", "path": "data/opd/rod.opd"}]}, characters=ch),
+                       set(FILES), FAMS)
+    check(bt.data_names(b, True) == ["spells", "items", "assets", "characters"], "data_names: %r" % bt.data_names(b, True))
+    seat = {"hero": {"uuid": "00000000-0000-4000-8000-000000000009", "name": None, "id": 14, "bit": 1 << 13,
+                     "index": 13, "base": 0x85900000}}
+    tmp = tempfile.mkdtemp(prefix="bhassets_")
+    try:
+        check(refused(bt.write_mods, tmp, [("m", b, FILES, False)]), "characters without this start's seats: refused")
+        bt.write_mods(tmp, [("m", dict(b, characters_data=seat), FILES, False)])
+        d = os.path.join(tmp, "behaviour", "m")
+        txt = open(os.path.join(d, "behaviour.txt")).read()
+        check("data spells\ndata assets\ndata characters\n" in txt, "the data lines: %r" % txt)
+        check(json.load(open(os.path.join(d, "assets.json"))) == {"sprites": {"rod": {"path": "data/opd/rod.opd",
+                                                                                      "names": None}}, "sounds": {}},
+              "assets.json")
+        check(json.load(open(os.path.join(d, "characters.json"))) == seat, "characters.json")
+        bt.write_mods(tmp, [("m", dict(b, assets=None, characters=None), FILES, False)])
+        check(sorted(os.listdir(d)) == ["beam.wasm", "behaviour.txt", "rod.lua", "spells.json"],
+              "the loader's files go when the block has none: %r" % sorted(os.listdir(d)))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def table(magic, count, first, size=4):
+    import struct
+    return magic.encode() + struct.pack(">IIII", 1, count, first, 0) + b"\0" * (count * size) + b"\0" * 4
+
+
+def derived():
+    print("-- rows derived from the mod's items, overlays and packages")
+    p = {"item_slots": [{"id": "g", "uuid": "u1", "kind": "glyph"}, {"id": "a", "uuid": "u2", "kind": "armor"},
+                        {"id": "w", "uuid": "u3", "kind": "weapon"}],
+         "overlays": [{"id": "t", "target": "dlc:07/data/item/glyphset_dlc07.dat", "file": None,
+                       "build": {"kind": "table-row", "params": {"magic": "GLYP", "first": 7, "rows": [{}, {}, {}]}}},
+                      {"id": "u", "target": "dlc:07/data/item/spiritset_dlc07.dat", "file": None,
+                       "build": {"kind": "table-row", "params": {"magic": "XXXX", "first": 90}}},
+                      {"id": "f", "target": "dlc:08/data/item/learningset_dlc08.dat", "file": "files/l.dat",
+                       "build": None},
+                      {"id": "c", "target": "dlc:08/data/stage/x_set.dat", "file": None,
+                       "build": {"kind": "chest-items", "params": {}}}],
+         "packages": [{"id": "pk", "own": ["data/item/subweaponset_dlc17.dat", "data/opd/x.opd"],
+                       "make": {"data/item/weaponset_dlc17.dat": {"kind": "table-row", "params": {
+                           "magic": "WEPN", "first": 0xA0}},
+                           "data/player/x.def": {"kind": "def-clone", "params": {}}}}]}
+    files = {"files/l.dat": table("LERN", 2, 25),
+             "files/packages/pk/data/item/subweaponset_dlc17.dat": table("SWPN", 3, 19)}
+    idx = {"u1": 12, "u2": 300, "u3": 0x91}
+    got = bt.derive_rows(p, files, None, lambda it: idx[it["uuid"]])
+    want = [(6, 12), (1, 0x91), (6, 8), (6, 9), (5, 26), (2, 20), (2, 21), (1, 0xA0)]
+    check(got == want, "derive_rows: items (glyph 12, weapon 0x91; armour has no cast kind), the glyph recipe past 8, "
+                       "the spell table's file past 26, the package's tables (%r)" % (got,))
+    got = bt.derive_rows(p, files, [p["overlays"][2]], lambda it: idx[it["uuid"]])
+    check(got == [(6, 12), (1, 0x91), (5, 26), (2, 20), (2, 21), (1, 0xA0)], "only the overlays that are on: %r" % got)
+    got = bt.derive_rows(p, files, None, lambda it: idx[it["uuid"]],
+                         lambda o: dict(o["build"]["params"], first=20) if o["id"] == "t" else o["build"]["params"])
+    check((6, 20) in got and (6, 22) in got and (6, 8) not in got, "params(): this start's recipe params")
+    check(bt.derive_rows(dict(p, item_slots=[dict(p["item_slots"][0])]), {}, [], lambda it: 12) ==
+          [(6, 12), (1, 0xA0)], "a table file that isn't there adds nothing (the package's recipe still does)")
+    check(bt.derive_rows({}, {}, None, None) == [], "a mod with nothing adds nothing")
+    m = bt.merge_rows([(6, 8, True), (5, 300, False)], [(6, 8), (6, 9)])
+    check(m == [(6, 8, True), (5, 300, False), (6, 9, False)], "merge_rows: listed first, a listed default kept: %r" % m)
+    check(refused(bt.merge_rows, [(1, i, False) for i in range(60)], [(2, i) for i in range(5)]), "65 rows refused")
+    b = bt.parse_block(BLOCK, set(FILES), FAMS)
+    check(refused(bt.fits, b, [(1, i, False) for i in range(65)]), "fits: 65 rows")
+    bt.fits(b, [(1, i, False) for i in range(64)])
+    check(True, "fits: 64 rows")
+
+
+def wasm_files():
+    print("-- .wasm files pass wasmcheck")
+    b = bt.parse_block(BLOCK, set(FILES), FAMS)
+    bad = bt.WASM_HEAD + b"\x01\x04\x01\x60\x00\x00" + b"\x02\x08\x01\x03env\x01f\x00\x00"   # (an import from "env")
+    try:
+        bt.check_files(b, dict(FILES, **{"files/behaviour/beam.wasm": bad}))
+        check(False, "an import from env refused")
+    except bt.BehaviourError as e:
+        check(str(e).startswith("files/behaviour/beam.wasm: ") and "other than \"hod\"" in str(e), "the reason: %s" % e)
+    bt.check_files(b, FILES)
+    check(True, "an empty module is taken (and cached)")
+
+
+def built_files():
+    """Audit C3: behaviour data and bins carried or made by a resource recipe (bin lines, sizes, the start's bytes,
+    hodmod's build checks, the run's outputs served)."""
+    import copy
+    import hashlib
+    import shutil
+    import tempfile
+    import types
+    from hodlib import hodmod, resrecipes
+    print("-- behaviour data and bins made by a recipe (audit C3)")
+    sha = "ab" * 32
+    spells = {"build": {"kind": "sotn-shield-spells", "params": {}, "output": "shield-rod.dat"}, "sha256": sha.upper()}
+    art = {"build": {"kind": "sotn-familiar-art", "params": {"behaviour": True}, "output": "art.json"}, "sha256": sha}
+    files = dict(FILES, **{"files/behaviour/t.bin": b"\x01\x02"})
+    blk = dict(copy.deepcopy(BLOCK), data={"spells": "files/behaviour/spells.json", "art": art},
+               bins={"t": "files/behaviour/t.bin", "spells": spells})
+    b = bt.parse_block(blk, set(files), FAMS)
+    check(b["data"][1] == {"name": "art", "build": art["build"], "sha256": sha} and
+          b["bins"] == [{"name": "t", "file": "files/behaviour/t.bin"},
+                        {"name": "spells", "build": spells["build"], "sha256": sha}], "parse_block: %r" % b["bins"])
+    check(bt.parse_block(BLOCK, set(FILES), FAMS)["bins"] == [], "no bins")
+    for k, v in [("bins", {"t": "files/behaviour/spells.json"}), ("bins", {"t": "files/behaviour/x.bin"}),
+                 ("bins", {"B": "files/behaviour/t.bin"}), ("bins", []),
+                 ("bins", {"b%d" % i: "files/behaviour/t.bin" for i in range(bt.MAX_BINS + 1)}),
+                 ("bins", {"t": {"build": {}, "sha256": "12"}}), ("bins", {"t": {"build": {}}}),
+                 ("bins", {"t": {"build": [], "sha256": sha}}), ("data", {"a": dict(art, extra=1)}),
+                 ("data", {"items": art})]:
+        x = dict(copy.deepcopy(BLOCK), **{k: v})
+        check(refused(bt.parse_block, x, set(files), FAMS), "parse_block refuses %s=%r" % (k, v))
+    text = bt.manifest_text(1, [("rod", "lua")], ["spells"], bins=["t", "spells"])
+    check(text == "api 1\nlua rod\ndata spells\nbin t\nbin spells\n", "bin lines: %r" % text)
+    for bad in (["t", "t"], ["T"], ["b%d" % i for i in range(bt.MAX_BINS + 1)]):
+        check(refused(bt.manifest_text, 1, [("rod", "lua")], bins=bad), "manifest_text refuses bins %r" % bad)
+    bt.fits(b)
+    bt.check_files(b, files)   # (the built ones: at the start)
+    check(refused(bt.check_files, b, dict(files, **{"files/behaviour/t.bin": b"x" * (bt.BIN_MAX + 1)})),
+          "carried bins over 32 MB refused")
+    tmp = tempfile.mkdtemp()
+    try:
+        built = {"data": {"art": b'{"frames": [1, 2]}'}, "bins": {"spells": b"\0\1\2\3"}}
+        bt.write_mods(tmp, [("m", dict(b, built=built), files, False)])
+        folder = os.path.join(tmp, "behaviour", "m")
+        with open(os.path.join(folder, "behaviour.txt")) as f:
+            txt = f.read()
+        got = {}
+        for n in os.listdir(folder):
+            with open(os.path.join(folder, n), "rb") as f:
+                got[n] = f.read()
+        check("data art\n" in txt and "bin t\nbin spells\n" in txt, "behaviour.txt: %r" % txt)
+        check(got.get("art.json") == built["data"]["art"] and got.get("spells.bin") == b"\0\1\2\3" and
+              got.get("t.bin") == b"\x01\x02" and got.get("spells.json") == FILES["files/behaviour/spells.json"],
+              "written files: %r" % sorted(got))
+        check(refused(bt.write_mods, tmp, [("m", dict(b, built={"data": built["data"]}), files, False)]),
+              "a bin not made this start refused")
+        check(refused(bt.write_mods, tmp, [("m", dict(b, built=dict(built, data={"art": b"{x"})), files, False)]),
+              "a made data file that isn't JSON refused")
+        check(refused(bt.write_mods, tmp, [("m", dict(b, built=dict(built, bins={"spells": b"x" * (bt.BIN_MAX + 1)})),
+                                            files, False)]), "made bins over 32 MB refused")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # hodmod: a build's kind, needs and output kind
+    needs = ["behaviour", "resources", "sotn-convert"]
+    hb = copy.deepcopy(b)
+    hb["data"] = hb["data"][:1]   # (no kind makes a "data" output yet: ROM recipes part 3's art.json)
+    hodmod._behaviour_builds(hb, needs)
+    check(hb["bins"][1]["build"] == {"kind": "sotn-shield-spells", "params": {}, "output": "shield-rod.dat"},
+          "a bin from a feature output: %r" % hb["bins"][1])
+    check(hodmod.behaviour_builds({"behaviour": hb}) == [("behaviour bins spells", hb["bins"][1]["build"])],
+          "behaviour_builds")
+    for what, entry, nd, part in [
+            ("a data file from a feature output", ("data", spells), needs, "not one for a behaviour data"),
+            ("a game file", ("bins", {"build": {"kind": "sotn-shield-spells", "params": {},
+                                                "output": "T_SFNOTICE.CSR"}, "sha256": sha}), needs, "not one for"),
+            ("no capability", ("bins", spells), ["behaviour", "resources"], "without naming"),
+            ("not a resource recipe", ("bins", {"build": {"kind": "table-row", "params": {}, "output": "x"},
+                                               "sha256": sha}), needs, "resource recipe"),
+            ("an unknown output", ("bins", {"build": dict(spells["build"], output="nope.dat"), "sha256": sha}), needs,
+             "")]:
+        x = copy.deepcopy(BLOCK)
+        x[entry[0]] = {"q": entry[1]}
+        try:
+            hodmod._behaviour_builds(bt.parse_block(x, set(files), FAMS), nd)
+            check(False, "refused: " + what)
+        except hodmod.PatchError as e:
+            check(part in str(e), "refused: %s (%s)" % (what, e))
+
+    # the capability is recipe_capability(kind, parsed params) (a generic kind's is its ROM's, not RECIPES[kind])
+    keep_cap = hodmod.recipe_capability
+    seen = []
+    hodmod.recipe_capability = lambda kind, params: seen.append((kind, params)) or "x-convert"
+    try:
+        x = copy.deepcopy(BLOCK)
+        x["bins"] = {"q": spells}
+        try:
+            hodmod._behaviour_builds(bt.parse_block(x, set(files), FAMS), needs)
+            check(False, "a capability from recipe_capability that is not in needs is refused")
+        except hodmod.PatchError as e:
+            check("x-convert" in str(e) and seen and seen[0][0] == "sotn-shield-spells" and seen[0][1] == {},
+                  "capability asked with the parsed params: %s" % e)
+        hodmod._behaviour_builds(bt.parse_block(x, set(files), FAMS), needs + ["x-convert"])
+        check(True, "and accepted when named")
+    finally:
+        hodmod.recipe_capability = keep_cap
+
+    # the run: its output is served (claimed) and the start's bytes come from it
+    dat = b"spell data"
+    real = (resrecipes.made, resrecipes.is_game)
+    resrecipes.made = lambda kind, p, src, read, out_dir=None, files=None: ({"shield-rod.dat": dat}, {})
+    resrecipes.is_game = lambda kind: True
+    try:
+        pm = {"overlays": [], "features": [], "packages": [], "behaviour": hb, "resources": None}
+        patch = types.SimpleNamespace(m=pm, files=files)
+        notes, bdata = [], {}
+        hodmod._overlays(patch, {}, None, hodmod.Stack(None), None, notes, runs={}, feature_ids=["behaviour"],
+                         bdata=bdata)
+        check(bdata == {"bins": {"spells": dat}}, "the bin's bytes from the run: %r" % bdata)
+        check(len(notes) == 1 and "spells" in notes[0], "sha256 differs: a note (%r)" % notes)
+        hb["bins"][1]["sha256"] = hashlib.sha256(dat).hexdigest()
+        notes, bdata = [], {}
+        hodmod._overlays(patch, {}, None, hodmod.Stack(None), None, notes, runs={}, feature_ids=[], bdata=bdata)
+        check(bdata == {} and notes == [], "no behaviour this start: nothing made")
+        hodmod._overlays(patch, {}, None, hodmod.Stack(None), None, notes, runs={}, feature_ids=["behaviour"],
+                         bdata=bdata)
+        check(bdata == {"bins": {"spells": dat}} and notes == [], "tested sha256: no note")
+        resrecipes.made = lambda kind, p, src, read, out_dir=None, files=None: (
+            {"shield-rod.dat": dat, "T_SFNOTICE.CSR": b"x"}, {})
+        try:
+            hodmod._overlays(patch, {}, None, hodmod.Stack(None), None, [], runs={}, feature_ids=["behaviour"],
+                             bdata={})
+            check(False, "an output nobody serves is refused")
+        except hodmod.PatchError as e:
+            check("T_SFNOTICE.CSR" in str(e), "an output nobody serves is refused (%s)" % e)
+    finally:
+        resrecipes.made, resrecipes.is_game = real
+
+
+def hodmod_side():
+    from hodlib import charseats, hodmod
+    print("-- the .hodmod: derived rows, character references (hodmod)")
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    exe = os.path.join(repo, "recomps", "wrexxial", "game", "harmonyrecomp.exe")
+    u9 = "00000000-0000-4000-8000-000000000009"
+    lua = {"files/behaviour/rod.lua": LUA}
+    bh = {"api": 1, "scripts": [{"id": "rod", "lua": "files/behaviour/rod.lua"}], "families": ["wrexxial"],
+          "characters": {"hero": {"character": u9, "tested": 14, "name": "Nine"}},
+          "rows": [{"kind": 1, "index": 0xA1, "default": "native"}]}
+    recipe = {"kind": "table-row", "params": {"from": "data/player/weaponset.dat", "magic": "WEPN", "version": 3,
+                                              "size": 150, "first": 0xA0, "rows": [{"row": 65}, {"row": 65}]}}
+    pk = {"id": "rods", "title": "Rods", "built_package": 19, "uuid": "00000000-0000-4000-8000-00000000000a",
+          "make": {"data/item/weaponset_dlc19.dat": recipe}}
+    m = {"format": "hodmod", "format_version": 1, "id": "rods", "version": 1, "title": "Rods",
+         "uuid": "00000000-0000-4000-8000-00000000000b", "needs": ["behaviour", "packages"], "behaviour": bh,
+         "packages": [pk]}
+    if os.path.isfile(exe):
+        m["builds"] = [{"name": hodmod.identify(exe)["build"], "family": "wrexxial", "sha256": "", "tested": True}]
+    p = hodmod.Patch(hodmod.build_patch(m, lua))
+    check(p.m["behaviour"]["characters"] == bh["characters"], "the block keeps its character references")
+    rows = bt.merge_rows(p.m["behaviour"]["rows"], hodmod.behaviour_rows(p, None, None))
+    check(rows == [(1, 0xA1, True), (1, 0xA0, False)], "the package's weapon rows: 0xA0 added, 0xA1 listed native "
+                                                       "(%r)" % rows)
+    for what, ch, part in [("as in a reference", {"h": {"character": u9, "tested": 14, "as": "bit"}}, "character, name"),
+                           ("another mod's character without tested", {"h": {"character": u9}}, "tested"),
+                           ("a name, not a uuid", {"h": {"character": "nine"}}, "uuid")]:
+        try:
+            hodmod.Patch(hodmod.build_patch(dict(m, behaviour=dict(bh, characters=ch)), lua))
+            check(False, "refused: " + what)
+        except hodmod.PatchError as e:
+            check(part in str(e), "refused: %s (%s)" % (what, e))
+    big = {"kind": "table-row", "params": dict(recipe["params"], rows=[{"row": 65}] * 32)}
+    sub = {"kind": "table-row", "params": {"from": "data/player/subweaponset.dat", "magic": "SWPN", "version": 3,
+                                           "size": 70, "first": 30, "rows": [{"row": 1}] * 32}}
+    try:
+        hodmod.Patch(hodmod.build_patch(dict(m, behaviour=dict(bh, rows=[{"kind": 5, "index": 300}]),   # (+ 64)
+                                             packages=[dict(pk, make={"data/item/weaponset_dlc19.dat": big,
+                                                                         "data/item/subweaponset_dlc19.dat": sub})]),
+                                        lua))
+        check(False, "a mod whose tables add 65 rows is refused when read")
+    except hodmod.PatchError as e:
+        check("more than the proxy's 64" in str(e), "65 rows: %s" % e)
+    if not os.path.isfile(exe):
+        print("(no dev Wrexxial game here: check() was skipped)")
+        return
+    caps = set(hodmod.CAPABILITIES)
+    r = hodmod.check(p, exe, None, None, caps)
+    got = (r.get("plan") or {}).get("behaviour") or {}
+    check(r["status"] != "incompatible" and got.get("rows") == [(1, 0xA1, True), (1, 0xA0, False)] and
+          got.get("characters") == {"hero": {"uuid": u9, "name": "Nine", "id": 14, "bit": 1 << 13, "index": 13,
+                                             "base": charseats.BASES[14]}},
+          "check(): the rows and the tested seat 14 (%s, %r)" % (r["reason"], got))
+    seats = charseats.assign([("00000000-0000-4000-8000-0000000000ff", "Other",
+                               [{"uuid": u9, "name": "Nine", "seat": None, "pin": None}])])
+    r = hodmod.check(p, exe, None, None, caps, seats=seats)
+    got = ((r.get("plan") or {}).get("behaviour") or {}).get("characters") or {}
+    check(r["status"] != "incompatible" and got.get("hero", {}).get("id") == 13,
+          "check(seats=): this start's seat 13 (%s, %r)" % (r["reason"], got))
+    r = hodmod.check(p, exe, None, None, caps, seats=charseats.Seats())
+    check(r["status"] == "incompatible" and "has no seat on this start" in r["reason"],
+          "the character's mod off: incompatible (%s)" % r["reason"])
+    # its own character beside another mod's, two references (round 1: the seats' names in check() kept apart)
+    own = "00000000-0000-4000-8000-000000000003"
+    dfn = "data/player/player_test13.def"
+    clone = {"kind": "def-clone", "params": {"from": "dlc:15/data/player/player_simon.def", "from_sha256": "0" * 64,
+                                             "size": 164, "check": [], "set": [[4, "u32", 13]]}}
+    m2 = dict(m, packages=[dict(pk, make=dict(pk["make"], **{dfn: clone}))],
+              characters=[{"uuid": own, "name": "Own", "package": "rods", "def": dfn}],
+              behaviour=dict(bh, characters={"me": {"character": own}, "hero": bh["characters"]["hero"]}))
+    p2 = hodmod.Patch(hodmod.build_patch(m2, lua))
+    for sts, what in [(None, "no seats"), (charseats.assign([(m2["uuid"], "Rods", [{"uuid": own, "name": "Own",
+                                                                                     "seat": None, "pin": None}]),
+                                                             ("00000000-0000-4000-8000-0000000000ff", "Other",
+                                                              [{"uuid": u9, "name": "Nine", "seat": 14,
+                                                                "pin": None}])]), "this start's seats")]:
+        real = hodmod.package_dlc
+        hodmod.package_dlc = lambda patch: []   # (Simon's DLC, the def-clone's source, needn't be here for this)
+        try:
+            r = hodmod.check(p2, exe, None, None, caps, seats=sts)
+        finally:
+            hodmod.package_dlc = real
+        got = ((r.get("plan") or {}).get("behaviour") or {}).get("characters") or {}
+        check(r["status"] != "incompatible" and got.get("me", {}).get("id") == 13 and
+              got.get("hero", {}).get("id") == 14,
+              "own character 13 and another's 14 (%s: %s, %r)" % (what, r["reason"], got))
+
+if __name__ == "__main__":
+    main()

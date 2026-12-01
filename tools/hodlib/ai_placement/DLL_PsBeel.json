@@ -1,0 +1,13 @@
+{
+  "base": "DLL_PsBeel",
+  "settings": [
+    {
+      "label": "Scale",
+      "expr": "(field(17624, f32) != 0.25) * field(17624, f32) * 16",
+      "what": "its size in 1/16 steps, 0 = its default (0.25, the same as 4) (s4 0x8BF11F00 nibble 0 -> +17624 = n / 16)"
+    }
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PsBeel.md"
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "base": "axe_am",
+  "kind": "basegame",
+  "title": "Axe Knight",
+  "summary": [
+    "Stomps back and forth at 30 px/s, standing still on its stomp frames; it turns at walls and ledges, and every 5 s at a stomp pause.",
+    "It notices a player in its room up to 200 px in front of it (from 100 px above to 224 px below) and starts to approach.",
+    "It walks toward a point 100 px short of the player, re-aiming and turning to them at the end of each step cycle, and stops near that point.",
+    "After 2-4 step cycles (1-3 on Hard) it stops, faces the player and rolls an attack until one fits: one of its three axe throws (two straight throws, the first from lower down, or a lob), or, without its shield, a wind-up and dash, or a short lunge when very close.",
+    "The dash starts at 210 px/s and loses 4 px/s every frame, raising dust; a wall or ledge brakes it. After each attack it approaches again; it never goes back to its patrol."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "state 0: gravity on, its side from the way it faces, its cycle count goal (2-4, 1-3 on Hard)"
+    },
+    {
+      "name": "walk",
+      "what": "state 1: 30 px/s (0 on frames 0-16 and 33-48 of animation 0); a turn every 5 s at a stomp pause, or at a wall within 15 px or no floor ahead (its own check, which counts platforms with the level editor's \"Ledges\"); faces the way it walks; a player in its box -> approach"
+    },
+    {
+      "name": "approach",
+      "what": "state 2: aims at a point 100 px short of the player on its side; at each walk cycle's end faces the player, takes the direction to that point and counts the cycle; walks 30 px/s x that direction (stomp frames 0) while more than 10 px from it; its own check stops it; after its goal of cycles -> choose (a new goal)"
+    },
+    {
+      "name": "choose",
+      "what": "state 3 sub-state 0: stops, faces the player and rolls 0-4 every frame: 0 / 1 its first or straight throw (player within 200 px in front, 50 above to 20 below), 2 its lob (200 in front, 100 above to 224 below), 3 the charge, 4 the lunge (within 30 px); 3 and 4 only without its shield"
+    },
+    {
+      "name": "its throws (its own code)",
+      "what": "sub-states 1-3: animation 1 and the axe at frame 43 (straight, low), or animation 2 and the axe at frame 20 (straight, or lobbed 70 px/s ahead and 200 up); then approach with animation 0"
+    },
+    {
+      "name": "charge / windup / dash",
+      "what": "state 4: stops, aims at the player, animation 8 for three cycles, then animation 4 and a dash at 210 - 4 px/s a frame along that aim, dust every 3 frames; its own check makes it slow by x0.95 a frame; approach when animation 4 ends"
+    },
+    {
+      "name": "lunge",
+      "what": "state 3 sub-state 5: animation 4 and a slide at 30 px/s slowing by 10 px/s each second; approach at its own check or when it ends"
+    },
+    {
+      "name": "shield knocked off (its own code)",
+      "what": "state 5, set by its damage code: it loses its shield, is pushed back and approaches"
+    },
+    {
+      "name": "death (its own code)",
+      "what": "states 7-8: animation 5, a sound, a fade, then removed"
+    }
+  ],
+  "script": "# Axe Knight (axe_am): its own AI, written down (docs/research/ai_copies/axe_am.md). Its think's states 0-4 below; its\n# three axe throws are its own code (attack own 1 / 2 / 3), so their animations and axes are exactly its own. Speeds in\n# px/s as its code keeps them (/ 60 for velocity). On the ground it walks at its walk speed; in the air it keeps its\n# sideways speed and falls 500 px/s^2 faster than the game's gravity alone. Its death is always its own (animation 5, a\n# sound, a fade).\nstate start:                    # state 0: gravity on, its side from the way it faces\n    gravity on\n    walls on\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    if not facing_player:\n        side = -side\n    shield = 1 - placement(1)   # the level editor's \"No shield\": only without it the charge and the lunge\n    goal = randint(2, 5)        # walk cycles before it attacks (2-4; 1-3 on Hard)\n    if hard_mode:\n        goal = randint(1, 4)\n    tt = 0\n    ct = 0\n    anim 0\n    goto walk\n\nstate walk:                     # state 1: stomps forward at 30 px/s, standing still on its stomp frames\n    tt = tt + frame_time        # its turn timer\n    f = floor(ct * 60)          # (its walk animation's frame)\n    ct = ct + frame_time\n    spd = 30\n    if (f >= 0 and f <= 16) or (f >= 33 and f <= 48):\n        spd = 0\n    if tt > 5 and spd <= 0.1:   # every 5 s it turns round at a stomp pause\n        side = -side\n        tt = tt - 5\n    elif wall_ahead or ledge_ahead:   # (its own check: a wall within 15 px, or no floor just ahead)\n        side = -side\n        tt = tt - 5\n    if anim_done:\n        ct = 0\n    if on_ground:\n        velocity side * spd / 60, 0\n    else:\n        velocity vx, vy + 500 * frame_time / 60\n    if spd > 0:                 # it faces the way it walks\n        if side > 0:\n            face right\n        else:\n            face left\n    if players and room(player) == room and facing_player and abs(dx(player)) <= 200 and dy(player) >= -100 and dy(player) <= 224:\n        ux = side               # (it goes on its way until its first cycle's end)\n        cycles = 0\n        goto approach\n\nstate approach:                 # state 2: walks toward a point 100 px short of the player, re-aimed every walk cycle\n    f = floor(ct * 60)\n    ct = ct + frame_time\n    aim_x = dx(player) + 100    # (the point on its own side of the player)\n    if dx(player) > 0:\n        aim_x = dx(player) - 100\n    aim_y = dy(player)\n    spd = 30\n    if anim_done:               # at each walk cycle's end: faces the player, aims at the point, counts the cycle\n        ct = 0\n        face player\n        cycles = cycles + 1\n        d = sqrt(aim_x * aim_x + aim_y * aim_y)\n        ux = 0\n        if d > 0:\n            ux = aim_x / d\n        if cycles >= goal:\n            cycles = 0\n            goal = randint(2, 5)\n            if hard_mode:\n                goal = randint(1, 4)\n            goto choose\n    if (f >= 0 and f <= 16) or (f >= 33 and f <= 48):\n        spd = 0\n    if wall_ahead or ledge_ahead:   # (its own check stops it)\n        ux = 0\n    if not on_ground:\n        velocity vx, vy + 500 * frame_time / 60\n    elif abs(aim_x) > 10:\n        velocity ux * spd / 60, 0\n    else:\n        velocity 0, 0           # (at the point: it stops at its next cycle's end)\n        if anim_done:\n            ux = 0\n\nstate choose:                   # state 3, sub-state 0: stops, rolls 0-4 every frame until the roll's box holds\n    velocity 0, vy\n    r = randint(0, 5)\n    near = players and room(player) == room and facing_player and abs(dx(player)) <= 200 and dy(player) >= -50 and dy(player) <= 20\n    wide = players and room(player) == room and facing_player and abs(dx(player)) <= 200 and dy(player) >= -100 and dy(player) <= 224\n    close = players and room(player) == room and facing_player and abs(dx(player)) <= 30 and dy(player) >= -50 and dy(player) <= 20\n    if r == 0 and near:\n        attack own 1            # its first throw: animation 1, the axe at frame 43, straight and low\n        goto throw_end\n    elif r == 1 and near:\n        attack own 2            # its straight throw: animation 2, the axe at frame 20\n        goto throw_end\n    elif r == 2 and wide:\n        attack own 3            # its lob: animation 2, the axe at frame 20, up in an arc\n        goto throw_end\n    elif r == 3 and shield == 0 and near:\n        face player\n        goto charge\n    elif r == 4 and shield == 0 and close:\n        face player\n        side = sign(dx(player))\n        anim 4\n        lt = 0\n        goto lunge\n    face player\n\nstate throw_end:                # sub-states 1-3: back to approaching when the throw's animation ends\n    if anim_done and time_in_state > 0.1:\n        goto recover\n\nstate charge:                   # state 4, sub-states 0-1: stops, aims at the player, winds up (animation 8, 3 cycles)\n    velocity 0, vy\n    d = distance(player)\n    ux = 0\n    if d > 0:\n        ux = dx(player) / d\n    anim 8\n    loops = 0\n    goto windup\n\nstate windup:\n    velocity 0, vy\n    if anim_done:\n        loops = loops + 1\n    if loops > 2:\n        anim 4\n        ct = 0\n        goto dash\n\nstate dash:                     # state 4, sub-state 2: dashes at 210 px/s less 4 px/s every frame, dust every 3 frames\n    f = floor(ct * 60)\n    ct = ct + frame_time\n    if f % 3 == 2 and f > 5:\n        effect 2\n    velocity ux * (210 - 4 * f) / 60, vy\n    if wall_ahead or ledge_ahead:   # (its own check: it slides to a stop)\n        goto dash_stop\n    if anim_done:\n        goto recover\n\nstate dash_stop:                # state 4, sub-state 3: its speed x 0.95 every frame\n    velocity vx * 0.95, vy\n    if anim_done:\n        goto recover\n\nstate lunge:                    # state 3, sub-state 5: animation 4 and a slide of 30 px/s slowing by 10 px/s each second\n    lt = lt + frame_time\n    velocity side * max(0, 30 - 10 * lt) / 60, vy\n    if wall_ahead or ledge_ahead or anim_done:\n        goto recover\n\nstate recover:                  # back to state 2 with animation 0\n    anim 0\n    ct = 0\n    cycles = 0\n    goto approach\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its own wall and ledge check (15 px ahead, and the floor probe that \"Ledges\" changes) is stood in for by the engine's wall and ledge probes.",
+    "When its shield is knocked off in a fight it can charge and lunge from then on; the copy only knows the level editor's \"No shield\" setting.",
+    "Its shield is placed and flipped beside it by its own code every frame, as in the original; its three throws are left to its own code (attack own 1 / 2 / 3).",
+    "Online play: the copy's choices (when it turns, which attack) send nothing to the other players' games, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/axe_am.md (decoded 2026-11-29: placement, preamble, think states 0-5, the roll, the charge, the lunge, its own check)",
+    "0x822F32D8 think, state +0xF3A4, sub-state +0xF3D4 (0x822F35F4 state 0, 0x822F3648 state 1, 0x822F3824 state 2, 0x822F3CD4 state 3, 0x822F4448 state 4, 0x822F4394 state 5)",
+    "0x822F2870 placement (+0xF3E8 shield, +0xF3E9 ledges); 0x822F28D8 activation (+0xF418 goal); 0x822F4EA8 own wall/ledge check; 0x8224F0F8 box helper",
+    "0x822F3030 vt+108 its throws (attack own 1 / 2 / 3: tools/hodlib/enemyai.py ATTACK_OWN)",
+    "docs/research/ENEMY_AI.md 4.5 (Turning, the axe knight's preamble, its own check, the four replace classes)"
+  ]
+}

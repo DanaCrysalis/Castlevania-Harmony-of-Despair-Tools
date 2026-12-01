@@ -1,0 +1,121 @@
+# Releases and release fixes: start here
+
+Handover from the "Nathan release fix" side session (2026-11-25 to 2026-11-28, started by the CVHDmods plan session).
+It found why the released tools broke Dana's ported mods for players, made the fixes, and built 0.5.1, 0.5.2 and
+0.5.5-SUPERALPHA (0.5.3 and 0.5.4 were built by another session; summarised here so the list is whole). Everything
+below is committed (never pushed); nothing is left uncommitted. The project's entry point is
+`MAIN_COORDINATOR_START_HERE.md`.
+
+**Compiled WASM tier (2026-12-01):** the next release ships it (user rule met: in-game B5 >= 2x). `build_exe.py`
+needs `work\wamr_build_2.4.6\wamrc.exe` (built by `tools\hodproxy\behaviour\wamr\build_wamrc.cmd`; from a release
+worktree the main checkout's is found, or pass `--wamrc`) and fills `tools\bin\wamr`; `make_package.py` stops without
+it. The rebuilt proxy needs its boot check. WASM_LOADTIME_COMPILE.md section 12.
+
+**Release gate (2026-12-01, K7, 08b5594):** the built-in Glyphs (v7), Shield Rod (v6) and Familiars (v8) mods now run
+as behaviour scripts. The next release must ship a proxy with the behaviour engine + hodkinds 1 + menu-icons, or these
+three mods stop working. The release switches are flipped on main (2026-12-01): NATHAN_HOST_IN_MOD (9bafa05),
+JUMP_BOOTS_IN_MOD, KINDS_IN_MOD and cotmkit.SCRIPTED; collision-shapes.hodmod (v8) and cotm-enemies.hodmod (v4,
+scripted, no compiled code) are rebuilt. They all need the release proxy (engine + hodkinds 1 + menu-icons).
+tools/hodproxy/build.cmd (the tools' installed proxy in tools/bin) built without the engine until 6ff374b (2026-12-01);
+it now builds with HOD_FEATURE_BEHAVIOUR + Lua/wasm3 like work/behaviour_dev/build_proxy.cmd (sections identical to the K7
+test DLL md5 e45f9377). tools/bin is still the old 03:07 build; the next tools/build_exe.py run rebuilds it.
+
+## Releases
+
+| Version | What it fixed | Built from | On main | Outputs |
+|---|---|---|---|---|
+| 0.5.1-SUPERALPHA | module sources missing from the package; the proxy's masked fingerprints | branch `release/0.5.1-superalpha` aa46896 (worktree `work/release051`) | 8d71c5f (proxy 2f297f8, bef9b3d, 050f72c before it) | `dist/`: zip/7z, `github-release-0.5.1-SUPERALPHA/`, DISCORD_, RELEASE_NOTES_ |
+| 0.5.2-SUPERALPHA | chest chances /10; Sword Card arrows (`font-glyphs`); familiar card icon (`sotn-card-icon`) | branch `fix/chest-chances-arrows` b89007b (worktree `work/fix052`) | abab642 + 6173e70 | `dist/`: zip/7z (7z sha256 8843bdb7...), `github-release-0.5.2-SUPERALPHA/`, DISCORD_, RELEASE_NOTES_ |
+| 0.5.3-SUPERALPHA (other session) | XMA music import in the Level Editor's Music dialog; a re-exported level (`name (1).hodchapter`) replaces its older export in the Mod Loader, so new music no longer needs another chapter number | branch `release/0.5.3-superalpha` 21195ec (worktree `work/release053`) | f0619d5 (cf9b348, 82a0cf8 before it) | `work/release053/dist/` only: zip/7z, DISCORD_ (no GitHub folder, no release notes) |
+| 0.5.4-SUPERALPHA (other session) | CotM enemies: Cerberus' fight starts the level's boss music | same branch 75b2d4a (9607244 + release) | e36aa19 (3022e5a) | `work/release053/dist/`: zip/7z, DISCORD_, `HoD-Editor-Cerberus-boss-music-hotfix.zip` |
+| 0.5.5-SUPERALPHA | clone building maps folders' 8.3 forms (a player's module was refused for leaking `C:\Users\NAME~1\...`); the privacy error names the leaked path, redacted | branch `release/0.5.5-superalpha` c97b2f6 = 0.5.4's 75b2d4a + 70ca2a9 + release (worktree `work/release055`) | a3779be + 553acb9 | `dist/`: zip/7z (7z sha256 a00d7e74...), `github-release-0.5.5-SUPERALPHA/` (its description also covers 0.5.3/0.5.4), DISCORD_, RELEASE_NOTES_ |
+
+Also made: `dist/HoD-Editor-0.5.0-SUPERALPHA-hotfix2.7z` (0.5.0 players: the two src folders and three .py files;
+superseded by 0.5.1). Investigation log for 0.5.0-0.5.2: `docs/start_here/releases/RELEASE_050_NATHAN_MISSING.md`.
+
+**Release pattern since 0.5.4:** a release branch is cut from the **previous release's built tree**, not from main,
+and only the fix commits are cherry-picked onto it. Main carries dev-only work under `## Unreleased` (the HoD proxy's
+behaviour engine, behind `-DHOD_FEATURE_BEHAVIOUR`), which must not ship. On main the same fix and release commits go
+in with a private index; main's CHANGELOG keeps `## Unreleased` on top and gets the release section under it.
+
+## What was wrong, and the fixes
+
+1. **Nathan / CotM enemies "can't be on" (0.5.0: [Errno 2] ...nathan_module.cpp, then ...playermodule.py).** The
+   compiled package shipped neither `tools/nathanmodule/src` nor `tools/cotmmodule/src`, and
+   `playerhost.build_step_files` hashed .py files the compiled program doesn't have. Fixed in 0.5.1: build_exe
+   `DATA`/`MODULES`, `make_package.BUILD_INPUTS` + `missing_build_inputs` (the build refuses a package without them;
+   `tools/test_make_package.py`), `playerhost._step_file_digest` (compiled program: keyed by the version),
+   `code_missing` / "reinstall the tools".
+2. **The HoD proxy's features off on almost every PC (0.5.0).** The hub fingerprinted hooked functions over raw host
+   bytes, and each player's Setup build embeds its own `__FILE__` paths, so displacements differ. Fixed by the HoD
+   proxy session (masked fingerprints, `hubmasks.h`, `gen_hubmasks.py`; a changed function is hooked anyway with a
+   `features: warning:` line). The Mod Loader shows those lines under each mod that is on (`hodmods.proxy_note`).
+   Boot-checked 2026-11-25 on `game_release`.
+3. **Chest chances 10x (0.5.2):** the game multiplies a treasureBox chance by 10 (`sub_823AA600`: `mulli r11,r11,10`)
+   and rolls out of max(total, 10000). All ported chest entries divided by 10; the guides say a chance counts in
+   thousandths.
+4. **Sword Card arrows (0.5.2):** recipe kind `font-glyphs` (`hodlib/font_glyphs.py`, Dana's font_arrows.py) adds the
+   eight arrows to the three Latin fonts of the player's font.arc.
+5. **Familiar cards' icon (0.5.2):** resource kind `sotn-card-icon` (`hodlib/item_icons.py`) puts SotN's card icon into
+   free cell 81 of the base `data/gimmick/icon/icon00_sub.dds`.
+6. **Clone module refused for privacy (0.5.4 report, fixed in 0.5.5):** "the built module still holds the path of your
+   user folder and your Windows user name". A player's user name was longer than 8 characters; the packaged tools saw
+   their own folder under 8.3 names, and `enemymodule._prefix_maps` mapped folders in their long form only, so the
+   CotM Poison Worm module kept `C:\Users\NAME~1\...\HODEDI~1\tools\cotmmodule\src\...` in `__FILE__`. Now every
+   folder (user folder, tools, clone kit, toolchain) is mapped as given, long and 8.3; the error shows the leaked path
+   with `%USERPROFILE%` / `<user name>` (`private_found`, `leak_message`; `tools/hodlib/test_leak_message.py`).
+   Reproduced with the bundled clang (old maps leak, new don't).
+
+Music reports handled along the way (no code change by this session): the save's per-chapter music is cleared on
+install since 0.5.0 (`66a796e`, savemusic.py); 0.5.3's re-export fix covers the "only another chapter number helps"
+case. A player's savedata.dat had no saved music for their chapter 12; the Level Editor music session's leads were
+sound memory (big PCM tracks; "Bigger sound memory", or 0.5.3's XMA import) and old copies of a level.
+
+## Not tested
+
+- In the game: 0.5.2's arrows and card icon on screen, the new chest rates in play.
+- A clone build (Nathan or the CotM enemies) from a packaged install on a PC whose Windows user name is longer than
+  8 characters (this PC's is short): 0.5.5's fix is proven only by the clang repro.
+- A full clone build of Nathan from a fresh packaged install.
+- The HoD proxy is unchanged since the 0.5.1 boot check (0.5.2-0.5.5 didn't touch it).
+
+## Open tasks
+
+- **Known minors:** an installed package that ships `data/item/icon/iconNN_*.dds` hides the base-sheet card icon
+  without a note; ~15 rarely used mlscv symbols (∞ ≠ ≤ ≥ ...) move cells and lose a little smoothing;
+  `resrecipes.code_hash` keys by file names only in the compiled program (raise `resrecipes.VERSION` when a converter
+  changes: now 2, for the seat-aware outputs of 499a1fb); ~~`status()` refuses a broken install that still has a placed
+  library~~ (fixed 2026-11-30).
+- **Given to other sessions:** the item icon-sheet merge must be a capability of the Lua/WebAssembly behaviour API
+  (user: "make sure the new LUA/WebAssembly version can and does it"); Nathan's CotM card icon can use `item_icons`
+  (Dana used cell 80).
+- **GitHub:** 0.5.3 and 0.5.4 have no GitHub folder; 0.5.5's covers them. Nothing has been uploaded by these sessions.
+- **Worktrees to clean up:** `work/release051`, `work/fix052`, `work/fixleak` (its `fix/leak-message` 6de9422 is on
+  main as a3779be), `work/release053` (the other session's; its `dist/` holds the only 0.5.3/0.5.4 outputs: copy them
+  to `dist/` first), `work/release055`. Each holds junctions (toolchain, external; fix052 also recomps and
+  work/cvhdmods_dl) and fix052 hard links to the SotN CHD and two ROM zips: delete junctions with
+  `[System.IO.Directory]::Delete` before `git worktree remove`. The branches `release/*` and `fix/*` can go after.
+
+## How a release is made (works)
+
+1. A worktree from the previous release's tree (`git worktree add -b release/<ver> work/<name> <last release commit>`),
+   cherry-pick the fixes; junctions for `toolchain/{clang+llvm-*, ffmpeg, webview2}` and `external`, copies of
+   `toolchain/soundfonts/TimGM6mb.*`; for .hodmod builds also `recomps`, `work/cvhdmods_dl`, the CHD/ROM hard links,
+   `paths.json`, `tools/bin/hodxex.exe`.
+2. Version (`tools/hodlib/version.py`) and the CHANGELOG heading `## X (date)` on top; `touch` the guide PDF.
+3. `build_exe.py`, `build_host.py`, `make_package.py` (main .venv python), `7z -mx=9`, `make_github_release.py`; the
+   GitHub description and HOW_TO from the previous one's; Discord text under 2000 characters.
+4. Check the packaged Mod Loader on a game copy: `hodtools.exe loader-server --port <free port>` (confirm the
+   listener PID is yours), `GET /api/state`; POSTs need `X-HoD-Loader: 1`.
+5. Commit on the branch, then onto main with a private index (`GIT_INDEX_FILE`, `read-tree HEAD`, `checkout <commit>
+   -- <paths>` or `add`, commit, `restore --staged`). Copy the outputs to main's `dist/`.
+6. Publish the source to GitHub (from the next release on; the user's choice, 2026-11-29). Run
+   `.venv/Scripts/python.exe -I publish/publish_snapshot.py --ref release/<ver>`, check the new commit in `work/publish`,
+   then add `--push` when the user says to push. The script makes one cleaned snapshot commit per release in
+   `work/publish`; GitHub never gets this checkout's history. The repo is
+   `github.com/diabloterrorgf/Castlevania-Harmony-of-Despair-Tools`. Each snapshot drops third-party files (`EXCLUDE`
+   in the script) and replaces the Windows user folder with `<you>`, and the script refuses if the name is left
+   anywhere. Add new third-party files to `EXCLUDE`. It also adds the license notice for other people's AI
+   assistants (`publish/ai_notice/AI_LICENSE_NOTICE.md`) as `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`,
+   `.windsurfrules` and `.github/copilot-instructions.md`. These go in the snapshot only, never in this checkout,
+   where our own sessions would load them.

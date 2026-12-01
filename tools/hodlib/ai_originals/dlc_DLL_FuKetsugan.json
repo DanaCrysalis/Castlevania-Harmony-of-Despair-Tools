@@ -1,0 +1,49 @@
+{
+  "base": "DLL_FuKetsugan",
+  "kind": "dlc",
+  "title": "Peepilliary",
+  "summary": [
+    "A floating eye that ignores walls and gravity; its eye wobbles about 8 px around its body.",
+    "It waits until a player in its home room comes within 128 px across and up or down.",
+    "Awake, it drifts toward a point 80 px above the player at 50 px/s (80 on Hard), aiming anew every 0.4 s with a little random wobble.",
+    "After 3 s of following, when the player is right below it (within 32 px across and 112 px down), it attacks with its own animation.",
+    "When the player has been out of its home room for 2 s, it floats back home and waits again."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "still, eye wobbling, until a player in its home room is within 128 x 128 px"
+    },
+    {
+      "name": "follow",
+      "what": "every 0.4 s aims at 80 px above the player (plus a random 0.3 each way) at 50 px/s (80 on Hard); after 3 s attacks when the player is right below it; player out of its home room for 2 s: return"
+    },
+    {
+      "name": "attack",
+      "what": "stops; animation 1 with its attack boxes, then animation 3; then follows again"
+    },
+    {
+      "name": "return",
+      "what": "floats back home the same way, then idle"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "its own death"
+    }
+  ],
+  "script": "# Peepilliary (DLL_FuKetsugan): its own AI, written down (docs/research/ai_copies/DLL_FuKetsugan.md). Think 0x89091750,\n# state +17600: 0 start, 1 idle 0x89091890, 2 follow 0x89091B00, 3 attack 0x89091FE8, 4 return 0x890922D8.\n# Its eye's wobble (part 0's offset lerped to a random point 8 px away every 0.4 s) runs in idle, follow and return.\nstate start:                    # state 0: home, no gravity, through walls\n    gravity off\n    walls off\n    move stop\n    spd = 50\n    if hard_mode:\n        spd = 80\n    w = 0.4\n    goto idle\n\nstate idle:                     # state 1: its spot test 0x89092A10\n    move stop\n    w = w + frame_time\n    if w >= 0.4:\n        w = 0\n        ox0 = ox\n        oy0 = oy\n        a = random(0, 360)\n        tx = cos(a) * 8\n        ty = sin(a) * 8\n        if ox0 * tx > 0 and oy0 * ty > 0:\n            ty = 0 - ty\n    f = min(w / 0.4, 1)\n    ox = ox0 + (tx - ox0) * f\n    oy = oy0 + (ty - oy0) * f\n    offset ox, oy\n    if players and room(player) == room(home) and abs(dx(player)) < 128 and abs(dy(player)) < 128:\n        lost = 0\n        at = 0\n        w = 0.4\n        goto follow\n\nstate follow:                   # state 2: aims at 80 px above the player every 0.4 s (with the wobble's new point)\n    w = w + frame_time\n    if w >= 0.4:\n        w = 0\n        ox0 = ox\n        oy0 = oy\n        a = random(0, 360)\n        tx = cos(a) * 8\n        ty = sin(a) * 8\n        if ox0 * tx > 0 and oy0 * ty > 0:\n            ty = 0 - ty\n        ax = dx(player)\n        ay = dy(player) - 80\n        d = sqrt(ax * ax + ay * ay)\n        if d > 0:\n            ax = ax / d\n            ay = ay / d\n        velocity (ax + random(-0.3, 0.3)) * spd / 60, (ay + random(-0.3, 0.3)) * spd / 60\n    f = min(w / 0.4, 1)\n    ox = ox0 + (tx - ox0) * f\n    oy = oy0 + (ty - oy0) * f\n    offset ox, oy\n    if room(player) != room(home):\n        lost = lost + frame_time\n        if lost > 2:\n            w = 0.4\n            goto go_home\n    else:\n        lost = 0\n        if at < 3:\n            at = at + frame_time\n        elif abs(dx(player)) < 32 and dy(player) > 0 and dy(player) < 112:\n            goto attack\n\nstate attack:                   # state 3: its attack animation, then its after-animation\n    velocity 0, 0\n    attack 1\n    goto attack_end\n\nstate attack_end:\n    if anim_done == 1:\n        anim 3\n        goto recover\n\nstate recover:\n    if anim_done == 1:\n        lost = 0\n        at = 0\n        w = 0.4\n        goto follow\n\nstate go_home:                  # state 4: back home at the same speed and wobble, then idle\n    w = w + frame_time\n    if w >= 0.4:\n        w = 0\n        ox0 = ox\n        oy0 = oy\n        a = random(0, 360)\n        tx = cos(a) * 8\n        ty = sin(a) * 8\n        if ox0 * tx > 0 and oy0 * ty > 0:\n            ty = 0 - ty\n        ax = dx(home)\n        ay = dy(home)\n        d = sqrt(ax * ax + ay * ay)\n        if d > 0:\n            ax = ax / d\n            ay = ay / d\n        velocity (ax + random(-0.3, 0.3)) * spd / 60, (ay + random(-0.3, 0.3)) * spd / 60\n    f = min(w / 0.4, 1)\n    ox = ox0 + (tx - ox0) * f\n    oy = oy0 + (ty - oy0) * f\n    offset ox, oy\n    if distance(home) < spd / 60 + 1:\n        velocity 0, 0\n        teleport home\n        goto idle\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its attack hurts through its attack animation's own hit boxes for as long as the animation plays; the copy's attack switches its touch box on for 0.6 s.",
+    "Its other look (animations 2 and 4 instead of 1 and 3, chosen by its eye's state) is not used; the copy always attacks with 1 and 3."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FuKetsugan.md (decoded 2026-11-29)",
+    "0x89091750 think: state switch on +17600; state 0 inline: home +17644 / +17648, home room (s41), state 1; target handle +17624",
+    "0x89091890 state 1 idle: part 0 offset (+64 / +68) lerped from +17628/+17632 to a random point 8 px away (+17636/+17640) every 0.4 s; spot test 0x89092A10 -> state 2",
+    "0x89091B00 state 2 follow: every 0.4 s (+17612) v = (aim 0x89092918 + RandFloat(-0.3, 0.3) each axis) * 50 (80 with s16 = Hard); aim = unit(target - (0, 80) - pos); target room (0x89094D68) != +543 for > 2 s (+17652) -> state 4; after 3 s (+17620), |dx| < 32, 0 < dy < 112 -> state 3",
+    "0x89091FE8 state 3 attack: anim 1 / 2 with the sprite hit box records (vector +396), then anim 3 / 4, then state 2",
+    "0x890922D8 state 4 return: toward +17644 / +17648 at 50 / 80 with the same wobble, snaps home, state 1",
+    "0x89092A10 spot test: target room == +543, |dx| < 128, |dy| < 128"
+  ]
+}

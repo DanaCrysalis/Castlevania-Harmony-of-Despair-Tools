@@ -1,0 +1,48 @@
+# WASM_LOADTIME_COMPILE.md B1: the offline tier benchmark host. WAMR's AOT runtime (configured as the plan's C2:
+# AOT only, no interpreter, no libc, no WASI, software memory and stack bounds checks) and the engine's patched wasm3
+# (tools/hodproxy/behaviour/wasm3 with vendor/flags.txt) in one test program. Built by build.cmd; dev only, never
+# shipped. WAMR_ROOT: the WAMR release source (downloaded under work/, not in git).
+cmake_minimum_required(VERSION 3.20)
+project(wasmtier_bench C CXX)
+
+if(NOT WAMR_ROOT)
+  message(FATAL_ERROR "WAMR_ROOT: the WAMR source folder (work/wamr_src_<version>/wasm-micro-runtime-WAMR-<version>)")
+endif()
+set(WAMR_ROOT_DIR ${WAMR_ROOT})
+set(WAMR_BUILD_PLATFORM "windows")
+set(WAMR_BUILD_TARGET "X86_64")
+set(WAMR_BUILD_INTERP 0)
+set(WAMR_BUILD_FAST_INTERP 0)
+set(WAMR_BUILD_AOT 1)
+set(WAMR_BUILD_JIT 0)
+set(WAMR_BUILD_FAST_JIT 0)
+set(WAMR_BUILD_LIBC_BUILTIN 0)
+set(WAMR_BUILD_LIBC_WASI 0)
+set(WAMR_BUILD_LIB_PTHREAD 0)
+set(WAMR_BUILD_THREAD_MGR 0)
+set(WAMR_BUILD_SHARED_MEMORY 0)
+set(WAMR_BUILD_SIMD 0)
+set(WAMR_BUILD_REF_TYPES 0)
+set(WAMR_BUILD_MULTI_MODULE 0)
+set(WAMR_DISABLE_HW_BOUND_CHECK 1)
+set(WAMR_DISABLE_STACK_HW_BOUND_CHECK 1)
+include(${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
+add_library(vmlib STATIC ${WAMR_RUNTIME_LIB_SOURCE})
+
+set(BH ${CMAKE_CURRENT_SOURCE_DIR}/../hodproxy/behaviour)
+file(READ ${BH}/vendor/flags.txt W3FLAGS)
+string(STRIP "${W3FLAGS}" W3FLAGS)
+separate_arguments(W3FLAGS NATIVE_COMMAND "${W3FLAGS}")
+file(GLOB W3SRC ${BH}/wasm3/*.c)
+add_library(wasm3 STATIC ${W3SRC})
+target_compile_options(wasm3 PRIVATE ${W3FLAGS} -w)
+target_compile_definitions(wasm3 PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+add_executable(bench_tiers bench_tiers.c)
+target_include_directories(bench_tiers PRIVATE ${BH}/wasm3)
+target_compile_options(bench_tiers PRIVATE ${W3FLAGS})
+target_compile_definitions(bench_tiers PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(bench_tiers vmlib wasm3)
+# (WAMR's Windows os_mmap ignores MMAP_MAP_32BIT, and wamrc's default code model needs the AOT code in the low 2 GB:
+#  a 2 GB address space keeps every mapping there. The game needs a real fix instead: a patched os_mmap, see README)
+target_link_options(bench_tiers PRIVATE /LARGEADDRESSAWARE:NO)

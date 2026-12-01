@@ -1,0 +1,54 @@
+{
+  "base": "sedm",
+  "kind": "basegame",
+  "title": "Sea Demon",
+  "summary": [
+    "Flies (it has no collision of its own) and waits until it has a target player.",
+    "Hovers toward a spot 55-85 px to the player's near side and 55-85 px above them, flapping, at up to 200 px/s.",
+    "After 3 s of hovering (1.5 s on Hard), once close to that spot, it attacks: 40% a dive, 60% a close strike.",
+    "Dive: it climbs to a spot 55-85 px to the side and 85-115 px above the player, waits until nearly still, then swoops with a cry at the player's spot at up to 600 px/s and returns to hovering.",
+    "Strike: it closes in on a spot 70-115 px to the player's side and 70-130 px above them, then strikes with its jointed body in timed steps and returns to hovering."
+  ],
+  "states": [
+    {
+      "name": "start / wait",
+      "what": "picks one of two waiting states by the stage cell under it; waits until it has a target (a check shared with the Fire Demon's code)"
+    },
+    {
+      "name": "appear",
+      "what": "a fade-in from transparent with sound 215 (one of its two ways in)"
+    },
+    {
+      "name": "hover",
+      "what": "animation 0 looped; at most 200 px/s; steers (gains 5.0 / 2.0) to a spot -side x 55-85 px, 55-85 px above the player, picked on entry; after its hover time (3.0 s, 1.5 s on Hard) and within 30 px of the spot: random % 5 < 2 dive, else strike; its wing flaps (sound 208)"
+    },
+    {
+      "name": "dive",
+      "what": "steers (3.0 / 1.5) to a spot 55-85 px to the side and 85-115 px above the player; within 40 px waits until it moves under 10 px/s; aims at the player; animation 1 looped, sound 209, at most 600 px/s; within 40 px of its goal: hover"
+    },
+    {
+      "name": "strike",
+      "what": "steers (6.0 / 3.0) to a spot 70-115 px to the side, 70-130 px above the player; within 15 px: steps of 0.4 s, 0.5 s, 0.3 s and a last one (its jointed body's moves), then hover"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "sounds 214 and 69, its death sequence"
+    }
+  ],
+  "script": "# Sea Demon (sedm): its own handler states (docs/research/ai_copies/sedm.md). No collision of its own. Speeds in px/s\n# (the script divides by 60). It steers to a spot beside and above the player: acceleration = k1 x (the offset to the\n# spot) - k2 x its velocity, then its speed limit.\nstate wait:                     # its wait states: until it has a target\n    velocity 0, 0\n    if players:\n        goto hover\n\nstate hover:                    # a new spot on its near side, 55-85 px out and 55-85 px above the player\n    anim 0\n    ox = 0 - sign(dx(player)) * random(55, 85)\n    if dx(player) == 0:\n        ox = random(55, 85)\n    oy = 0 - random(55, 85)\n    t = 0\n    goto hovering\n\nstate hovering:                 # gains 5.0 / 2.0, at most 200 px/s; attacks after 3 s (1.5 s on Hard) near its spot\n    if not players:\n        goto wait\n    face player\n    k1 = 5\n    k2 = 2\n    lim = 200\n    gx = dx(player) + ox\n    gy = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (k1 * gx - k2 * v_x) * frame_time\n    v_y = v_y + (k1 * gy - k2 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > lim:\n        v_x = v_x * lim / s\n        v_y = v_y * lim / s\n    velocity v_x / 60, v_y / 60\n    t = t + frame_time\n    wait_t = 3\n    if hard_mode:\n        wait_t = 1.5\n    if t > wait_t and sqrt(gx * gx + gy * gy) < 30:\n        if randint(0, 5) < 2:   # its own roll: random % 5 < 2\n            ox = 0 - sign(dx(player)) * random(55, 85)\n            oy = 0 - random(85, 115)\n            goto dive_rise\n        ox = 0 - sign(dx(player)) * random(70, 115)\n        oy = 0 - random(70, 130)\n        attack own 1            # its own strike (beside its own AI; refused unless it hovers)\n        goto strike_close\n\nstate dive_rise:                # dive step 1: gains 3.0 / 1.5 to its climb spot; within 40 px: step 2\n    face player\n    gx = dx(player) + ox\n    gy = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (3 * gx - 1.5 * v_x) * frame_time\n    v_y = v_y + (3 * gy - 1.5 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > 200:\n        v_x = v_x * 200 / s\n        v_y = v_y * 200 / s\n    velocity v_x / 60, v_y / 60\n    if sqrt(gx * gx + gy * gy) < 40:\n        goto dive_settle\n\nstate dive_settle:              # step 2: brakes until it moves under 10 px/s, then aims at the player's spot\n    v_x = vx * 60 * (1 - 1.5 * frame_time)\n    v_y = vy * 60 * (1 - 1.5 * frame_time)\n    velocity v_x / 60, v_y / 60\n    if sqrt(v_x * v_x + v_y * v_y) < 10:\n        face player\n        ax = dx(player)         # its goal: where the player is now\n        ay = dy(player)\n        anim 1\n        sound 209   # SE_EN_DEMON_KICK\n        goto diving\n\nstate diving:                   # step 4: swoops at its goal, at most 600 px/s; within 40 px of it: hover\n    ax = ax - vx\n    ay = ay - vy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (3 * ax - 1.5 * v_x) * frame_time\n    v_y = v_y + (3 * ay - 1.5 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > 600:\n        v_x = v_x * 600 / s\n        v_y = v_y * 600 / s\n    velocity v_x / 60, v_y / 60\n    if sqrt(ax * ax + ay * ay) < 40 or time_in_state > 3:\n        goto hover\n\nstate strike_close:             # strike step 1: gains 6.0 / 3.0 to its strike spot; within 15 px: the strike\n    face player\n    gx = dx(player) + ox\n    gy = dy(player) + oy\n    v_x = vx * 60\n    v_y = vy * 60\n    v_x = v_x + (6 * gx - 3 * v_x) * frame_time\n    v_y = v_y + (6 * gy - 3 * v_y) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > 200:\n        v_x = v_x * 200 / s\n        v_y = v_y * 200 / s\n    velocity v_x / 60, v_y / 60\n    if sqrt(gx * gx + gy * gy) < 15:\n        goto strike\n\nstate strike:                   # steps 2-5: its jointed body's strike, timed (0.4, 0.5, 0.3 s and its last step)\n    velocity 0, 0\n    face player\n    if time_in_state > 2.2:\n        goto hover\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its strike is made of its jointed body's own moves, left to its own code (attack own 1), which works only beside its own AI; the copy stops for the strike's length.",
+    "Its wing flaps' bobbing and flap sounds, and its fade-in when it appears (their timing was not read), are not in the copy.",
+    "How it steers toward its spots (the exact way its gains are applied) and the length of the strike's last step were read only in outline; the copy uses its gains, spots and speed limits with a simple spring.",
+    "Which of its two waits it starts in (chosen by the map cell under it) is left out: the copy waits for any player."
+  ],
+  "sources": [
+    "docs/research/ai_copies/sedm.md (decoded 2026-11-29: its handler states, spots, gains, limits, Hard hover time, sounds)",
+    "vt 0x821E4E30; 0x8234E1B0 think: the handler in +0xF430 with dt (the Thunder Demon's layout); 0x8234EFC0 start, 0x8234F300 / 0x8234F460 wait, 0x8234F170 decide, 0x8234F568 appear (sound 215)",
+    "0x8234F7C0 hover: anim 0, 200.0, RANDF(55, 85) / RANDF(-85, -55), gains 5.0 / 2.0 (steer 0x8234ECB0), 30.0 px; 0x8234D5A0 activation: hover time +0xF3D0 = 3.0, 1.5 when sub_82223348()+0xFC4 (Hard)",
+    "0x82351028 attack choice: random % 5 < 2 -> 0x8234FA68 (dive), else 0x823503F0 (strike); dive 0x8234FA68 / 0x8234FD68 / 0x8234FEA0 / 0x82350100: RANDF(-115, -85), 40.0, 10.0, anim 1, 600.0, sound 209; strike 0x823503F0..0x82350AC0: RANDF(70, 115), RANDF(-130, -70), 15.0, 0.4, 0.5, 0.3, 1.0",
+    "0x823510F8 wing flaps (sound 208); 0x82350C18 / 0x82350EC0 death (sounds 214, 69)",
+    "docs/research/ENEMY_AI.md 4.5 (turning: sub_8234EEB8; no collision of its own)"
+  ]
+}

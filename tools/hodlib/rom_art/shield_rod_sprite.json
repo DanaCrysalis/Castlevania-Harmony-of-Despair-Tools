@@ -1,0 +1,9 @@
+{
+ "rom": "SLUS_00067",
+ "slot": 7,
+ "animations": "0x8017AC28",
+ "count": 1,
+ "template": "opd/weapon/ar/P_ARSW04.OPD",
+ "palette": "C_ARSW03.COL",
+ "page_header": "opd/weapon/ar/T_ARSW03.CSR"
+}

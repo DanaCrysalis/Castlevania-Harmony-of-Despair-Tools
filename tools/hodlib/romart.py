@@ -1,0 +1,982 @@
+"""Generic ROM art: HoD sprites made from frames of the player's own Order of Ecclesia (NDS) or Circle of the Moon
+(GBA) ROM, as a mod's data says (resource recipe kind "rom-sprite", docs/research/ROM_ART_RECIPES.md). No mod's art
+is written here: a .hodmod names the ROM, the source frames, what to do with them and the files that come out; the
+built-in mods' recipes are data too (hodlib/rom_art/*.json).
+
+  parse(p)           the params checked and normalised (RomArtError)
+  rom_spec(p)        {"kind", "game_code", "inputs", "fallback", "capability"} of parsed params
+  outputs(p)         {output name: ("file", game path, True) | ("package", package path)} (ROM run and fallback)
+  carried(p)         the mod's own files (files/...) the fallback reads
+  run(p, rom, read, carried_files)   {output name: bytes}; rom None: the fallback (an optional ROM not given)
+
+rom: read_file(key) over the ROM's files (a path in the NDS filesystem) and ranges ("@0x<offset>:<size>", as
+hodlib/ooe_glyphs.range_key). read(rel) -> bytes: a game file under data/ ("opd/...") or an official DLC's
+("dlc:NN/data/..."). Readers and writers are the shared ones (hodlib/cotm_gfx.py, sotn_sprites.py); everything
+comes out byte for byte as the converters they generalise (test_romart.py).
+"""
+import io
+import math
+import re
+import struct
+
+from . import cotm_gfx as cg
+from . import sotn_sprites as ss
+
+PAGE = 128
+
+
+class RomArtError(ValueError):
+    pass
+
+
+def _need(cond, what):
+    if not cond:
+        raise RomArtError(what)
+
+
+def range_key(offset, size):
+    return "@0x%X:%d" % (offset, size)
+
+
+# The ROMs whose readers are written: game code -> its dump kind, name, capability, the source formats it has and,
+# for a ROM read whole, its size (the one range every recipe of it reads).
+ROMS = {
+    "YR9E": {"source": "nds-rom", "name": "Castlevania: Order of Ecclesia (USA)", "capability": "ooe-convert",
+             "formats": ("ooe-sprite",), "whole": None},
+    "AAME": {"source": "gba-rom", "name": "Castlevania: Circle of the Moon (USA)", "capability": "cotm-convert",
+             "formats": ("cotm-enemy", "cotm-sheet"), "whole": cg.ROM_SIZE},
+}
+CARRIED_FORMATS = ("png-pages",)
+NOTE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,;:'()\-]{0,119}\Z")
+NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
+SRC_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}\Z")
+ROM_PATH_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}(/[A-Za-z0-9_.\-]{1,64}){0,7}\Z")
+GAME_RE = re.compile(r"(dlc:\d\d/data/)?[A-Za-z0-9_\-]{1,64}(/[A-Za-z0-9_.\-]{1,64}){0,7}\Z")
+CARRIED_RE = re.compile(r"files/[A-Za-z0-9_\-./]{1,200}\Z")
+FOLDER_RE = re.compile(r"(file:data/(opd|enemy)|package:data)(/[A-Za-z0-9_\-]{1,64}){1,6}/\Z")
+OPS = {"move": 2, "flip": 1, "tilt": 2, "rotate": 1, "scale": 1, "crop": 4}
+MAX_FRAMES, MAX_ANIMS, MAX_STEPS = 4096, 256, 512
+MAX_SIDE = 512            # (an image, after each op: wider or taller is refused)
+MAX_WORK = 16 << 20       # (pixels the ops of one run may touch in all: a recipe can't keep the loader busy)
+MAX_PNG = 1 << 20         # (a carried page's file size)
+MAX_PARTS = 256           # (parts in one source frame)
+
+
+# ------------------------------------------------------------------------------------------------ checking params
+
+def _whole(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def _num(v, lo, hi):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and (isinstance(v, int) or math.isfinite(v)) and lo <= v <= hi
+
+
+def _offset(v, what, limit):
+    """A ROM offset: a whole number or a hex string "0x..."."""
+    if isinstance(v, str) and re.fullmatch(r"0x[0-9A-Fa-f]{1,8}", v):
+        v = int(v, 16)
+    _need(_whole(v, 0, limit), "%s: an offset in the ROM (0 to 0x%X, a number or \"0x...\")" % (what, limit))
+    return v
+
+
+def _keys(d, what, need, allow=()):
+    _need(isinstance(d, dict), "%s: an object" % what)
+    extra = set(d) - set(need) - set(allow)
+    _need(not extra, "%s: unknown keys %s" % (what, ", ".join(sorted(extra))))
+    miss = [k for k in need if k not in d]
+    _need(not miss, "%s: needs %s" % (what, ", ".join(miss)))
+
+
+def _path(v, rx, what):
+    _need(isinstance(v, str) and rx.match(v) and not any(x in ("", ".", "..") for x in v.replace(":", "/").split("/")),
+          "%s: a path (%s)" % (what, v if isinstance(v, str) else type(v).__name__))
+    return v
+
+
+def _source(name, s, code, carried_only):
+    what = "source %s" % name
+    _need(isinstance(s, dict) and isinstance(s.get("format"), str), "%s: an object with a format" % what)
+    fmt = s["format"]
+    allowed = CARRIED_FORMATS if carried_only else ROMS[code]["formats"]
+    _need(fmt in allowed, "%s: format is %s here" % (what, " | ".join(allowed)))
+    limit = 0x7FFFFFFF if ROMS[code]["whole"] is None else ROMS[code]["whole"] - 1
+    if fmt == "ooe-sprite":
+        _keys(s, what, ("format", "sprite", "texture"), ("palettes",))
+        out = {"format": fmt, "sprite": _path(s["sprite"], ROM_PATH_RE, what + " sprite"),
+               "texture": _path(s["texture"], ROM_PATH_RE, what + " texture")}
+        if "palettes" in s:
+            pl = s["palettes"]
+            _keys(pl, what + " palettes", ("at", "size"), ("skip",))
+            size, skip = pl["size"], pl.get("skip", 0)
+            _need(_whole(size, 32, 32 * 256 + 64) and _whole(skip, 0, 64) and skip + 32 <= size,
+                  "%s palettes: size 32 to 8256 bytes, skip 0 to 64 (a palette after it)" % what)
+            out["palettes"] = {"at": _offset(pl["at"], what + " palettes", limit), "size": size, "skip": skip}
+        return out
+    if fmt == "cotm-enemy":
+        _keys(s, what, ("format", "enemy"))
+        _need(_whole(s["enemy"], 0, cg.ENEMY_INDEXES - 1), "%s: enemy is 0 to %d" % (what, cg.ENEMY_INDEXES - 1))
+        return {"format": fmt, "enemy": s["enemy"]}
+    if fmt == "cotm-sheet":
+        _keys(s, what, ("format", "parts", "script", "tiles", "tiles_size", "palette"), ("tile_base", "lz77"))
+        out = {"format": fmt}
+        for k in ("parts", "script", "tiles", "palette"):
+            out[k] = _offset(s[k], "%s %s" % (what, k), limit)
+        _need(out["parts"] < out["script"] <= out["parts"] + (1 << 16), "%s: parts before script, at most 64 KB of "
+              "parts" % what)
+        _need(_whole(s["tiles_size"], 32, 1 << 20), "%s: tiles_size 32 to 1 MB" % what)
+        _need(_whole(s.get("tile_base", 0), 0, 1023), "%s: tile_base 0 to 1023" % what)
+        _need(isinstance(s.get("lz77", False), bool), "%s: lz77 is true or false" % what)
+        out.update(tiles_size=s["tiles_size"], tile_base=s.get("tile_base", 0), lz77=s.get("lz77", False))
+        return out
+    _keys(s, what, ("format", "pages"))   # png-pages
+    _need(isinstance(s["pages"], list) and 1 <= len(s["pages"]) <= 16, "%s: pages, 1 to 16 files" % what)
+    return {"format": fmt, "pages": [_path(x, CARRIED_RE, what + " page") for x in s["pages"]]}
+
+
+def _pal_ref(r, sources, what):
+    _keys(r, what, ("src",), ("index", "clear0"))
+    _need(r["src"] in sources, "%s: src names one of the sources" % what)
+    _need(_whole(r.get("index", 0), 0, 255) and isinstance(r.get("clear0", False), bool),
+          "%s: index 0 to 255, clear0 true or false" % what)
+    return {"src": r["src"], "index": r.get("index", 0), "clear0": r.get("clear0", False)}
+
+
+def _op(o, what):
+    _need(isinstance(o, list) and o and o[0] in OPS and len(o) == 1 + OPS[o[0]],
+          "%s: an op is [name, ...] (%s)" % (what, ", ".join("%s/%d" % kv for kv in OPS.items())))
+    n, a = o[0], o[1:]
+    if n == "move":
+        _need(all(_whole(v, -1024, 1024) for v in a), "%s: move dx dy, -1024 to 1024" % what)
+    elif n == "flip":
+        _need(a[0] in ("x", "y"), "%s: flip x or y" % what)
+    elif n == "tilt":
+        _need(_num(a[0], -360, 360) and _num(a[1], 0.125, 8), "%s: tilt degrees (-360 to 360) squash (1/8 to 8)" % what)
+    elif n == "rotate":
+        _need(_num(a[0], -360, 360), "%s: rotate degrees, -360 to 360" % what)
+    elif n == "scale":
+        _need(_num(a[0], 0.125, 8), "%s: scale 1/8 to 8" % what)
+    else:
+        _need(_whole(a[0], -1024, 1024) and _whole(a[1], -1024, 1024) and _whole(a[2], 1, 1024) and
+              _whole(a[3], 1, 1024), "%s: crop x y w h" % what)
+    return [n] + list(a)
+
+
+def _frame(f, i, sources, mode, what):
+    what = "%s frame %d" % (what, i)
+    _need(isinstance(f, dict), "%s: an object" % what)
+    if f.get("empty") is True:
+        _keys(f, what, ("empty",))
+        return {"empty": True}
+    if "band_of" in f:
+        _need(mode == "pages", "%s: band_of needs pack pages" % what)
+        _keys(f, what, ("band_of", "band", "bands"))
+        _need(_whole(f["band_of"], 0, i - 1) and _whole(f["bands"], 1, 64) and _whole(f["band"], 0, f["bands"] - 1),
+              "%s: band_of an earlier frame, band 0 to bands-1, bands 1 to 64" % what)
+        return {"band_of": f["band_of"], "band": f["band"], "bands": f["bands"]}
+    if "raw" in f:
+        _need(mode == "pages", "%s: raw parts need pack pages" % what)
+        _keys(f, what, ("raw",))
+        _need(isinstance(f["raw"], list) and len(f["raw"]) <= 64, "%s: raw is up to 64 parts" % what)
+        for p in f["raw"]:
+            _need(isinstance(p, list) and len(p) == 8 and all(_whole(v, -32768, 32767) for v in p[:2]) and
+                  all(_whole(v, 0, 65535) for v in p[2:]), "%s: a raw part is [x, y, page, u, v, w, h, flags]" % what)
+        return {"raw": [list(p) for p in f["raw"]]}
+    _need(f.get("src") in sources, "%s: src names one of the sources (or empty, band_of, raw)" % what)
+    src = sources[f["src"]]
+    _need(src["format"] not in CARRIED_FORMATS, "%s: a png-pages source has only raw frames" % what)
+    common = ("src", "frame", "anim", "step")
+    if mode == "pages":
+        _need(src["format"] == "ooe-sprite", "%s: pack pages keeps ooe-sprite parts only" % what)
+        _keys(f, what, ("src",), common[1:] + ("only", "dx", "dy", "palette"))
+        _need(f.get("only", "all") in ("all", "flipped", "unflipped"), "%s: only is flipped or unflipped" % what)
+    else:
+        _keys(f, what, ("src",), common[1:] + ("flips", "trim", "ops", "palette", "box"))
+    out = {"src": f["src"]}
+    if "anim" in f or "step" in f:
+        _need(src["format"] == "ooe-sprite" and "frame" not in f, "%s: anim/step only for ooe-sprite, not with frame" % what)
+        _need(_whole(f.get("anim"), 0, 1023) and _whole(f.get("step"), 0, 1023), "%s: anim and step 0 to 1023" % what)
+        out.update(anim=f["anim"], step=f["step"])
+    else:
+        _need(_whole(f.get("frame"), 0, 65535), "%s: frame (or anim + step)" % what)
+        out["frame"] = f["frame"]
+    _need(_whole(f.get("palette", 0), 0, 255), "%s: palette 0 to 255" % what)
+    out["palette"] = f.get("palette", 0)
+    if mode == "pages":
+        _need(_whole(f.get("dx", 0), -1024, 1024) and _whole(f.get("dy", 0), -1024, 1024), "%s: dx, dy" % what)
+        out.update(only=f.get("only", "all"), dx=f.get("dx", 0), dy=f.get("dy", 0))
+        return out
+    _need(isinstance(f.get("flips", True), bool) and isinstance(f.get("trim", False), bool),
+          "%s: flips and trim are true or false" % what)
+    ops = f.get("ops", [])
+    _need(isinstance(ops, list) and len(ops) <= 16, "%s: ops, up to 16" % what)
+    out.update(flips=f.get("flips", True), trim=f.get("trim", False), ops=[_op(o, what) for o in ops])
+    if "box" in f:
+        b = f["box"]
+        _need(b is False or (isinstance(b, list) and len(b) == 4 and all(_whole(v, -32768, 32767) for v in b)),
+              "%s: box is false or [x, y, w, h]" % what)
+        out["box"] = b if b is False else list(b)
+    return out
+
+
+def _steps(s, what, nframes):
+    _need(isinstance(s, list) and 1 <= len(s) <= MAX_STEPS, "%s: 1 to %d steps" % (what, MAX_STEPS))
+    for st in s:
+        _need(isinstance(st, list) and len(st) == 2 and _whole(st[0], 0, nframes - 1) and _whole(st[1], 0, 65535),
+              "%s: a step is [frame of this sprite, ticks]" % what)
+    return [list(st) for st in s]
+
+
+def _sprite(s, i, sources, base_template):
+    what = "sprite %d" % i
+    _keys(s, what, ("opd", "pages", "col", "to", "frames"),
+          ("pack", "palettes", "rest", "boxes", "anims", "frame_count", "template"))
+    opd, col = s["opd"], s["col"]
+    _need(isinstance(opd, str) and NAME_RE.match(opd) and opd.lower().endswith(".opd"), "%s: opd, a .opd name" % what)
+    _need(isinstance(col, str) and NAME_RE.match(col) and col.lower().endswith(".col") and len(col) <= 32,
+          "%s: col, a .col name" % what)
+    pages = s["pages"]
+    if isinstance(pages, str):
+        _need(re.fullmatch(r"[A-Za-z0-9_\-]{1,26}", pages), "%s: pages, a stem (f_x) or a list of .csr names" % what)
+    else:
+        _need(isinstance(pages, list) and 1 <= len(pages) <= 16 and
+              all(isinstance(n, str) and NAME_RE.match(n) and n.lower().endswith(".csr") and len(n) <= 32
+                  for n in pages) and len(set(pages)) == len(pages), "%s: pages, 1 to 16 .csr names" % what)
+    _need(isinstance(s["to"], str) and FOLDER_RE.match(s["to"]), "%s: to is file:data/<folder>/ or "
+                                                                  "package:data/<folder>/" % what)
+    tpl = _template(s.get("template", base_template), what)
+    pack = s.get("pack", "rows")
+    if pack == "rows":
+        mode, keep = "rows", None
+    else:
+        _keys(pack, what + " pack", ("pages",))
+        _need(isinstance(pack["pages"], list) and 1 <= len(pack["pages"]) <= 16, "%s: pack pages, 1 to 16" % what)
+        keep = []
+        for k, pg in enumerate(pack["pages"]):
+            _keys(pg, "%s pack page %d" % (what, k), ("src",), ("mirror", "page"))
+            _need(pg["src"] in sources and sources[pg["src"]]["format"] in ("ooe-sprite", "png-pages"),
+                  "%s pack page %d: src names an ooe-sprite or png-pages source" % (what, k))
+            _need(isinstance(pg.get("mirror", False), bool) and _whole(pg.get("page", 0), 0, 15),
+                  "%s pack page %d: mirror true or false, page 0 to 15" % (what, k))
+            keep.append({"src": pg["src"], "mirror": pg.get("mirror", False), "page": pg.get("page", 0)})
+        _need(len({(p["src"], p["mirror"], p["page"]) for p in keep}) == len(keep), "%s: a pack page twice" % what)
+        mode = "pages"
+    fr = s["frames"]
+    _need(isinstance(fr, list) and 1 <= len(fr) <= MAX_FRAMES, "%s: frames, 1 to %d" % (what, MAX_FRAMES))
+    frames = [_frame(f, k, sources, mode, what) for k, f in enumerate(fr)]
+    pals = s.get("palettes", [])
+    _need(isinstance(pals, list) and 1 <= len(pals) <= 256, "%s: palettes, 1 to 256" % what)
+    palettes = [_pal_ref(r, sources, "%s palette %d" % (what, k)) for k, r in enumerate(pals)]
+    rest = s.get("rest")
+    _need(rest is None or _whole(rest, 0, len(palettes) - 1), "%s: rest is a palette number or absent" % what)
+    out = {"opd": opd, "col": col, "pages": pages if isinstance(pages, str) else list(pages), "to": s["to"],
+           "template": tpl, "pack": "rows" if keep is None else {"pages": keep}, "frames": frames,
+           "palettes": palettes, "rest": rest}
+    if "boxes" in s and s["boxes"] is not None:
+        b = s["boxes"]
+        _keys(b, what + " boxes", ("inset",), ("min",))
+        _need(isinstance(b["inset"], list) and len(b["inset"]) == 2 and all(_whole(v, -64, 64) for v in b["inset"]) and
+              _whole(b.get("min", 1), 0, 64), "%s boxes: inset [ix, iy] (-64 to 64), min 0 to 64" % what)
+        _need(mode == "rows", "%s: boxes need pack rows" % what)
+        out["boxes"] = {"inset": list(b["inset"]), "min": b.get("min", 1)}
+    if "anims" in s:
+        a = s["anims"]
+        _keys(a, what + " anims", ("count", "tail"), ("default", "set", "head"))
+        n = len(frames)
+        _need(_whole(a["count"], 1, MAX_ANIMS) and _whole(a["tail"], 0, 255) and
+              (a.get("head", "own") == "own" or _whole(a.get("head"), 0, 255)),
+              "%s anims: count 1 to %d, tail and head template animation numbers (head may be own)" % (what, MAX_ANIMS))
+        st = a.get("set", {})
+        _need(isinstance(st, dict) and all(isinstance(k, str) and re.fullmatch(r"\d{1,3}", k) and int(k) < a["count"]
+                                           for k in st), "%s anims: set keys are animation numbers below count" % what)
+        _need("default" in a or len(st) == a["count"], "%s anims: a default for the animations set leaves out" % what)
+        out["anims"] = {"count": a["count"], "tail": a["tail"], "head": a.get("head", "own"),
+                        "set": {str(int(k)): _steps(v, "%s anims %s" % (what, k), n) for k, v in st.items()}}
+        if "default" in a:   # (absent when set names every animation: the normalised params parse again)
+            out["anims"]["default"] = _steps(a["default"], what + " anims default", n)
+    if "frame_count" in s:
+        _need(s["frame_count"] == len(frames), "%s: frame_count %r, frames lists %d" % (what, s["frame_count"],
+                                                                                         len(frames)))
+    return out
+
+
+def _template(t, what):
+    _need(t is not None, "%s: a template (opd, csr, col) is needed" % what)
+    _keys(t, what + " template", ("opd", "csr", "col"))
+    return {k: _path(t[k], GAME_RE, "%s template %s" % (what, k)) for k in ("opd", "csr", "col")}
+
+
+def _picture(pc, i, sources):
+    what = "picture %d" % i
+    _keys(pc, what, ("name", "to", "w", "h", "palette", "poses"), ("scale",))
+    name = pc["name"]
+    _need(isinstance(name, str) and NAME_RE.match(name) and name.lower().endswith((".png", ".dds")),
+          "%s: name, a .png or .dds name" % what)
+    _need(isinstance(pc["to"], str) and FOLDER_RE.match(pc["to"]), "%s: to is file:data/<folder>/ or "
+                                                                    "package:data/<folder>/" % what)
+    _need(_whole(pc["w"], 1, 1024) and _whole(pc["h"], 1, 1024) and _whole(pc.get("scale", 1), 1, 8),
+          "%s: w, h 1 to 1024, scale 1 to 8" % what)
+    poses = pc["poses"]
+    _need(isinstance(poses, list) and 1 <= len(poses) <= 64, "%s: poses, 1 to 64" % what)
+    out = []
+    for k, ps in enumerate(poses):
+        _keys(ps, "%s pose %d" % (what, k), ("src", "frame", "x", "y"))
+        _need(ps["src"] in sources and sources[ps["src"]]["format"] not in CARRIED_FORMATS and
+              _whole(ps["frame"], 0, 65535) and _whole(ps["x"], -1024, 1024) and _whole(ps["y"], -1024, 1024),
+              "%s pose %d: src (a ROM source), frame, x, y" % (what, k))
+        out.append({"src": ps["src"], "frame": ps["frame"], "x": ps["x"], "y": ps["y"]})
+    return {"name": name, "to": pc["to"], "w": pc["w"], "h": pc["h"], "scale": pc.get("scale", 1),
+            "palette": _pal_ref(pc["palette"], sources, what + " palette"), "poses": out}
+
+
+def _body(b, code, carried_only, base_template):
+    """sources, sprites, pictures of the ROM run or of the fallback."""
+    srcs = b.get("sources", {})
+    _need(isinstance(srcs, dict) and len(srcs) <= 16, "sources: up to 16, by name")
+    sources = {}
+    for name, s in srcs.items():
+        _need(isinstance(name, str) and SRC_RE.match(name), "source name %r: a-z, 0-9, _ or -" % (name,))
+        sources[name] = _source(name, s, code, carried_only)
+    sp = b.get("sprites", [])
+    _need(isinstance(sp, list) and len(sp) <= 16, "sprites: up to 16")
+    pc = b.get("pictures", [])
+    _need(isinstance(pc, list) and len(pc) <= 8, "pictures: up to 8")
+    out = {"sources": sources, "sprites": [_sprite(s, i, sources, base_template) for i, s in enumerate(sp)],
+           "pictures": [_picture(p, i, sources) for i, p in enumerate(pc)]}
+    names = _names(out)
+    _need(len(names) == len(set(n.lower() for n in names)), "an output file name is made twice")
+    return out
+
+
+def _page_names(s):
+    """The .csr names of a parsed sprite with n pages (its stem's, or its list)."""
+    if isinstance(s["pages"], list):
+        return s["pages"]
+    return ["%s%s.csr" % (s["pages"], "_%d" % k if k else "") for k in range(16)]
+
+
+def _names(body):
+    out = []
+    for s in body["sprites"]:
+        out += [s["opd"], s["col"]] + _page_names(s)
+    return out + [p["name"] for p in body["pictures"]]
+
+
+def parse(p):
+    """The params checked and normalised (RomArtError)."""
+    _keys(p, "rom-sprite params", ("rom", "sources", "sprites"), ("template", "pictures", "settings", "fallback"))
+    code = p["rom"]
+    _need(code in ROMS, "rom is a game code the loader reads: %s" % ", ".join(
+        "%s (%s)" % (k, v["name"]) for k, v in ROMS.items()))
+    tpl = p.get("template")
+    if tpl is not None:
+        tpl = _template(tpl, "params")
+    main = _body(p, code, False, tpl)
+    _need(main["sprites"] or main["pictures"], "rom-sprite params: at least one sprite or picture")
+    _need(main["sources"], "rom-sprite params: at least one source")
+    out = {"rom": code, "sources": main["sources"], "sprites": main["sprites"], "pictures": main["pictures"]}
+    if tpl is not None:
+        out["template"] = tpl
+    if "settings" in p:
+        st = p["settings"]
+        _keys(st, "settings", ("feature", "values"))
+        _need(isinstance(st["feature"], str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", st["feature"]) and
+              isinstance(st["values"], dict) and 1 <= len(st["values"]) <= 64 and
+              all(isinstance(k, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,40}", k) and _whole(v, 0, 65535)
+                  for k, v in st["values"].items()), "settings: {feature: id, values: {name: 0 to 65535}}")
+        out["settings"] = {"feature": st["feature"], "values": dict(st["values"])}
+    if "fallback" in p:
+        fb = p["fallback"]
+        _keys(fb, "fallback", (), ("sources", "sprites", "pictures", "note"))
+        fbb = _body(fb, code, True, tpl)
+        if "note" in fb:   # (what the Mod Loader tells the player the no-ROM art is: the mod's words, plain text)
+            _need(isinstance(fb["note"], str) and NOTE_RE.match(fb["note"]),
+                  "fallback note: 1 to 120 characters of plain text (letters, digits, spaces, .,;:'()-)")
+            fbb["note"] = fb["note"]
+        mine = set(n.lower() for n in _names(main))
+        _need(all(n.lower() in mine for n in _names(fbb)), "fallback: its files are some of the ROM run's")
+        _need(not any(s["to"].startswith("package:") for s in main["sprites"] + main["pictures"]),
+              "fallback: a package's files come from a required source (a recipe with a fallback makes file: outputs)")
+        for s in fbb["sprites"]:
+            m = next(x for x in main["sprites"] if x["opd"].lower() == s["opd"].lower())
+            _need(m["to"] == s["to"], "fallback sprite %s: the same to as the ROM run's" % s["opd"])
+        out["fallback"] = fbb
+    return out
+
+
+def rom_spec(p):
+    """{kind, game_code, inputs, fallback, capability} of parsed params: the ROM files and ranges the run reads."""
+    r = ROMS[p["rom"]]
+    if r["whole"] is not None:
+        inputs = (range_key(0, r["whole"]),)
+    else:
+        seen = []
+        for s in p["sources"].values():
+            keys = [s["sprite"], s["texture"]]
+            if "palettes" in s:
+                keys.append(range_key(s["palettes"]["at"], s["palettes"]["size"]))
+            seen += [k for k in keys if k not in seen]
+        inputs = tuple(seen)
+    return {"kind": r["source"], "game_code": p["rom"], "inputs": inputs, "fallback": "fallback" in p,
+            "capability": r["capability"]}
+
+
+def outputs(p):
+    """{name: ("file", game path, True) | ("package", path in the mod's package)} of every file the params make."""
+    out = {}
+    for body in [p] + ([p["fallback"]] if "fallback" in p else []):
+        for s in body["sprites"]:
+            pages = s["pages"] if isinstance(s["pages"], list) else _page_names(s)
+            for n in [s["opd"], s["col"]] + pages:
+                out[n] = _dest(s["to"], n)
+        for pc in body["pictures"]:
+            out[pc["name"]] = _dest(pc["to"], pc["name"])
+    return out
+
+
+def _dest(to, name):
+    kind, _, folder = to.partition(":")
+    return ("file", folder + name, True) if kind == "file" else ("package", folder + name)
+
+
+def package_folders(p):
+    return tuple(sorted({s["to"][8:] for b in [p] + ([p["fallback"]] if "fallback" in p else [])
+                         for s in b["sprites"] + b["pictures"] if s["to"].startswith("package:")}))
+
+
+def fallback_note(p):
+    """The fallback's note (what its art is, in the mod's words), None without one."""
+    return p.get("fallback", {}).get("note")
+
+
+def carried(p):
+    """{files/...: files/...}: the mod's own files the fallback reads."""
+    out = {}
+    for s in p.get("fallback", {}).get("sources", {}).values():
+        for f in s.get("pages", []):
+            out[f] = f
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ images
+# An image is (x, y, w, h, pixels): pixels a list of palette indices row by row (0 transparent), (x, y) its top-left
+# corner relative to the frame's origin.
+
+def trim(im):
+    """Cropped to its drawn pixels ((0, 0, 0, 0, []) when it has none)."""
+    x, y, w, h, px = im
+    xs = [i % w for i, v in enumerate(px) if v] if w else []
+    if not xs:
+        return (0, 0, 0, 0, [])
+    ys = [i // w for i, v in enumerate(px) if v]
+    x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    return (x + x0, y + y0, x1 - x0, y1 - y0, [px[r * w + c] for r in range(y0, y1) for c in range(x0, x1)])
+
+
+def tilt(im, degrees, squash):
+    """Squash vertically, then rotate (nearest pixel) around the origin, then crop (the DS's affine draw, as Dana's
+    arma_custos.py writes it)."""
+    ox, oy, w, h, px = im
+    if not w:
+        return im
+    r = int(math.ceil(max(math.hypot(x, y) for x in (ox, ox + w) for y in (oy, oy + h)))) + 2
+    size = 2 * r
+    out = [0] * (size * size)
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    for v in range(size):
+        for u in range(size):
+            x, y = u - r + 0.5, v - r + 0.5
+            sx, sy = c * x + s * y, (-s * x + c * y) / squash
+            ix, iy = math.floor(sx) - ox, math.floor(sy) - oy
+            if 0 <= ix < w and 0 <= iy < h:
+                out[v * size + u] = px[iy * w + ix]
+    return trim((-r, -r, size, size, out))
+
+
+def scale(im, f):
+    x, y, w, h, px = im
+    if not w:
+        return im
+    nw, nh = max(1, int(round(w * f))), max(1, int(round(h * f)))
+    out = [px[min(h - 1, int(r / f)) * w + min(w - 1, int(c / f))] for r in range(nh) for c in range(nw)]
+    return (int(math.floor(x * f)), int(math.floor(y * f)), nw, nh, out)
+
+
+def flip(im, axis):
+    x, y, w, h, px = im
+    if axis == "x":
+        return (-(x + w), y, w, h, [px[r * w + (w - 1 - c)] for r in range(h) for c in range(w)])
+    return (x, -(y + h), w, h, [px[(h - 1 - r) * w + c] for r in range(h) for c in range(w)])
+
+
+def crop(im, cx, cy, cw, ch):
+    x, y, w, h, px = im
+    out = [px[(r - y) * w + (c - x)] if 0 <= r - y < h and 0 <= c - x < w else 0
+           for r in range(cy, cy + ch) for c in range(cx, cx + cw)]
+    return (cx, cy, cw, ch, out)
+
+
+def _spend(budget, n, what):
+    budget[0] -= n
+    _need(budget[0] >= 0, "the recipe's ops touch more than %d pixels in one run (%s)" % (MAX_WORK, what))
+
+
+def apply_ops(im, ops, budget=None):
+    """The ops in order; budget [pixels left] is spent by each op's work (an image past MAX_SIDE is refused)."""
+    budget = [MAX_WORK] if budget is None else budget
+    for o in ops:
+        n, a = o[0], o[1:]
+        x, y, w, h = im[:4]
+        if n in ("tilt", "rotate") and w:
+            r = max(math.hypot(px, py) for px in (x, x + w) for py in (y, y + h)) + 3
+            _need(2 * r <= 2 * MAX_SIDE, "%s: the image is too large to turn" % n)
+            _spend(budget, int(4 * r * r), n)
+        elif n == "scale":
+            _spend(budget, int(w * h * a[0] * a[0]) + 1, n)
+        else:
+            _spend(budget, w * h + (a[2] * a[3] if n == "crop" else 0), n)
+        if n == "move":
+            im = (im[0] + a[0], im[1] + a[1]) + tuple(im[2:])
+        elif n == "flip":
+            im = flip(im, a[0])
+        elif n == "tilt":
+            im = tilt(im, a[0], a[1])
+        elif n == "rotate":
+            im = tilt(im, a[0], 1.0)
+        elif n == "scale":
+            im = scale(im, a[0])
+        else:
+            im = crop(im, *a)
+        _need(im[2] <= MAX_SIDE and im[3] <= MAX_SIDE, "%s: an image over %d pixels a side" % (n, MAX_SIDE))
+    return im
+
+
+def compose(pieces):
+    """One image of placed pieces [(x, y, w, h, pixels)], earlier pieces on top (the bounds of the pieces). Refused
+    before anything is drawn when the bounds are over MAX_SIDE a side (a damaged or misread frame)."""
+    if not pieces:
+        return (0, 0, 0, 0, [])
+    _need(len(pieces) <= MAX_PARTS, "a frame of %d parts (at most %d)" % (len(pieces), MAX_PARTS))
+    w = max(p[0] + p[2] for p in pieces) - min(p[0] for p in pieces)
+    h = max(p[1] + p[3] for p in pieces) - min(p[1] for p in pieces)
+    _need(w <= MAX_SIDE and h <= MAX_SIDE, "a frame %dx%d, over %d pixels a side (not the frame data it names?)" % (
+        w, h, MAX_SIDE))
+    x, y, w, h, px = cg.compose([(a, b, c, d, bytes(e)) for a, b, c, d, e in pieces])
+    return (x, y, w, h, list(px))
+
+
+# ------------------------------------------------------------------------------------------------ sources
+
+class _OoeSprite:
+    """An Order of Ecclesia so/*.dat sprite with its sc2/*.dat page: header u32 parts, ?, frames, steps, anims at 4;
+    a frame is 12 bytes (part count at +3, u32 part offset at +8); a part 16 bytes (s16 x, y, u16 u, v, w, h, u8 page,
+    u8 flip: bit 1 x, bit 0 y); an animation 8 bytes (u16 steps, ?, u32 first step offset), a step 8 (u16 frame,
+    u16 ticks)."""
+
+    def __init__(self, spec, rom):
+        self.so = rom.read_file(spec["sprite"])
+        tex = rom.read_file(spec["texture"])
+        self.page = [v for b in tex for v in (b & 15, b >> 4)]
+        _need(len(self.page) % PAGE == 0 and self.page, "%s: not a 128-wide 4-bit page" % spec["texture"])
+        self.name = spec["sprite"]
+        try:
+            self.parts_at, _, self.frames_at, self.steps_at, self.anims_at = struct.unpack_from("<5I", self.so, 4)
+        except struct.error:
+            raise RomArtError("%s: not a sprite file" % self.name) from None
+        self.nframes = ((self.steps_at - self.frames_at) // 12 if self.steps_at > self.frames_at else
+                        (len(self.so) - self.frames_at) // 12)
+        self.block = None
+        if "palettes" in spec:
+            pl = spec["palettes"]
+            self.block = rom.read_file(range_key(pl["at"], pl["size"]))
+            _need(len(self.block) == pl["size"], "palette range: short")
+            self.skip = pl["skip"]
+
+    def parts(self, n):
+        _need(0 <= n < self.nframes, "%s has no frame %d (%d)" % (self.name, n, self.nframes))
+        try:
+            at = self.frames_at + 12 * n
+            count, off = self.so[at + 3], struct.unpack_from("<I", self.so, at + 8)[0]
+            _need(count <= MAX_PARTS, "%s frame %d: %d parts" % (self.name, n, count))
+            out = []
+            for i in range(count):
+                x, y, u, v, w, h, page, fl = struct.unpack_from("<hhHHHHBB", self.so, self.parts_at + off + 16 * i)
+                out.append((x, y, u, v, w, h, page, bool(fl & 2), bool(fl & 1)))
+            return out
+        except (struct.error, IndexError):
+            raise RomArtError("%s: frame %d is damaged" % (self.name, n)) from None
+
+    def anim_frame(self, a, k):
+        try:
+            count, _, start = struct.unpack_from("<HHI", self.so, self.anims_at + 8 * a)
+            _need(k < count, "%s: animation %d has %d steps, no step %d" % (self.name, a, count, k))
+            return struct.unpack_from("<H", self.so, self.steps_at + start + 8 * k)[0]
+        except (struct.error, IndexError):
+            raise RomArtError("%s: no animation %d step %d" % (self.name, a, k)) from None
+
+    def image(self, n, flips=True):
+        pieces = []
+        rows = len(self.page) // PAGE
+        for x, y, u, v, w, h, page, fx, fy in self.parts(n):
+            _need(page == 0, "%s frame %d: a part on page %d (one page is read)" % (self.name, n, page))
+            _need(u + w <= PAGE and v + h <= rows, "%s frame %d: a part outside its page" % (self.name, n))
+            fx, fy = fx and flips, fy and flips
+            px = [self.page[(v + (h - 1 - r if fy else r)) * PAGE + u + (w - 1 - c if fx else c)]
+                  for r in range(h) for c in range(w)]
+            pieces.append((x, y, w, h, px))
+        return compose(pieces)
+
+    def palette(self, i):
+        _need(self.block is not None, "%s: the source names no palettes" % self.name)
+        at = self.skip + 32 * i
+        _need(at + 32 <= len(self.block), "%s: no palette %d in its range" % (self.name, i))
+        return [(c & 31, (c >> 5) & 31, (c >> 10) & 31) for c in struct.unpack_from("<16H", self.block, at)]
+
+    def pages(self, page, mirror):
+        _need(page == 0, "%s: one page" % self.name)
+        _need(len(self.page) == PAGE * PAGE, "%s: the page is not 128x128" % self.name)
+        if not mirror:
+            return list(self.page)
+        return [self.page[r + x] for r in range(0, len(self.page), PAGE) for x in range(PAGE - 1, -1, -1)]
+
+
+class _CotmFrames:
+    """Circle of the Moon OAM part frames: an enemy's (its graphics and sprite rows) or a sheet's (offsets)."""
+
+    def __init__(self, spec, rom_bytes):
+        rom = rom_bytes
+        if spec["format"] == "cotm-enemy":
+            sp = cg.enemy_sprite(rom, spec["enemy"])
+            self.frames, self.tiles, self.base = sp.frames, sp.tiles, 0
+            self.pals = [sp.palettes[b] for b in sp.banks()]
+            self.name = "enemy %d" % spec["enemy"]
+        else:
+            t = spec["tiles"]
+            self.tiles = cg.lz77(rom, t) if spec["lz77"] else rom[t:t + spec["tiles_size"]]
+            _need(len(self.tiles) == spec["tiles_size"] or spec["lz77"], "the sheet's tiles run past the ROM")
+            self.frames, _ = cg.read_parts(rom, spec["parts"], spec["script"])
+            self.base = spec["tile_base"]
+            self.pals = [cg.palette5(rom, spec["palette"])]
+            self.name = "the sheet at 0x%X" % spec["parts"]
+
+    def image(self, n, flips=True):
+        _need(0 <= n < len(self.frames), "%s has no frame %d (%d)" % (self.name, n, len(self.frames)))
+        _need(len(self.frames[n]) <= MAX_PARTS, "%s frame %d: %d parts" % (self.name, n, len(self.frames[n])))
+        pieces = []
+        for p in self.frames[n]:
+            _need(p.tile >= self.base, "%s frame %d: a part below the first tile" % (self.name, n))
+            if flips:
+                x, y, w, h, px = cg.baked(p, self.tiles, self.base)
+            else:
+                x, y, w, h = p.x, p.y, p.w, p.h
+                px = cg.part_pixels(self.tiles, p.tile - self.base, w, h)
+            pieces.append((x, y, w, h, list(px)))
+        return compose(pieces)
+
+    def palette(self, i):
+        _need(0 <= i < len(self.pals), "%s has no palette %d" % (self.name, i))
+        return [tuple(c[:3]) for c in self.pals[i]]
+
+
+class _PngPages:
+    """The mod's own indexed PNG pages (128x128, at most 16 colours): its palette is the first page's."""
+
+    def __init__(self, spec, files):
+        try:
+            from PIL import Image
+        except ImportError:
+            raise RomArtError("Pillow is needed to read the mod's PNG pages") from None
+        self.px, self.pal = [], None
+        for f in spec["pages"]:
+            _need(f in files, "the mod carries no %s" % f)
+            _need(len(files[f]) <= MAX_PNG, "%s: over %d bytes" % (f, MAX_PNG))
+            try:
+                im = Image.open(io.BytesIO(files[f]))
+                _need(im.mode == "P" and im.size == (PAGE, PAGE), "%s: an indexed (palette) 128x128 PNG" % f)
+                im.load()
+            except RomArtError:
+                raise
+            except Exception as e:  # noqa: BLE001  (a damaged or foreign file)
+                raise RomArtError("%s: not a PNG (%s)" % (f, e)) from None
+            _need(im.mode == "P" and im.size == (PAGE, PAGE), "%s: an indexed (palette) 128x128 PNG" % f)
+            px = list(im.getdata())
+            _need(max(px) < 16, "%s: more than 16 colours" % f)
+            self.px.append(px)
+            if self.pal is None:
+                raw = (im.getpalette() or [])[:48]
+                raw += [0] * (48 - len(raw))
+                self.pal = [(raw[3 * i] >> 3, raw[3 * i + 1] >> 3, raw[3 * i + 2] >> 3) for i in range(16)]
+
+    def palette(self, i):
+        _need(i == 0, "a png-pages source has one palette")
+        return list(self.pal)
+
+    def pages(self, page, mirror):
+        _need(page < len(self.px), "the source has %d pages" % len(self.px))
+        p = self.px[page]
+        return list(p) if not mirror else [p[r + x] for r in range(0, len(p), PAGE) for x in range(PAGE - 1, -1, -1)]
+
+
+def _open_sources(specs, rom, files):
+    out, whole = {}, None
+    for name, s in specs.items():
+        if s["format"] == "ooe-sprite":
+            out[name] = _OoeSprite(s, rom)
+        elif s["format"] in ("cotm-enemy", "cotm-sheet"):
+            if whole is None:
+                whole = cg.check_rom(rom.read_file(range_key(0, cg.ROM_SIZE)))
+            out[name] = _CotmFrames(s, whole)
+        else:
+            out[name] = _PngPages(s, files)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ frames, pages
+
+def _frame_no(src, f):
+    return src.anim_frame(f["anim"], f["step"]) if "anim" in f else f["frame"]
+
+
+def _pages_frames(s, srcs):
+    """(frames [[part]], pages [pixels]) of a pack-pages sprite."""
+    keep = s["pack"]["pages"]
+    pages = [srcs[k["src"]].pages(k["page"], k["mirror"]) for k in keep]
+    index = {(k["src"], k["mirror"], k["page"]): i for i, k in enumerate(keep)}
+    frames = []
+    for i, f in enumerate(s["frames"]):
+        if f.get("empty"):
+            frames.append([])
+        elif "raw" in f:
+            for p in f["raw"]:
+                _need(p[2] < len(pages), "frame %d: a raw part on page %d of %d" % (i, p[2], len(pages)))
+            frames.append([tuple(p) for p in f["raw"]])
+        elif "band_of" in f:
+            src = frames[f["band_of"]]
+            _need(len(src) == 1, "frame %d: band_of frame %d, which has %d parts, not one" % (i, f["band_of"], len(src)))
+            x, y, page, u, v, w, h, flags = src[0]
+            top = f["band"] * h // f["bands"]
+            height = (f["band"] + 1) * h // f["bands"] - top
+            frames.append([(x, y + top, page, u, v + top, w, height, flags)] if height else [])
+        else:
+            src = srcs[f["src"]]
+            parts = []
+            for x, y, u, v, w, h, page, fx, fy in src.parts(_frame_no(src, f)):
+                _need(not fy, "%s: a y-flipped part (pack pages keeps x flips only)" % f["src"])
+                if f["only"] == ("unflipped" if fx else "flipped"):
+                    continue
+                key = (f["src"], fx, page)
+                _need(key in index, "frame %d: a%s part of %s page %d, which pack pages does not list" % (
+                    i, "n x-flipped" if fx else "", f["src"], page))
+                parts.append((x + f["dx"], y + f["dy"], index[key], PAGE - u - w if fx else u, v, w, h,
+                              f["palette"] << 8))
+            frames.append(parts)
+    return frames, pages
+
+
+def _rows_frames(s, srcs, budget):
+    """(frames [[part]], pages, boxes) of a pack-rows sprite: each frame one image, packed in rows (Dana's pack)."""
+    images = []
+    for i, f in enumerate(s["frames"]):
+        if f.get("empty"):
+            images.append(((0, 0, 0, 0, []), 0, False))
+            continue
+        src = srcs[f["src"]]
+        im = src.image(_frame_no(src, f), f["flips"])
+        if f["trim"]:
+            im = trim(im)
+        _spend(budget, im[2] * im[3], "frame %d" % i)
+        im = apply_ops(im, f["ops"], budget)
+        images.append((im, f["palette"], f.get("box")))
+    pages, frames, boxes = [], [], []
+    cx = cy = row = 0
+    page = None
+    b = s.get("boxes")
+    for (x, y, w, h, px), pal, box in images:
+        if not w:
+            frames.append([])
+            boxes.append([])
+            continue
+        _need(w <= PAGE and h <= PAGE, "a %dx%d frame does not fit a 128x128 page" % (w, h))
+        if page is None or cx + w > PAGE:
+            cx, cy, row = 0, cy + row, 0
+        if page is None or cy + h > PAGE:
+            _need(len(pages) < 16, "%s: the frames need more than 16 pages" % s["opd"])
+            page = [0] * (PAGE * PAGE)
+            pages.append(page)
+            cx = cy = row = 0
+        for r in range(h):
+            page[(cy + r) * PAGE + cx:(cy + r) * PAGE + cx + w] = px[r * w:(r + 1) * w]
+        frames.append([(x, y, len(pages) - 1, cx, cy, w, h, pal << 8)])
+        if box is False:
+            boxes.append([])
+        elif box is not None:
+            boxes.append([tuple(box)])
+        elif b:
+            ix, iy = b["inset"]
+            boxes.append([(x + ix, y + iy, max(w - 2 * ix, b["min"]), max(h - 2 * iy, b["min"]))])
+        else:
+            boxes.append([])
+        cx += w
+        row = max(row, h)
+    return frames, pages, boxes
+
+
+# ------------------------------------------------------------------------------------------------ the HoD files
+
+def _template_files(t, read):
+    def get(rel):
+        b = read(rel)
+        _need(isinstance(b, (bytes, bytearray)), "the game's %s is missing" % rel)
+        return bytes(b)
+    try:
+        doc = ss.OpdDoc(get(t["opd"]))
+    except ss.SotnSpriteError as e:
+        raise RomArtError("the template %s: %s" % (t["opd"], e)) from None
+    csr, col = get(t["csr"]), get(t["col"])
+    _need(len(csr) >= ss.CSR_HEADER and csr[0x24] != 1, "the template %s: not a 4-bit page" % t["csr"])
+    _need(len(col) >= 0x20 + 4096 * 4 and col[0x1F] == 2, "the template %s: not a 5-bit palette file" % t["col"])
+    _need(doc.frames and doc.frame_parts(0) and doc.textures, "the template %s: no first part or page" % t["opd"])
+    return doc, csr, col
+
+
+def write_sprite(s, frames, pages, palettes, boxes, read):
+    """{file name: bytes}: the sprite's .opd, pages and .col in its template."""
+    doc, csr, col = _template_files(s["template"], read)
+    rec = doc.frames[0]
+    head = rec[:45]
+    at = 45 + 8 * struct.unpack_from(">H", rec, 39)[0]
+    tail = rec[at + 16:at + 22]
+    _need(1 <= len(pages) <= 16, "%s: %d pages" % (s["opd"], len(pages)))
+    names = _page_names(s)
+    _need(len(pages) <= len(names), "%s: %d pages made, its pages list names %d" % (s["opd"], len(pages), len(names)))
+    names = names[:len(pages)]
+    tw, th, tflag = struct.unpack_from(">HHB", doc.textures[0], 33)
+    tnames = doc.texture_names()
+    try:
+        doc.textures = [doc.textures[k] if k < len(tnames) and tnames[k] == n else ss.texture_entry(n, tw, th, tflag)
+                        for k, n in enumerate(names)]
+        doc.palette = s["col"]
+    except ss.SotnSpriteError as e:
+        raise RomArtError("%s: %s" % (s["opd"], e)) from None
+    for i, f in enumerate(frames):
+        for p in f:
+            _need(0 <= p[2] < len(pages), "%s frame %d: a part on page %d of %d" % (s["opd"], i, p[2], len(pages)))
+            _need(0 <= p[3] and p[3] + p[5] <= PAGE and 0 <= p[4] and p[4] + p[6] <= PAGE,
+                  "%s frame %d: a part outside its page" % (s["opd"], i))
+            _need(p[7] >> 8 < max(1, len(palettes)) or s["rest"] is not None,
+                  "%s frame %d: palette %d is not written" % (s["opd"], i, p[7] >> 8))
+    try:
+        doc.frames = [ss.frame_record(head, boxes[i] if boxes else [], [tuple(p) + (tail,) for p in f])
+                      for i, f in enumerate(frames)]
+        doc.anims = _anims(s.get("anims"), doc, len(frames)) if s.get("anims") else []
+        data = doc.to_bytes()
+    except (struct.error, ss.SotnSpriteError) as e:
+        raise RomArtError("%s: a value does not fit the sprite file (%s)" % (s["opd"], e)) from None
+    back = ss.OpdDoc(data)
+    _need(len(back.frames) == len(frames) and [len(back.frame_parts(i)) for i in range(len(frames))] ==
+          [len(f) for f in frames], "%s: the written sprite does not read back" % s["opd"])
+    out = {s["opd"]: data}
+    cw, ch = struct.unpack_from(">HH", csr, 0x20)
+    extra = csr[ss.CSR_HEADER + cw * ch // 2:]
+    for n, px in zip(names, pages):
+        _need(len(px) == PAGE * PAGE and max(px, default=0) < 16, "%s: a pixel index above 15" % n)
+        out[n] = ss.csr_bytes(csr[:ss.CSR_HEADER], PAGE, PAGE, px) + extra
+    entries = [[0, 0, 0, 0] for _ in range(4096)]
+    full = palettes + ([palettes[s["rest"]]] * (256 - len(palettes)) if s["rest"] is not None else [])
+    for k, pal in enumerate(full[:256]):
+        for i, (r, g, b) in enumerate(pal):
+            entries[16 * k + i] = [b, g, r, 0]
+    try:
+        out[s["col"]] = ss.col_bytes(col[:0x20], entries)
+    except ss.SotnSpriteError as e:
+        raise RomArtError("%s: %s" % (s["col"], e)) from None
+    return out
+
+
+def _anims(a, doc, nframes):
+    tpl = [(rec[:39], ss.anim_steps(rec)) for rec in doc.anims]
+    _need(a["tail"] < len(tpl) and tpl[a["tail"]][1], "the template has no animation %d with steps" % a["tail"])
+    tail = tpl[a["tail"]][1][0][2]
+    out = []
+    for k in range(a["count"]):
+        h = k if a["head"] == "own" else a["head"]
+        head = tpl[h][0] if h < len(tpl) else tpl[a["tail"]][0]
+        steps = a["set"].get(str(k), a.get("default"))
+        out.append(ss.anim_record(head, [(f, t, tail) for f, t in steps]))
+    return out
+
+
+def _palettes(refs, srcs):
+    out = []
+    for r in refs:
+        pal = srcs[r["src"]].palette(r["index"])
+        if r["clear0"]:
+            pal = [(0, 0, 0)] + list(pal[1:])
+        out.append(pal)
+    return out
+
+
+def _png(w, h, rgba):
+    try:
+        from PIL import Image
+    except ImportError:
+        raise RomArtError("Pillow is needed to write a PNG picture") from None
+    buf = io.BytesIO()
+    Image.frombytes("RGBA", (w, h), bytes(rgba)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def picture(pc, srcs):
+    """(w, h, RGBA bytes) of a picture: each pose's frame scaled, its origin at (x, y) unscaled."""
+    pal = srcs[pc["palette"]["src"]].palette(pc["palette"]["index"])
+    if pc["palette"]["clear0"]:
+        pal = [(0, 0, 0)] + list(pal[1:])
+    rgb = [cg.rgb8(c) for c in pal]
+    canvas = cg.Canvas(pc["w"], pc["h"])
+    sc = pc["scale"]
+    for ps in pc["poses"]:
+        x, y, w, h, px = srcs[ps["src"]].image(ps["frame"])
+        if w:
+            try:
+                canvas.paste(w, h, bytes(px), rgb, (ps["x"] + x) * sc, (ps["y"] + y) * sc, sc)
+            except cg.CotmGfxError as e:
+                raise RomArtError("%s: %s" % (pc["name"], e)) from None
+    return pc["w"], pc["h"], canvas.rgba()
+
+
+def _picture_file(pc, srcs):
+    w, h, rgba = picture(pc, srcs)
+    if pc["name"].lower().endswith(".png"):
+        return _png(w, h, rgba)
+    try:
+        import numpy as np
+        from . import dds
+    except ImportError:
+        raise RomArtError("numpy is needed to write a .dds picture") from None
+    return dds.encode_argb(np.frombuffer(rgba, np.uint8).reshape(h, w, 4), mips=1)
+
+
+def run(p, rom, read, carried_files=None):
+    """{output name: bytes} of parsed params: from the ROM (rom: read_file over its files and ranges), or, rom None,
+    the fallback (the mod's own carried art; {} when the fallback is empty)."""
+    if rom is None:
+        _need("fallback" in p, "the recipe needs its ROM (it has no fallback)")
+        body = p["fallback"]
+    else:
+        body = p
+    try:
+        srcs = _open_sources(body["sources"], rom, carried_files or {})
+        out, budget = {}, [MAX_WORK]
+        for s in body["sprites"]:
+            if s["pack"] == "rows":
+                frames, pages, boxes = _rows_frames(s, srcs, budget)
+            else:
+                frames, pages = _pages_frames(s, srcs)
+                boxes = None
+            _need(pages, "%s: no frame draws anything" % s["opd"])
+            out.update(write_sprite(s, frames, pages, _palettes(s["palettes"], srcs), boxes, read))
+        for pc in body["pictures"]:
+            out[pc["name"]] = _picture_file(pc, srcs)
+    except cg.CotmGfxError as e:
+        raise RomArtError(str(e)) from None
+    return out

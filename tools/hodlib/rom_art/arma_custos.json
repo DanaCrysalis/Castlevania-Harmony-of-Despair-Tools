@@ -1,0 +1,291 @@
+{
+ "rom": "YR9E",
+ "sources": {
+  "acx": {
+   "format": "ooe-sprite",
+   "sprite": "so/p_rbc09.dat",
+   "texture": "sc2/f_rbc09.dat",
+   "palettes": {
+    "at": "0xDA14C",
+    "size": 68,
+    "skip": 4
+   }
+  }
+ },
+ "template": {
+  "opd": "opd/skill/rbc/p_rbc08.opd",
+  "csr": "opd/skill/rbc/f_rbc08.csr",
+  "col": "opd/skill/rbc/c_rbc08.col"
+ },
+ "sprites": [
+  {
+   "opd": "p_acx00.opd",
+   "pages": "f_acx00",
+   "col": "c_acx00.col",
+   "to": "file:data/opd/skill/acx/",
+   "pack": "rows",
+   "palettes": [
+    {
+     "src": "acx",
+     "index": 0,
+     "clear0": true
+    },
+    {
+     "src": "acx",
+     "index": 1,
+     "clear0": true
+    }
+   ],
+   "frames": [
+    {
+     "src": "acx",
+     "frame": 0,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 1,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 2,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 3,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 4,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 5,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 0,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       -75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 1,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       -75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 2,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       -75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 3,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       -75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 4,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       -75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 5,
+     "flips": false,
+     "trim": true,
+     "ops": [
+      [
+       "move",
+       0,
+       32
+      ],
+      [
+       "tilt",
+       -75.0,
+       0.5
+      ]
+     ]
+    },
+    {
+     "src": "acx",
+     "frame": 6,
+     "flips": false,
+     "trim": true,
+     "palette": 1
+    },
+    {
+     "src": "acx",
+     "frame": 7,
+     "flips": false,
+     "trim": true,
+     "palette": 1
+    },
+    {
+     "src": "acx",
+     "frame": 8,
+     "flips": false,
+     "trim": true,
+     "palette": 1
+    }
+   ],
+   "frame_count": 15
+  }
+ ],
+ "settings": {
+  "feature": "arma-custos",
+  "values": {
+   "ring_frames": 6,
+   "ring_a0": 0,
+   "ring_b0": 6,
+   "head0": 12
+  }
+ },
+ "fallback": {}
+}

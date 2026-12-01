@@ -1,0 +1,312 @@
+"""Compile the level editor and the Mod Loader into one program, hodtools(.exe), with Nuitka.
+
+  python tools/build_exe.py [--out work/exe] [--jobs N]
+
+Nuitka turns the Python into C and builds it with this machine's compiler (Visual Studio's on Windows, gcc on
+Linux); numpy, Pillow, pefile and Tk come along, so a player needs no Python. The program downloads nothing by itself:
+only the Enemy Maker's "Set up clone building" (Wrexxial's release assets, Microsoft's C++ components) and the level
+editor's SoundFonts for MIDI music (from a fixed catalogue, each checked against its SHA-256) fetch files, each after
+the player asked for it or said yes. Those downloads use urllib over HTTPS: Nuitka follows urllib's import of ssl, so
+_ssl.pyd and OpenSSL's libssl/libcrypto come along, and ssl.create_default_context() checks certificates against the
+Windows certificate store (no certifi needed; checked 2026-11-14 with a program built with these options). Nuitka is
+not allowed to download anything either: a missing compiler stops the build with a message.
+
+The result is <out>/tools/: hodtools(.exe), its libraries and the two pages. make_package.py puts it into
+"HoD Editor Files\\tools", where every path the tools use works as in this checkout (the library, projects and
+loader data are found from there). The Windows build is also the one Proton/Wine runs on Linux; a native Linux build
+is made the same way on a Linux machine.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TOOLS)
+
+# Modules the program reaches by name (each command's script), beyond what Nuitka follows by itself.
+MODULES = ["start", "play_chapter", "extract_library", "extract_portraits", "extract_sprites", "extract_gimmick_sprites",
+           "use_game", "import_music", "dev_unlock_lib", "dump_guest"]
+PACKAGES = ["hodlib", "editor", "modloader", "charhost"]   # (charhost: character host templates and the host build,
+#            imported by playerhost by name; its templates/ ship as files, below)
+# Dana's ported mods' compiled module code (tools/nathanmodule, tools/cotmmodule: proxyrelease.DANA_PACKAGES) is never
+# compiled in or shipped (user, 2026-12-01: no compiled Dana mods in a release). Nuitka is told not to follow them (the
+# hodlib test modules import them), and the build's module list is checked (main(), and make_package.py again).
+from hodlib.proxyrelease import DANA_PACKAGES as LEFT_OUT  # noqa: E402
+DATA = [("editor/static", "editor/static"), ("modloader/static", "modloader/static"), ("modloader/mods", "modloader/mods"),
+        ("enemyai", "enemyai"),   # (the AI engine's sources: compiled into clone modules when they are built)
+        ("hodlib/ai_originals", "hodlib/ai_originals"),   # (the official enemies' AI written down, read by aioriginals.py)
+        ("hodlib/ai_placement", "hodlib/ai_placement"),   # (the base-game AI placement settings, enemyai.placement_table)
+        ("hodlib/rom_art", "hodlib/rom_art"),   # (the canned ROM recipes' tables, resrecipes.canned: built-in mods' art;
+        #                                        its *.png are generated test art, left out below)
+        ("charhost/templates", "charhost/templates"),   # (character host templates, read by charhost/template.py)
+        ("enemyhost", "enemyhost")]   # (the enemy module template catalogue, read by hodlib/behaviourmod.py: spec v0.30)
+DATA_FILES = [("hodlib/game_sound_ids.txt", "hodlib/game_sound_ids.txt")]   # (single data files: gamesounds.IDS_FILE)
+NO_DATA = ["editor/static/tests/*", "hodlib/rom_art/*.png"]   # (data files of DATA folders that don't ship)
+STAMP = "built_from.json"   # (next to hodtools.exe: the version and sources it was built from, checked by make_package.py)
+
+
+def sources_hash():
+    """One hash of everything compiled in: the tools' Python, the two pages and the built-in game mods (no tests/ or test/ folders)."""
+    import hashlib
+    h = hashlib.sha256()
+    roots = [TOOLS] + [os.path.join(TOOLS, *src.split("/")) for src, _ in DATA] + [
+        os.path.join(TOOLS, d) for d in ["hodproxy", "hodxex"]]   # (the native tools' sources: their builds in tools/bin
+    # carry a link time, so the built files themselves would never match a hash taken before this script rebuilds them)
+    files = set()
+    for r in roots:
+        for d, dirs, fs in os.walk(r):
+            dirs[:] = [x for x in dirs if x not in ("__pycache__", "tests", "test", "loader_data")]
+            if r == TOOLS and d == TOOLS:
+                dirs[:] = [x for x in dirs if x in PACKAGES]
+            for f in fs:
+                if r != TOOLS or f.endswith(".py") or d != TOOLS:
+                    files.add(os.path.join(d, f))
+    for p in sorted(files):
+        h.update(os.path.relpath(p, TOOLS).replace(os.sep, "/").encode() + b"\0")
+        with open(p, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()
+
+
+PROXY_STAMP = "dxgi.dll.sources"   # (next to tools/bin/hodproxy/dxgi.dll: the hash of the sources it was built from)
+
+
+def proxy_sources_hash():
+    """One hash of what tools/hodproxy/build.cmd compiles: every file of tools/hodproxy (but caches), the AI headers
+    hodproxy.cpp includes from tools/enemyai, and tools/vsenv.cmd (names and bytes)."""
+    import hashlib
+    h = hashlib.sha256()
+    files = []
+    for d, dirs, fs in os.walk(os.path.join(TOOLS, "hodproxy")):   # (dirs sorted in place: a fixed walk order)
+        dirs[:] = sorted(x for x in dirs if x != "__pycache__")
+        files += [os.path.join(d, f) for f in sorted(fs)]
+    ai = os.path.join(TOOLS, "enemyai")
+    files += [os.path.join(ai, f) for f in sorted(os.listdir(ai)) if f.endswith(".h")]
+    files.append(os.path.join(TOOLS, "vsenv.cmd"))
+    for p in files:
+        h.update(os.path.relpath(p, TOOLS).replace(os.sep, "/").encode("utf-8") + b"\0")
+        with open(p, "rb") as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+def build_proxy(rebuild):
+    """tools/hodproxy/build.cmd, unless tools/bin/hodproxy/dxgi.dll was built from these very sources (a rebuild is
+    never byte-identical, and each new dll needs its own boot check in the game: the tested one is kept)."""
+    out = os.path.join(TOOLS, "bin", "hodproxy")
+    dll, stamp = os.path.join(out, "dxgi.dll"), os.path.join(out, PROXY_STAMP)
+    want = proxy_sources_hash()
+
+    def dll_id():   # (the dll the stamp speaks of: a dll built by hand since then is not taken for it)
+        st = os.stat(dll)
+        return "%s %d %d" % (want, st.st_size, st.st_mtime_ns)
+
+    from hodlib import proxyrelease   # (no mod-specific code in the release proxy: HOD_RETIRED_NATHAN, user 2026-12-01)
+    if not rebuild and os.path.isfile(dll) and os.path.isfile(stamp):
+        with open(stamp, encoding="ascii", errors="replace") as f:
+            if f.read().strip() == dll_id():
+                print("tools/bin/hodproxy/dxgi.dll is built from these sources: kept (--rebuild-proxy builds it again)",
+                      flush=True)
+                proxyrelease.check_file(dll)
+                return
+    if os.path.isfile(stamp):
+        os.remove(stamp)   # (no stamp while it builds: a failed build leaves none)
+    if subprocess.call(["cmd", "/c", os.path.join(TOOLS, "hodproxy", "build.cmd")], cwd=TOOLS, stdin=subprocess.DEVNULL):
+        raise SystemExit("tools/hodproxy/build.cmd failed")
+    proxyrelease.check_file(dll)
+    if proxy_sources_hash() != want:   # (the sources changed while it built: no stamp, so the next run builds again)
+        return
+    with open(stamp, "w", encoding="ascii") as f:
+        f.write(dll_id() + "\n")
+
+
+WAMR_VERSION = "2.4.6"   # (the AOT runtime tools/hodproxy/build.cmd links: behaviour/wamr/vendor_wamr.py; aotcache.RUNTIME)
+WAMR_OUT = os.path.join(TOOLS, "bin", "wamr")
+WAMR_SRC = os.path.join(TOOLS, "hodproxy", "behaviour", "wamr")
+LLVM_NOTICE = """wamrc.exe (WAMR {wamr}'s AOT compiler, in this folder) statically links LLVM 20.1.8 (https://llvm.org).
+LLVM's own LICENSE.TXT (llvm-project tag llvmorg-20.1.8, kept in tools/hodproxy/behaviour/wamr/third_party) follows.
+
+"""
+LLVM_LICENSE = os.path.join(WAMR_SRC, "third_party", "LLVM-LICENSE.TXT")
+WAMR_README = """The compiled WebAssembly tier (the Mod Loader runs these at each Start; hodlib/aotcache.py):
+  hodwasmprep.exe  the HoD proxy's own WASM check and gas pass (this project's code, GPLv3)
+  wamrc.exe        WAMR {wamr}'s AOT compiler (github.com/wasm-micro-runtime/wasm-micro-runtime), built with
+                   LLVM 20.1.8: Apache License v2.0 with LLVM Exceptions (WAMR-LICENSE.txt, LLVM-LICENSE.txt){more}
+The HoD proxy (bin/hodproxy/dxgi.dll) contains WAMR {wamr}'s AOT runtime (same license, WAMR-LICENSE.txt).
+Deleting this folder only turns the compiled tier off: WebAssembly mods then run on wasm3, as before.
+"""
+
+
+def find_wamrc(given=None):
+    """wamrc.exe for tools/bin/wamr: --wamrc, else work/wamr_build_2.4.6 (tools/hodproxy/behaviour/wamr/build_wamrc.cmd)
+    of this checkout or, from a release worktree, of the main checkout it belongs to."""
+    if given:
+        return given
+    roots = [ROOT]
+    try:   # (a worktree's common git folder is the main checkout's .git)
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
+                                capture_output=True, text=True, timeout=30).stdout.strip()
+        if common:
+            roots.append(os.path.dirname(common))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for r in roots:
+        p = os.path.join(r, "work", "wamr_build_" + WAMR_VERSION, "wamrc.exe")
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def build_wamr_tools(wamrc=None):
+    """tools/bin/wamr (WASM_LOADTIME_COMPILE.md C3, shipped from 2026-12-01): hodwasmprep.exe built fresh from
+    tools/hodproxy/behaviour/wamr/hodwasmprep.cpp, wamrc.exe copied from its build (checked: the version the proxy's
+    runtime is, nothing naming this PC's folders), and the license notices. A release must have them: a missing or
+    wrong wamrc stops the build (python tools/build_exe.py --wamrc <path> names another one)."""
+    import leakcheck
+    src = find_wamrc(wamrc)
+    if not src or not os.path.isfile(src):
+        raise SystemExit("wamrc.exe not found (work/wamr_build_%s/wamrc.exe): build it with "
+                         "tools/hodproxy/behaviour/wamr/build_wamrc.cmd, or pass --wamrc <path>" % WAMR_VERSION)
+    try:
+        ver = subprocess.run([src, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SystemExit("%s does not run: %s" % (src, e))
+    if ver.split()[-1:] != [WAMR_VERSION]:
+        raise SystemExit("%s is %r, the proxy's AOT runtime is WAMR %s: build the matching wamrc" % (src, ver, WAMR_VERSION))
+    if leakcheck.scan([src]):
+        raise SystemExit("%s names this PC's user folder (a build without trimmed __FILE__): build it again with "
+                         "tools/hodproxy/behaviour/wamr/build_wamrc.cmd" % src)
+    if os.path.isdir(WAMR_OUT):
+        shutil.rmtree(WAMR_OUT)
+    os.makedirs(WAMR_OUT)
+    llvm = os.path.join(ROOT, "toolchain", "clang+llvm-20.1.8-x86_64-pc-windows-msvc", "bin", "clang++.exe")
+    prep = os.path.join(WAMR_OUT, "hodwasmprep.exe")
+    if subprocess.call(["cmd", "/c", "call", os.path.join(TOOLS, "vsenv.cmd"), ">nul", "2>nul", "&&", llvm, "-O2",
+                        "-std=c++20", "-fuse-ld=lld", "-D_CRT_SECURE_NO_WARNINGS", os.path.join(WAMR_SRC, "hodwasmprep.cpp"),
+                        "-o", prep], cwd=TOOLS, stdin=subprocess.DEVNULL):
+        raise SystemExit("hodwasmprep.exe failed to build")
+    for f in ("hodwasmprep.lib", "hodwasmprep.exp", "hodwasmprep.pdb"):
+        if os.path.isfile(os.path.join(WAMR_OUT, f)):
+            os.remove(os.path.join(WAMR_OUT, f))
+    shutil.copy2(src, os.path.join(WAMR_OUT, "wamrc.exe"))
+    lic = os.path.join(WAMR_SRC, "src", "LICENSE")
+    with open(lic, encoding="utf-8") as f:
+        wamr_license = f.read()
+    with open(os.path.join(WAMR_OUT, "WAMR-LICENSE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(wamr_license)
+    with open(os.path.join(WAMR_OUT, "LLVM-LICENSE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
+        with open(LLVM_LICENSE, encoding="utf-8") as g:
+            f.write(LLVM_NOTICE.format(wamr=WAMR_VERSION) + g.read())
+    more = ""   # (on Windows WAMR's runtime part of wamrc compiles zydis/zycore, MIT: their notices when the build has them)
+    deps = os.path.join(os.path.dirname(src), "_deps")
+    for name in ("zydis", "zycore"):
+        p = os.path.join(deps, name + "-src", "LICENSE")
+        if os.path.isfile(p):
+            shutil.copy2(p, os.path.join(WAMR_OUT, "%s-LICENSE.txt" % name))
+            more += ", %s (MIT: %s-LICENSE.txt)" % (name, name)
+    if more:
+        more = "\n                   and parts of" + more[1:]
+    with open(os.path.join(WAMR_OUT, "README.txt"), "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(WAMR_README.format(wamr=WAMR_VERSION, more=more))
+    if leakcheck.scan([WAMR_OUT]):
+        raise SystemExit("tools/bin/wamr names this PC's user folder: %s" % ", ".join(leakcheck.scan([WAMR_OUT])))
+    print("tools/bin/wamr: %s, hodwasmprep.exe, notices (%.1f MB)" % (ver, sum(
+        os.path.getsize(os.path.join(WAMR_OUT, f)) for f in os.listdir(WAMR_OUT)) / 1e6), flush=True)
+
+
+REPORT = "compilation-report.xml"   # (Nuitka's report of the build: its module list goes into STAMP)
+
+
+def compiled_modules(report):
+    """The names of the Python modules Nuitka put into the program, from its --report XML."""
+    import xml.etree.ElementTree as ET
+    try:
+        names = sorted({m.get("name") for m in ET.parse(report).getroot().iter("module") if m.get("name")})
+    except (OSError, ET.ParseError) as e:
+        raise SystemExit("Nuitka's report %s can't be read: %s" % (report, e))
+    if not names:
+        raise SystemExit("Nuitka's report %s lists no modules" % report)
+    return names
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=os.path.join(ROOT, "work", "exe"))
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--allow-downloads", action="store_true",
+                    help="let Nuitka fetch what it needs into its own cache (on Windows: Dependency Walker, once)")
+    ap.add_argument("--rebuild-proxy", action="store_true",
+                    help="build tools/bin/hodproxy/dxgi.dll again even when it was built from the same sources")
+    ap.add_argument("--wamrc", help="the wamrc.exe to ship in tools/bin/wamr (default: work/wamr_build_%s/wamrc.exe, "
+                    "built by tools/hodproxy/behaviour/wamr/build_wamrc.cmd)" % WAMR_VERSION)
+    a = ap.parse_args()
+    if not find_wamrc(a.wamrc) or not os.path.isfile(find_wamrc(a.wamrc)):   # (before the long compile; checked fully later)
+        raise SystemExit("wamrc.exe not found (work/wamr_build_%s/wamrc.exe): build it with "
+                         "tools/hodproxy/behaviour/wamr/build_wamrc.cmd, or pass --wamrc <path>" % WAMR_VERSION)
+    build = os.path.join(a.out, "build")
+    os.makedirs(build, exist_ok=True)
+    cmd = [sys.executable, "-m", "nuitka", "--standalone", "--output-dir=" + build, "--output-filename=hodtools",
+           "--jobs=%d" % a.jobs, "--nofollow-import-to=tkinter", "--report=" + os.path.join(build, REPORT),
+           "--nofollow-import-to=*.tests", "--python-flag=no_site"] + ["--noinclude-data-files=" + p for p in NO_DATA] + [
+           "--nofollow-import-to=" + p for p in LEFT_OUT]   # (hodlib.scratch, enemies made from scratch: shipped since 0.3.0)
+    sys.path.insert(0, TOOLS)
+    from hodlib.version import NAME, NUMERIC, VERSION
+    if os.name == "nt":
+        cmd += ["--msvc=latest", "--windows-console-mode=force", "--company-name=HoD Map Editor",
+                "--product-name=" + NAME, "--file-version=" + NUMERIC, "--product-version=" + NUMERIC,
+                "--file-description=%s %s" % (NAME, VERSION)]
+    if a.allow_downloads:
+        cmd.append("--assume-yes-for-downloads")
+    for p in PACKAGES:
+        cmd.append("--include-package=" + p)
+    # capstone (and its capstone.dll in capstone/lib): enemies made from scratch check their compiled code with it
+    # (hodlib/scratch/ppcasm.check_subset imports it inside a function, which Nuitka does not follow by itself)
+    cmd.append("--include-package=capstone")
+    import capstone   # (its native library, which Nuitka leaves behind: put where capstone looks, capstone/lib)
+    cmd.append("--include-data-files=%s=capstone/lib/capstone.dll" % os.path.join(os.path.dirname(capstone.__file__), "lib", "capstone.dll"))
+    for m in MODULES:
+        cmd.append("--include-module=" + m)
+    for src, dst in DATA:
+        if os.path.isdir(os.path.join(TOOLS, *src.split("/"))):
+            cmd.append("--include-data-dir=%s=%s" % (os.path.join(TOOLS, *src.split("/")), dst))
+    for src, dst in DATA_FILES:
+        cmd.append("--include-data-files=%s=%s" % (os.path.join(TOOLS, *src.split("/")), dst))
+    cmd.append(os.path.join(TOOLS, "hodtools.py"))
+    print(" ".join('"%s"' % c if " " in c else c for c in cmd), flush=True)
+    stamp = {"version": VERSION, "sources": sources_hash()}   # (before compiling: what goes in is what is stamped)
+    t0 = time.time()
+    # (no "yes" to download prompts: stdin is closed, so a download Nuitka would want stops the build instead)
+    r = subprocess.call(cmd, cwd=TOOLS, stdin=subprocess.DEVNULL)
+    if r:
+        raise SystemExit("Nuitka failed (exit %d)" % r)
+    stamp["modules"] = compiled_modules(os.path.join(build, REPORT))
+    from hodlib import proxyrelease
+    bad = proxyrelease.dana_modules(stamp["modules"])
+    if bad:   # (the user's rule: no compiled Dana mods in a release)
+        raise SystemExit("the program has Dana's ported module code compiled in (%s): it must be left out (LEFT_OUT)"
+                         % ", ".join(bad))
+    dist = os.path.join(build, "hodtools.dist")
+    out = os.path.join(a.out, "tools")
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    shutil.move(dist, out)
+    # Native helpers (Nuitka leaves exe/dll files out of data dirs): the XEX unpacker and the HoD proxy for cloned
+    # enemies (hodlib/enemyclone.py, hodlib/enemyproxy.py look for them in tools/bin), built fresh from their sources.
+    if subprocess.call(["cmd", "/c", os.path.join(TOOLS, "hodxex", "build.cmd")], cwd=TOOLS, stdin=subprocess.DEVNULL):
+        raise SystemExit("tools/hodxex/build.cmd failed")
+    build_proxy(a.rebuild_proxy)
+    build_wamr_tools(a.wamrc)   # (the compiled WASM tier's tools: tools/bin/wamr, next to the proxy that loads their .aot)
+    shutil.copytree(os.path.join(TOOLS, "bin"), os.path.join(out, "bin"), ignore=shutil.ignore_patterns(PROXY_STAMP))
+    with open(os.path.join(out, STAMP), "w") as f:
+        json.dump(stamp, f)
+    exe = os.path.join(out, "hodtools.exe" if os.name == "nt" else "hodtools")
+    size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
+    print("built %s (%.0f MB in all) in %.0f s" % (exe, size / 1e6, time.time() - t0), flush=True)
+
+
+if __name__ == "__main__":
+    main()

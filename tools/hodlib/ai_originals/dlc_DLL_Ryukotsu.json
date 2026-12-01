@@ -1,0 +1,83 @@
+{
+  "base": "DLL_Ryukotsu",
+  "kind": "dlc",
+  "title": "Ryukotsuki",
+  "summary": [
+    "A dragon-skull skeleton boss with three forms; it waits until a player enters its room, then starts after 1 second.",
+    "Form 1: it walks, hops (often twice in a row), vanishes and reappears elsewhere in its arena, or breathes fire, pausing 0.4 s between moves (0.3 s on Hard).",
+    "At 80% HP it bursts apart and rebuilds itself (form 2): it walks slowly and alternates two fire breaths, high and low.",
+    "At 60% HP it bursts apart again and reforms at its start (form 3): it steps in 16 px jumps, slams the ground, sprays a fan of fire, or rains debris across its arena.",
+    "It picks each move at random, but avoids repeating the last one too often."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "still until a player is in its room (once), then a 1 s delay"
+    },
+    {
+      "name": "form1 choose",
+      "what": "faces the player; repeats a hop once (hops come in pairs), else picks walk / hop / vanish / breath at random, never repeating the last one"
+    },
+    {
+      "name": "walk",
+      "what": "1 s at 60 px/s (90 in the game's fast mode, flag +560) the way it faces, turning back at walls"
+    },
+    {
+      "name": "hop",
+      "what": "180 px/s forward with an upward speed of 300 px/s (about 77 px high); turns back at walls in the air; on landing it stops"
+    },
+    {
+      "name": "vanish",
+      "what": "1.5 s: it flickers and can't be hurt; at 0.75 s it moves to one of 8 fixed x positions of its stage (3724 + n * 62.3)"
+    },
+    {
+      "name": "breath",
+      "what": "stands; at 0.5 s it breathes fire (shot type 11, id 4) from 8 px ahead and 16 px up; 1 s in all"
+    },
+    {
+      "name": "pause",
+      "what": "0.4 s still after every move (0.3 s in fast mode)"
+    },
+    {
+      "name": "burst",
+      "what": "at 80% and at 60% HP: stops, can't be hurt, bursts into pieces with explosions, rebuilds (about 1.5 s + 1.5 s, then 1 s more)"
+    },
+    {
+      "name": "form2",
+      "what": "a 1 s walk at 30 px/s (turning at walls), then two fire breaths, a high one (34 px up) and a low one (17 px up) in random order, each fired 0.25 s in and 1 s long; repeats"
+    },
+    {
+      "name": "form3",
+      "what": "after reforming at its start, facing left: 70% of the time faces the player's way, 30% away, but always faces right while it is left of x 4055 of its stage"
+    },
+    {
+      "name": "form3 moves",
+      "what": "step: two 16 px jumps of position (kept between x 3880 and 4170); slam: a step, then a ground slam (in fast mode a falling object, shot 0/88, drops on the player); fire fan: a step, then a spread of fire (shot 11/4) from 50 px ahead and 130 px up; rain: projectiles (shots 86/88/89) fall at spaced x positions between 3710 and 4180"
+    },
+    {
+      "name": "form3 choice",
+      "what": "after a step (or first): step 10%, slam 40%, fire 25%, rain 25%; after a slam: a second slam 80% (third 10%), else step when left of x 4055, else fire or rain 50/50; after fire: step; after rain: slam or fire by the rain's variant"
+    }
+  ],
+  "script": "# Ryukotsuki (DLL_Ryukotsu): its own AI, written down (docs/research/ai_copies/DLL_Ryukotsu.md). Think 0x8BF11FF8,\n# state +17600 through a jump table (0x8BF01D28): 0 wait 0x8BF13060, 2 form 1 0x8BF13138, 3-4 burst 0x8BF137D0 /\n# 0x8BF13938, 6 form 2 0x8BF13A38, 7-8 burst 0x8BF13EF0 / 0x8BF14030, 10 form 3 0x8BF14140, 11 dying 0x8BF14700\n# (its own death; 1, 5, 9: online waits). HP thresholds from Init 0x8BF11B38: form 2 at 80 % of max HP, form 3 at 60 %.\n# Its shots are its own (not in our shot list): they are written below, switched off.\nstate start:\n    pause = 0.4                 # its numbers (Init's table 0x8BF31188); Hard: shorter pauses, faster walk and hop\n    walk = 59.94\n    hop_vy = -299.7\n    if hard_mode:\n        pause = 0.3\n        walk = 89.91\n        hop_vy = -329.67\n    last = 0\n    hops = 0\n    goto wait\n\nstate wait:                     # state 0: until a player is in its room (once), then 1 s\n    velocity 0, vy\n    if room(player) == room:\n        wait 1\n        goto choose1\n\nstate choose1:                  # form 1: walk, hop (repeated while hops <= 1), vanish or fire breath\n    if hp_percent <= 60:\n        goto burst3\n    if hp_percent <= 80:\n        goto burst2\n    face player\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    if last == 2 and hops <= 1:\n        act = 2\n    else:\n        r = randint(0, 4)\n        if r == last - 1:\n            r = r + 1\n            if r >= 4:\n                r = 0\n        act = r + 1\n    if act == 2:\n        hops = hops + 1\n    else:\n        hops = 0\n    last = act\n    if act == 1:\n        goto walk1\n    if act == 2:\n        goto hop1\n    if act == 3:\n        goto vanish1\n    goto breath1\n\nstate walk1:                    # 1 s at 60 px/s (90 on Hard), turning back at walls\n    if wall_ahead == 1:\n        turn\n        side = -side\n    velocity side * walk / 60, vy\n    if time_in_state >= 1:\n        goto pause1\n\nstate hop1:                     # a hop: 3 x its walk speed forward, up at 300 px/s (330 on Hard)\n    velocity side * walk * 3 / 60, hop_vy / 60\n    wait 0\n    goto hop1_air\n\nstate hop1_air:\n    if wall_ahead == 1:\n        turn\n        side = -side\n    velocity side * walk * 3 / 60, vy\n    if on_ground == 1 and time_in_state > 0.1:\n        velocity 0, vy\n        goto pause1\n\nstate vanish1:                  # flickers for 1.5 s (it reappears at a set spot of its own stage at 0.75 s)\n    velocity 0, vy\n    every 0.05:\n        flick = 1 - flick\n        if flick == 1:\n            hide\n        else:\n            show\n    if time_in_state >= 1.5:\n        show\n        goto pause1\n\nstate breath1:\n    velocity 0, vy\n    wait 0.5\n    # its fire breath (shot type 11, id 4):\n    shoot \"ryukotsuki fire\"\n    wait 0.5\n    goto pause1\n\nstate pause1:\n    velocity 0, vy\n    wait pause\n    goto choose1\n\nstate burst2:                   # at 80 % HP: it bursts apart and rebuilds (1.5 s, rebuild, 1.5 s, stand, 1 s)\n    velocity 0, vy\n    sound 40   # SE_SYS_GET_HEALITEM\n    wait 1.5\n    sound 53   # SE_UNI_BOMB_L\n    wait 1.5\n    sound 53   # SE_UNI_BOMB_L\n    wait 1\n    last = 0\n    hops = 0\n    goto choose2\n\nstate choose2:                  # form 2: a slow walk or one of two fire breaths\n    if hp_percent <= 60:\n        goto burst3\n    face player\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    if last == 2 or last == 3:\n        if hops <= 1:\n            act = 5 - last\n        else:\n            act = 1\n    else:\n        r = randint(0, 3)\n        if r == last - 1:\n            r = r + 1\n            if r >= 3:\n                r = 0\n        act = r + 1\n    if act == 1:\n        hops = 0\n    else:\n        hops = hops + 1\n    last = act\n    if act == 1:\n        goto walk2\n    goto breath2\n\nstate walk2:                    # 1 s at 30 px/s, turning back at walls\n    if wall_ahead == 1:\n        turn\n        side = -side\n    velocity side * 29.97 / 60, vy\n    if time_in_state >= 1:\n        goto pause2\n\nstate breath2:\n    velocity 0, vy\n    wait 0.25\n    # its fire breath (shot type 11, id 4) from 16 px ahead and 34 px up (act 2) or 17 px up (act 3):\n    shoot \"ryukotsuki fire\"\n    wait 0.75\n    goto pause2\n\nstate pause2:\n    velocity 0, vy\n    wait pause\n    goto choose2\n\nstate burst3:                   # at 60 % HP: bursts apart again and reforms at its start, facing left\n    velocity 0, vy\n    sound 40   # SE_SYS_GET_HEALITEM\n    wait 1.5\n    sound 53   # SE_UNI_BOMB_L\n    wait 1.5\n    teleport home\n    face left\n    side = -1\n    last = 1\n    hops = 0\n    goto choose3\n\nstate choose3:                  # form 3: steps, a slam, a fire fan or a rain (weights 1 : 4 : 2.5 : 2.5)\n    if chance(70):\n        face player\n        side = sign(dx(player))\n    else:\n        face away\n        side = -sign(dx(player))\n    if side == 0:\n        side = 1\n    act = 0\n    if last == 4:\n        act = 2\n        if chance(50):\n            act = 3\n    elif last == 3:\n        act = 1\n    elif last == 2:\n        if chance(50):\n            act = 3\n        else:\n            act = 4\n        if hops == 0 and chance(80):\n            act = 2\n        elif hops == 1 and chance(10):\n            act = 2\n    if act == 0:\n        r = randint(0, 1000)\n        if r < 100:\n            act = 1\n        elif r < 500:\n            act = 2\n        elif r < 750:\n            act = 3\n        else:\n            act = 4\n    if act == last:\n        hops = hops + 1\n    else:\n        hops = 0\n    last = act\n    if act == 1:\n        goto step3\n    if act == 2:\n        goto slam3\n    if act == 3:\n        goto fire3\n    goto rain3\n\nstate step3:                    # two 16 px steps (its position jumps), 0.4 s apart\n    velocity 0, vy\n    wait pause\n    teleport side * 16, 0\n    wait pause\n    teleport side * 16, 0\n    goto pause3\n\nstate slam3:                    # a step, then its ground slam\n    velocity 0, vy\n    wait pause\n    teleport side * 16, 0\n    sound 301   # SE_BS_ASH_AIR_FURI\n    # on Hard a falling object (shot type 0, id 88) above the player:\n    shoot \"ryukotsuki rock\"\n    wait 1.5\n    goto pause3\n\nstate fire3:                    # a step, then a fan of fire from 50 px ahead and 130 px up\n    velocity 0, vy\n    wait pause\n    teleport side * 16, 0\n    wait 0.5\n    shoot \"ryukotsuki fire\"\n    wait 1\n    goto pause3\n\nstate rain3:                    # projectiles falling at spaced spots of its stage\n    velocity 0, vy\n    wait 1\n    # shots type 0, ids 86 / 88 / 89:\n    shoot \"ryukotsuki rock\"\n    wait 1\n    goto pause3\n\nstate pause3:\n    velocity 0, vy\n    wait pause\n    goto choose3\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "All its projectiles (fire breath, fire fan, falling rocks, the rain): the copy can't fire them yet, because they are projectiles the AI's shot list doesn't have (written in the script, switched off, until they are added).",
+    "Vanishing: it reappears at set spots of its own arena and can't be hurt meanwhile; the copy flickers in place.",
+    "Bursting apart at 80% and 60% HP: its pieces fly apart with explosions and it can't be hurt while it rebuilds; the copy only waits as long.",
+    "Its arena's fixed positions (where it may step to, the side rule, where the rain falls) are its own stage's; the copy uses its own start point.",
+    "The animations it plays for each move (the copy plays none).",
+    "Online play: the other players' games wait for the host's choices; the copy's choices send nothing."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_Ryukotsu.md (decoded 2026-11-29)",
+    "0x8BF11FF8 think: HP checks (+17688 = 80%, +17692 = 60% of max HP), jump table 0x8BF01D28 over +17600",
+    "0x8BF12360 set state; 0x8BF11B38 Init (speeds table 0x8BF31188: pause 0.4/0.3, walk 59.94/89.91, hop vy -299.7/-329.67, form-2 walk 29.97, step 16; second of each pair with +560 = Hard)",
+    "0x8BF13060 state 0: same room (+545 == +544) once, then 1 s",
+    "0x8BF13138 form 1: choice (hop repeated while count <= 1, else Rand >> 3 & 3 avoiding the last), walk, hop (x3 speed), vanish (x = 3724 + n * 62.2857 at 0.75 s), breath (shot 11/4 at 0.5 s)",
+    "0x8BF137D0 / 0x8BF13938 / 0x8BF129E8 burst and rebuild (1.5 s, anim 2, 1.5 s, anim 3, 1 s); sounds 40 (burst) and 53 (rebuild, twice) through the sound push 0x8BF17378",
+    "0x8BF13A38 form 2: walk 1 s, breaths at 0.5 - 15/59.94 s, 34 / 17 px up, alternation by count",
+    "0x8BF13EF0 / 0x8BF14030 second burst (sound 40), reform at +17704 / +17708 facing left",
+    "0x8BF14140 form 3 choice (weights table 0x8BF01E8C: 1:100, 2:400, 3:250, 4:250 of 1000), 0x8BF14800 16 px step, 0x8BF14858 slam (sound 301), 0x8BF14AE8 / 0x8BF14D08 fire fan, 0x8BF15138 / 0x8BF15210 rain"
+  ]
+}

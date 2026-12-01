@@ -1,0 +1,68 @@
+{
+  "base": "minoHD",
+  "kind": "basegame",
+  "title": "Minotaur",
+  "summary": [
+    "Stands still until a player comes within about 200 px, then starts walking.",
+    "Walks toward the player in heavy surges (it only moves on some frames of its walk), turning to face them as it steps.",
+    "Stops at walls and ledges.",
+    "At the end of each walk cycle it has a 1 in 3 chance to try an attack: it picks one of five at random and uses it only if the player is inside that attack's reach in front of it.",
+    "The five attacks reach 70, 100, 130 or 170 px ahead; one of them also reaches up to 200 px above it (only used when it stands on the ground).",
+    "After an attack it goes back to walking."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "creates a helper object of its own (0x7C bytes), then waits"
+    },
+    {
+      "name": "wait",
+      "what": "stands still until its target is inside a 200 px box around its sprite; then walk animation 0"
+    },
+    {
+      "name": "walk",
+      "what": "walk animation 0; faces its target on stride frames (5-20); moves toward a point at its target, speed building from 10 px/s by 120 px/s each second on the moving frames and reset on others; its own wall/ledge check stops it; each cycle with the target within 200 px: random 1 in 3, then one of five attacks if the target is in that attack's box ahead"
+    },
+    {
+      "name": "attack (state 4)",
+      "what": "animation 10; box 100 px ahead, 50 px up/down; sound, effects and some movement of its own (not fully read)"
+    },
+    {
+      "name": "attack (state 5)",
+      "what": "animation 8; box 100 px ahead, from 200 px above to 100 px below; only when on the ground"
+    },
+    {
+      "name": "attack (state 6)",
+      "what": "animation 4; box 130 px ahead, 100 px up/down"
+    },
+    {
+      "name": "attack (state 7)",
+      "what": "animation 9; box 70 px ahead, 100 px up/down"
+    },
+    {
+      "name": "attack (state 3)",
+      "what": "animation 2 then 3; box 170 px ahead; checks whether it is in the air, makes dust/debris effects and a screen effect (purpose not fully read)"
+    },
+    {
+      "name": "end (states 9, 10)",
+      "what": "entered from a game call (vt+0x88, likely its defeat): switches off its helper object, animation 18, sounds, fades out"
+    }
+  ],
+  "script": "# Minotaur (minoHD): its own think 0x82337A00, states at obj+0xF3A4 (jump table 0x821DF1D0)\nstate wait:                      # its state 1: waits for a player within 200 px (across and up/down)\n    move stop\n    if hit or (players and abs(dx(player)) <= 200 and abs(dy(player)) <= 200):   # (its hurt call wakes it too)\n        anim 0\n        goto walk\n    wait 0.1\n\nstate walk:                      # its state 2: walk animation 0 toward its target\n    face player\n    move toward player 0.5       # stand-in speed: it surges on some frames of its walk animation (see notes)\n    if wall_ahead or ledge_ahead:    # its own check stops it\n        move stop\n    if anim_done:                # each walk cycle, with the player within 200 px: 1 in 3 to try an attack,\n        if abs(dx(player)) <= 200 and abs(dy(player)) <= 200 and chance(33):\n            pick = random(0, 5)  # one of five, each needing the player inside its box in front of it\n            if pick < 1:\n                if facing_player and abs(dx(player)) <= 100 and abs(dy(player)) <= 50:\n                    goto attack_a\n            elif pick < 2:\n                if on_ground and facing_player and abs(dx(player)) <= 100 and dy(player) >= -200 and dy(player) <= 100:\n                    goto attack_b\n            elif pick < 3:\n                if facing_player and abs(dx(player)) <= 130 and abs(dy(player)) <= 100:\n                    goto attack_c\n            elif pick < 4:\n                if facing_player and abs(dx(player)) <= 70 and abs(dy(player)) <= 100:\n                    goto attack_d\n            else:\n                if facing_player and abs(dx(player)) <= 170 and abs(dy(player)) <= 100:\n                    goto attack_e\n        anim 0\n    wait 0.05\n\nstate attack_a:                  # its state 4: animation 10 (box 100 px ahead, 50 px up/down)\n    move stop\n    attack own 2\n    wait 2.6\n    anim 0\n    goto walk\n\nstate attack_b:                  # its state 5: animation 8 (box 100 px ahead, up to 200 px above)\n    move stop\n    attack own 3\n    wait 2.5\n    anim 0\n    goto walk\n\nstate attack_c:                  # its state 6: animation 4 (box 130 px ahead)\n    move stop\n    attack own 4\n    wait 2.2\n    anim 0\n    goto walk\n\nstate attack_d:                  # its state 7: animation 9 (box 70 px ahead)\n    move stop\n    attack 9\n    goto attacking\n\nstate attack_e:                  # its state 3: animation 2, then 3 (box 170 px ahead)\n    move stop\n    attack own 1\n    wait 3.5\n    anim 0\n    goto walk\n\nstate attacking:                 # back to walking (animation 0) when the attack animation ends\n    if anim_done:\n        anim 0\n        goto walk\n    stop\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Its walk: it moves only on some frames of its walk animation, surging from 10 px/s by 120 px/s each second and stopping between; the copy can't tie its speed to animation frames and walks at a steady 30 px/s.",
+    "Its leap, thrust, roar volley and breath are left to its own code (attack own 1 to 4, only beside its own AI); its short melee (state 7) still plays only its animation with its hit boxes.",
+    "It measures its attack reaches from where its picture is drawn; the copy measures from its body, ahead in the way it faces.",
+    "The copy's attack choice comes at the end of the walk animation as its own does, but the copy's animation ends are timed by the engine, not by the game's looping walk."
+  ],
+  "sources": [
+    "0x82337A00 think (jump table 0x821DF1D0, states 0-10)",
+    "0x82337CA0 state 2 walk: frames, speed 10 + 120 px/s each second, attack choice (rand % 3, rand % 5) and boxes via 0x8224EEB8",
+    "0x8233AF50 own wall/ledge check",
+    "0x82339770 vt+0x88 -> state 9; 0x82339728 vt+0x84 -> state 2",
+    "docs/research/ENEMY_AI.md 4.5 (minoHD faces through the face helper; own check sub_8233AF50; airborne add 50)",
+    "vt 0x821E4800: vt+0x4C 0x82336EC8 (its placement: not used, the editor's FLAGS_IGNORED), vt+0x84 0x82339728 -> state 2 (its hurt call), vt+0x88 0x82339770 -> state 9; sounds 118-122 in its attack states (0x823384C4..0x82339140), 171 / 116 in its death (0x82339428..0x82339670)",
+    "docs/research/ai_copies/minoHD.md (2026-11-29)"
+  ]
+}

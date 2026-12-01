@@ -1,0 +1,56 @@
+{
+  "base": "DLL_FCmummy",
+  "kind": "dlc",
+  "title": "R. Mummy Man",
+  "summary": [
+    "Stands still, facing the way it was placed, until a player is in its room.",
+    "Then repeats a fixed cycle: stand 2 seconds, turn (half the time toward the player, otherwise left or right at random), wind up 1 second and throw a bandage straight ahead.",
+    "Then walks 0.5-2 seconds (random) at 50 px/s, turning around at walls and ledges.",
+    "Then stops, winds up 1 second and throws another bandage the way it now faces, and starts the cycle again.",
+    "On Hard it walks twice as fast, pauses 1.5 seconds, walks 0.3-1.5 seconds and throws three bandages fanned upward each time.",
+    "If no player is left in its room it finishes its pause and stands waiting again."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "state 1: standing (animation 0) until a player is in its own room"
+    },
+    {
+      "name": "decide",
+      "what": "state 2: walk time random 0.5-2 s (0.3-1.5 s on Hard); next side: 50% toward the player, 25% right, 25% left; with no player in its room the pause leads back to wait"
+    },
+    {
+      "name": "pause",
+      "what": "state 7: stands (animation 0) for 2 s (1.5 s on Hard); online the guest waits for the host's command here"
+    },
+    {
+      "name": "throw",
+      "what": "state 4: turns to the chosen side, animation 2 for 1 s, then throws one bandage (three fanned upward on Hard)"
+    },
+    {
+      "name": "walk",
+      "what": "state 3: animation 1, 50 px/s (100 on Hard) the way it faces; turns at a wall or where the floor ends; for the walk time"
+    },
+    {
+      "name": "throw again",
+      "what": "state 5: stops, animation 2 for 1 s, throws one more bandage, then decides again"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 6: stops, its picture hidden, gravity off, until its death animation part ends; then it is removed"
+    }
+  ],
+  "script": "# R. Mummy Man (DLL_FCmummy): its own AI, written down (docs/research/ai_copies/DLL_FCmummy.md). Think 0x88B91BA8,\n# state +17600: 0 start, 1 wait, 2 decide 0x88B922F0, 7 pause 0x88B91FF8, 4 throw 0x88B91F38, 3 walk 0x88B91DD0,\n# 5 throw again (inline), 6 dying (its own). Its bandage is shot (0, 76) of Origins, not one of our shots yet: the\n# shoot lines are comments until it is added. It faces the way it was placed; it has no sounds of its own.\nstate wait:                         # state 1: standing (animation 0) until a player is in its room\n    move stop\n    anim 0\n    goto waiting\n\nstate waiting:\n    if players and room(player) == room:\n        goto decide\n\nstate decide:                       # state 2 (and state 1's wake): the walk time, the side, then the pause\n    next = 4                        # (the command after the pause: 4 throw)\n    if not (players and room(player) == room):\n        next = 1                    # no player in its room: back to waiting, after the pause\n    walk_time = random(0.5, 2)\n    if hard_mode:\n        walk_time = random(0.3, 1.5)\n    side = 0                        # 50 % toward the player, else right or left (50/50)\n    if randint(0, 10000) >= 5000:\n        side = 1\n        if randint(0, 10000) >= 5000:\n            side = 2\n    goto pause\n\nstate pause:                        # state 7: stands (animation 0) for 2 s (1.5 s on Hard)\n    move stop\n    anim 0\n    if hard_mode:\n        wait 1.5\n    else:\n        wait 2\n    if next == 1:\n        goto wait\n    goto throw\n\nstate throw:                        # state 4: turns to the side, animation 2 for 1 s, a bandage straight ahead\n    move stop\n    if side == 0:\n        face player\n    elif side == 1:\n        face right\n    else:\n        face left\n    anim 2\n    wait 1\n    shoot \"mummy bandage\" angle 0          # (its shot (0, 76); on Hard also angle 17 and angle 31)\n    if hard_mode:\n        shoot \"mummy bandage\" angle 17\n        shoot \"mummy bandage\" angle 31\n    goto walk\n\nstate walk:                         # state 3: animation 1, 50 px/s (100 on Hard) the way it faces, for the walk time\n    anim 1\n    goto walking\n\nstate walking:\n    if hard_mode:\n        move forward 1.667\n    else:\n        move forward 0.833\n    if wall_ahead == 1 or ledge_ahead == 1:    # its own turn: a wall on that side, or no floor ahead\n        turn\n    if time_in_state >= walk_time:\n        goto throw_again\n\nstate throw_again:                  # state 5: stops, animation 2 for 1 s, another bandage the way it now faces\n    move stop\n    anim 2\n    wait 1\n    shoot \"mummy bandage\" angle 0   # (on Hard also angle 17 and angle 31)\n    if hard_mode:\n        shoot \"mummy bandage\" angle 17\n        shoot \"mummy bandage\" angle 31\n    goto decide\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its bandage: the copy does not throw it yet, because the bandage is not in our list of projectiles; the throws are written down in its AI and switch on once the bandage is added.",
+    "With several players it picks the nearest player in its room; the copy turns toward the player the game gives it (the nearest one).",
+    "Online play: the host's mummy decides and sends each command to the other players' games; the copy's choices send nothing, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCmummy.md (decoded 2026-11-29: states 0-7, the decision, the pause, the walk, the bandage request)",
+    "0x88B91BA8 think, state +17600 (bdzf chain); 0x88B922F0 decision (wake: rooms +545 == +544); 0x88B927D8 target; 0x88B929D0 side of the target",
+    "0x88B91FF8 state 7: +17696 (2 s, 1.5 s with s16, set in Init 0x88B917E8); 0x88B91F38 state 4; 0x88B91DD0 state 3 (wall probes +608/+612, floor +600, turn 0x88B92BF0); think inline state 5",
+    "0x88B92AB0 bandage: 60-byte request (type 0, id 76, extra 1, flags 0x4000000A, y - 24; directions (1, 0), (1, -0.3), (1, -0.6)), pushed by 0x88B94860; dllshotSoulFCmummy reports (0, 76)"
+  ]
+}

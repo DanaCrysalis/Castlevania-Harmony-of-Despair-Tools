@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Packs</title>
+<link rel="stylesheet" href="/static/editor.css">
+<link rel="stylesheet" href="/static/music.css">
+</head>
+<body class="mp">
+<header class="mp-top">
+  <b class="mp-title">Music packs</b>
+  <span class="muted small">DLC that adds music tracks (.hodmusic): the Mod Loader installs it</span>
+  <span class="grow"></span>
+  <button id="mp-new">New pack</button>
+  <label class="btn-like" title="Convert an older music pack: its Xbox content file (as shared, often with no extension) or a zip holding it">Convert older pack…<input type="file" id="mp-convert" hidden></label>
+  <label class="btn-like" title="Convert an older music pack that is already unpacked (a folder holding 000info and data)">Convert folder…<input type="file" id="mp-convert-dir" webkitdirectory hidden></label>
+  <a href="/" class="small">Level editor</a>
+  <a href="/enemies" class="small">Enemy Maker</a>
+  <a href="/hodmods" class="small">HoD Mods</a>
+  <div id="mp-progress" class="mp-progress hidden" role="status" aria-live="polite">
+    <div class="mp-bar"><span id="mp-bar-fill"></span></div><span id="mp-progress-text" class="small"></span>
+  </div>
+</header>
+<main class="mp-main">
+  <aside class="mp-list">
+    <div class="mp-h">Your packs <span class="muted small" id="mp-count"></span></div>
+    <ul id="mp-drafts"></ul>
+    <div class="mp-h">Exported</div>
+    <ul id="mp-exports" class="small"></ul>
+    <p class="muted small mp-help">
+      A music pack adds tracks to the game's music list, and levels made in the editor can use them as stage or boss
+      music. <b>Export</b> writes a .hodmusic file; add it to the <b>Mod Loader</b> to install it.<br><br>
+      <b>Sound quality:</b> the game's own music is XMA (compressed, 48 kHz stereo). Converted packs keep their XMA
+      tracks as they are. Tracks imported here from MP3/WAV are stored uncompressed (PCM), which must be down-sampled
+      to fit the game's sound memory, so long tracks sound muffled. See the import box for XMA.
+    </p>
+  </aside>
+  <section class="mp-edit" id="mp-edit">
+    <div class="mp-empty muted" id="mp-empty">Make a new pack, or convert an older one.</div>
+    <div id="mp-form" class="hidden">
+      <div class="mp-row"><label>Title <input id="mp-title" maxlength="60" size="34"></label>
+        <label>Author <input id="mp-author" maxlength="60" size="20"></label>
+        <span class="grow"></span>
+        <button id="mp-delete" class="danger" title="Delete this pack draft (exported files stay)">Delete</button></div>
+      <div class="mp-row"><label class="wide">Description <input id="mp-summary" maxlength="400"></label></div>
+      <div class="mp-row muted small" id="mp-from"></div>
+      <table class="mp-tracks">
+        <thead><tr><th>#</th><th>Title in the game</th><th>Music name</th><th>Length</th><th>Sound</th><th>Loop &amp; volume</th><th></th></tr></thead>
+        <tbody id="mp-tracks"></tbody>
+      </table>
+      <div id="mp-warn" class="mp-warn small"></div>
+      <div class="mp-box">
+        <div class="mp-h">Add tracks</div>
+        <div class="mp-row"><select id="mp-lib" title="Tracks in your music library (the level editor's Import music…)"></select>
+          <button id="mp-lib-add">Add from library</button></div>
+        <div class="mp-row">
+          <input type="file" id="mu-file" accept=".mp3,.ogg,.oga,.wav,.flac,.m4a,.aac,.opus,.wma,.ac3,.mid,.midi">
+          <input id="mu-title" placeholder="Title" maxlength="60" size="24">
+          <label class="small" id="mu-xma-l" title="Encode to XMA with XACT or xma2encode: 48 kHz stereo, compressed like the game's own music"><input type="checkbox" id="mu-xma" checked> XMA</label>
+          <select id="mu-preset" title="Uncompressed (PCM): the quality that fits the game's sound memory"></select>
+          <label class="small"><input type="checkbox" id="mu-loop" checked> loops</label>
+          <label class="small" title="Volume gain for the import, in dB: the game's own music is mastered loud. Heard in the preview as it will be imported.">Gain
+            <input type="range" id="mu-gain" min="-12" max="24" step="0.5" value="0">
+            <input type="number" id="mu-gain-n" min="-40" max="40" step="0.5" value="0" class="mu-num"> dB</label>
+          <select id="mu-sf" class="hidden" title="How a MIDI file sounds: a SoundFont, or the built-in synth"></select>
+          <button id="mu-import">Import and add</button>
+        </div>
+        <div class="mp-row small" id="mu-ref"></div>
+        <div class="mp-row small" id="mu-loud"></div>
+        <div id="mu-loopedit"></div>
+        <div class="mp-row small" id="mu-ffmpeg"></div>
+        <div class="mp-row small" id="mu-enc"></div>
+        <div class="mp-row small" id="mx-xact"></div>
+        <div class="mp-row">
+          <label class="btn-like small" title="A track built with Microsoft's XNA Game Studio / XACT tools for Xbox 360 (its .xwb wave bank), or an .xma file from xma2encode">Import XMA track (.xwb / .xma)…<input type="file" id="mx-file" accept=".xwb,.xma,.wav" hidden></label>
+          <input id="mx-title" placeholder="Title (else the file name)" maxlength="60" size="24">
+          <label class="small"><input type="checkbox" id="mx-loop" checked> loops</label>
+        </div>
+        <div class="small muted" id="mu-msg"></div>
+        <p class="small muted">Imports go into your music library too (usable by levels).</p>
+      </div>
+      <div class="mp-row mp-export">
+        <button id="mp-export" class="primary">Export .hodmusic</button>
+        <span id="mp-export-msg" class="small"></span>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="mp-status"><span id="mp-status" class="small"></span><label class="small mp-master" title="How loud previews play here (listening only: imports are not changed)">Volume <input type="range" id="mp-master" min="0" max="100" value="80"></label><span class="mp-credit small muted">Original idea by Jonblu (Discord: galaxybluejohn) from the HarmonyRecomp Discord server</span><audio id="mp-audio" controls preload="none"></audio></footer>
+<script src="/static/loopedit.js"></script>
+<script src="/static/music.js"></script>
+</body>
+</html>

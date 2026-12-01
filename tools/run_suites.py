@@ -1,0 +1,344 @@
+"""Runs the in-page browser suites (tools/editor/static/tests/*.js) headlessly, one command.
+
+  .venv/Scripts/python.exe -I tools/run_suites.py                 every suite
+  .venv/Scripts/python.exe -I tools/run_suites.py shapes cereopen  only suites whose name contains one of the words
+  options: --timeout SECONDS (per suite, default 180)   --list   --no-py (skip the Python suites)
+
+It starts the Level Editor server on a free port and headless Edge (CDP), loads a fresh page for each suite
+("/" for most, "/music", "/hodmods?mod=nathan" for those), evaluates the suite file and reads its own result (a list of
+[name, ok, detail], the "name: n/m passed" text, or {passed, failed, failures}). Two Python suites run too:
+tests/musicpacks_api.py (against the editor server) and hodlib/test_modview_page.py (starts the Mod Loader itself;
+that one also checks the HoD Mods page on the Mod Loader's server). Suites that need the player's game files
+(paths.json) are skipped with a note when there are none. Every process it starts is stopped by its own PID.
+Exit code 1 on any failure or timeout; the report goes to work/suite_report.txt. Suites share projects/ on disk,
+so they run one after the other; don't run two runners at once, and don't use the editor server on the same checkout
+for something else meanwhile (the suites write and remove throwaway projects).
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+TESTS = os.path.join(HERE, "editor", "static", "tests")
+sys.path.insert(0, os.path.join(ROOT, "docs", "start_here", "enemy_maker_scripts"))
+from cdpshot import WS, EDGE  # noqa: E402
+
+PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
+if not os.path.isfile(PY):
+    PY = sys.executable
+
+PAGES = {"musictab": "/music", "hodmods": "/hodmods?mod=nathan"}
+# suites that don't open suite_ch1 but still read the player's game files
+NEEDS_GAME = {"enemylib", "customenemies", "catacombs", "clonekit", "previewgame"}
+SKIP_ALWAYS = {"testlevel": "helper: makes projects/suite_ch1.json; every level suite runs it first"}
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def wait_for(url, tries=240):
+    for _ in range(tries):
+        try:
+            return urllib.request.urlopen(url, timeout=5).read()
+        except Exception:  # noqa: BLE001
+            time.sleep(0.5)
+    return None
+
+
+def stop(p):
+    if p and p.poll() is None:
+        if os.name == "nt":   # (the whole tree: a Python suite starts servers and Edge of its own)
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        p.terminate()
+        try:
+            p.wait(10)
+        except Exception:  # noqa: BLE001
+            p.kill()
+
+
+def have_game():
+    try:
+        with open(os.path.join(ROOT, "paths.json"), encoding="utf-8") as f:
+            gd = json.load(f).get("game_data")
+    except Exception:  # noqa: BLE001
+        gd = None
+    return bool(gd) and os.path.isdir(os.path.join(gd, "data"))
+
+
+def normalize(val):
+    """-> (passed, failed, [failure lines]) from whatever the suite returned, or None if unreadable."""
+    if isinstance(val, str):
+        try:
+            val = json.loads(val)
+        except ValueError:
+            m = re.search(r"(\d+)/(\d+)", val)
+            if not m:
+                return None
+            lines = [l for l in val.splitlines() if l.startswith("FAIL")]
+            p, t = int(m.group(1)), int(m.group(2))
+            return p, t - p, lines
+    if isinstance(val, list):
+        bad = [v for v in val if not v[1]]
+        return len(val) - len(bad), len(bad), ["FAIL %s: %s" % (v[0], str(v[2] if len(v) > 2 else "")[:300]) for v in bad]
+    if isinstance(val, dict) and "passed" in val:
+        fl = val.get("failures") or []
+        return val["passed"], val.get("failed", len(fl)), ["FAIL %s" % (json.dumps(f)[:300]) for f in fl]
+    return None
+
+
+class Browser:
+    def __init__(self):
+        self.edge = None
+        self.ws = None
+        self.profile = None
+
+    def start(self):
+        self.close()
+        self.profile = tempfile.mkdtemp(prefix="hodsuites-")
+        dbg = free_port()
+        exe = next(b for b in EDGE if os.path.isfile(b))
+        # (no click ever comes headless: without the autoplay switch an AudioContext stays suspended and audio.play()
+        # is refused, so the music previews never run; muted, so a run makes no sound)
+        self.edge = subprocess.Popen([exe, "--headless=new", "--disable-gpu", "--remote-debugging-port=%d" % dbg,
+                                      "--autoplay-policy=no-user-gesture-required", "--mute-audio",
+                                      "--user-data-dir=" + self.profile, "--window-size=1400,900", "about:blank"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        t = None
+        for _ in range(150):
+            try:
+                t = next(x for x in json.load(urllib.request.urlopen("http://127.0.0.1:%d/json/list" % dbg, timeout=2))
+                         if x.get("type") == "page")
+                break
+            except Exception:  # noqa: BLE001
+                time.sleep(0.2)
+        if not t:
+            raise RuntimeError("Edge did not start")
+        self.ws = WS(t["webSocketDebuggerUrl"])
+        self.ws.call("Page.enable")
+
+    def close(self):
+        if self.ws:
+            try:
+                self.ws.s.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.ws = None
+        stop(self.edge)
+        self.edge = None
+        if self.profile:
+            shutil.rmtree(self.profile, ignore_errors=True)
+            self.profile = None
+
+    def ev(self, expr, timeout):
+        self.ws.s.settimeout(timeout)
+        return self.ws.call("Runtime.evaluate", expression=expr, awaitPromise=True, returnByValue=True)
+
+    def load(self, url, editor):
+        self.ws.s.settimeout(60)
+        self.ws.call("Page.navigate", url=url)
+        ready = ("typeof S !== 'undefined' && !!S.ready" if editor else
+                 "typeof openMod === 'function' && document.querySelectorAll('#hv-tree .row').length > 0" if "/hodmods" in url
+                 else "document.readyState === 'complete'")
+        for _ in range(300):
+            time.sleep(0.2)
+            try:
+                if self.ev(ready, 30).get("result", {}).get("value"):
+                    return
+            except Exception:  # noqa: BLE001
+                pass
+        raise RuntimeError("page did not load: " + url)
+
+
+def remove_created(val):
+    """Deletes the throwaway files a suite lists in its "created files (delete after the test)" row (full.js: its level,
+    tileset and background), so the next run doesn't refuse over them. Only paths inside projects/ or tilesets/."""
+    keep_in = [os.path.realpath(os.path.join(ROOT, d)) for d in ("projects", "tilesets")]
+    if isinstance(val, dict) and isinstance(val.get("created"), list):   # (a suite that returns {passed, failed, ...}
+        # names the levels it saved: projects/<name>.json, only plain names)
+        for name in val["created"]:
+            if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_\-]{1,60}", name):
+                for ext in (".json", ".json.bak"):
+                    p = os.path.realpath(os.path.join(ROOT, "projects", name + ext))
+                    if p.startswith(keep_in[0] + os.sep) and os.path.isfile(p):
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+        return
+    if not isinstance(val, list):
+        return
+    for row in val:
+        if not (isinstance(row, list) and len(row) > 2 and str(row[0]).startswith("created files")):
+            continue
+        for rel in str(row[2] or "").split(","):
+            rel = rel.strip().replace("\\", "/")
+            if not rel:
+                continue
+            for cand in (os.path.join(ROOT, rel), os.path.join(ROOT, "projects", rel)):
+                full = os.path.realpath(cand)
+                if not any(full.startswith(k + os.sep) for k in keep_in) or not os.path.exists(full):
+                    continue
+                if os.path.isdir(full):
+                    shutil.rmtree(full, ignore_errors=True)
+                else:
+                    try:
+                        os.remove(full)
+                    except OSError:
+                        pass
+                break
+
+
+def run_js(br, base, name, timeout):
+    path = PAGES.get(name, "/")
+    br.load(base + path, path == "/")
+    with open(os.path.join(TESTS, name + ".js"), encoding="utf-8") as f:
+        src = f.read()
+    r = br.ev(src, timeout)
+    if "exceptionDetails" in r:
+        d = r["exceptionDetails"]
+        return "ERROR", "exception: " + str((d.get("exception") or {}).get("description") or d.get("text"))[:400], []
+    remove_created(r.get("result", {}).get("value"))
+    n = normalize(r.get("result", {}).get("value"))
+    if n is None:
+        return "ERROR", "unreadable result: " + str(r.get("result"))[:300], []
+    p, f, lines = n
+    return ("PASS" if f == 0 and p > 0 else "FAIL"), "%d/%d passed" % (p, p + f), lines
+
+
+def run_py(args, timeout):
+    p = subprocess.Popen([PY, "-I"] + args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace")
+    try:
+        out, _ = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", "no result in %ds" % timeout, []
+    finally:
+        stop(p)   # (tree kill; a no-op when it already ended)
+    tail = [l for l in out.splitlines() if l.strip()]
+    lines = [l for l in tail if l.startswith("FAIL") or l.startswith("   FAIL")]
+    summ = tail[-1][:120] if tail else "(no output)"
+    return ("PASS" if p.returncode == 0 else "FAIL"), summ, lines
+
+
+def main():
+    argv = sys.argv[1:]
+    timeout, words, no_py, listing = 180, [], False, False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--timeout":
+            timeout = int(argv[i + 1])
+            i += 1
+        elif a == "--no-py":
+            no_py = True
+        elif a == "--list":
+            listing = True
+        else:
+            words.append(a.lower())
+        i += 1
+    names = sorted(f[:-3] for f in os.listdir(TESTS) if f.endswith(".js"))
+    pys = [] if no_py else [("py:musicpacks_api", None), ("py:test_modview_page", None)]
+    pick = lambda n: not words or any(w in n.lower() for w in words)  # noqa: E731
+    names = [n for n in names if pick(n)]
+    pys = [p for p in pys if pick(p[0])]
+    if not names and not pys:
+        print("no suite matches: " + " ".join(words))
+        return 1
+    if listing:
+        print("\n".join(names + [p[0] for p in pys]))
+        return 0
+    game = have_game()
+    results = []   # (name, status, summary, failure lines)
+    ep = free_port()
+    server = None
+    br = Browser()
+    t0 = time.time()
+    try:
+        todo = []
+        for n in names:
+            if n in SKIP_ALWAYS:
+                results.append((n, "SKIP", SKIP_ALWAYS[n], []))
+                continue
+            with open(os.path.join(TESTS, n + ".js"), encoding="utf-8") as f:
+                needs = "testlevel.js" in f.read() or n in NEEDS_GAME
+            if needs and not game:
+                results.append((n, "SKIP", "needs the player's game files (paths.json has none)", []))
+            else:
+                todo.append(n)
+        if todo or pys:
+            server = subprocess.Popen([PY, "-I", os.path.join(HERE, "editor", "server.py"), "--port", str(ep)], cwd=ROOT,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not wait_for("http://127.0.0.1:%d/" % ep):
+                print("the editor server did not start")
+                return 1
+        base = "http://127.0.0.1:%d" % ep
+        if todo:
+            br.start()
+        for n in todo:
+            t = time.time()
+            try:
+                st, summ, lines = run_js(br, base, n, timeout)
+            except socket.timeout:
+                st, summ, lines = "TIMEOUT", "no result in %ds" % timeout, []
+                try:
+                    br.start()   # (the page may be stuck: a fresh browser)
+                except Exception:  # noqa: BLE001
+                    pass
+            except Exception as e:  # noqa: BLE001
+                st, summ, lines = "ERROR", "%s: %s" % (type(e).__name__, str(e)[:300]), []
+                try:
+                    br.start()
+                except Exception:  # noqa: BLE001
+                    pass
+            results.append((n, st, summ, lines))
+            print("%-8s %-22s %s  (%.0fs)" % (st, n, summ, time.time() - t), flush=True)
+            for l in lines[:8]:
+                print("           " + l[:300], flush=True)
+        for label, _ in pys:
+            t = time.time()
+            if label == "py:musicpacks_api":
+                ex = os.path.join(ROOT, "examples", "CVHD Blue Custom Music Pack 1 V2.zip")
+                if not os.path.isfile(ex):
+                    results.append((label, "SKIP", "needs examples/CVHD Blue Custom Music Pack 1 V2.zip", []))
+                    print("SKIP     %-22s needs the example music pack" % label)
+                    continue
+                res = run_py([os.path.join(TESTS, "musicpacks_api.py"), str(ep)], timeout)
+            else:
+                res = run_py([os.path.join(HERE, "hodlib", "test_modview_page.py")], timeout)
+            results.append((label,) + res)
+            print("%-8s %-22s %s  (%.0fs)" % (res[0], label, res[1], time.time() - t), flush=True)
+            for l in res[2][:8]:
+                print("           " + l[:300], flush=True)
+    finally:
+        br.close()
+        stop(server)
+    bad = [r for r in results if r[1] in ("FAIL", "ERROR", "TIMEOUT")]
+    skipped = [r for r in results if r[1] == "SKIP"]
+    ran = len(results) - len(skipped)
+    head = "%d suites: %d passed, %d failed, %d skipped (%.0fs)" % (len(results), ran - len(bad), len(bad), len(skipped), time.time() - t0)
+    print(head)
+    os.makedirs(os.path.join(ROOT, "work"), exist_ok=True)
+    with open(os.path.join(ROOT, "work", "suite_report.txt"), "w", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M") + "  " + head + "\n")
+        for n, st, summ, lines in results:
+            f.write("%-8s %-24s %s\n" % (st, n, summ))
+            for l in lines[:20]:
+                f.write("           " + l[:400] + "\n")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

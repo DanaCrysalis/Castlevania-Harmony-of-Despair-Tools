@@ -1,0 +1,559 @@
+// bh_strike.h: attack areas, the guard box and the nearest enemy (SHIELD_ROD_BEHAVIOUR_PLAN.md parts G and H),
+// included by bh_api.h inside namespace bh after bh_net.h. Lua:
+//   hod.strike{owner = p, x, y, hw, hh, power [, elements = bits, repeat = s, key = 0-3, life = s, regions = bool]}
+//     -> strike or nil: an attack area the game resolves as its own (shieldrod.h's hit/area_hit: the game's collider
+//     alloc/init/submit, its methods the proxy's thunks): centre (x, y), half sizes hw, hh (1-4096 px), power (the
+//     damage the game takes: > 0, ≤ 1e6; the mod applies its own formula), elements (hod.elements bits), repeat (the
+//     game's repeat-hit window, 0-2 s, default 1; written ["repeat"] = s: a Lua keyword), key (strikes with one key share the target's repeat immunity;
+//     default none), life (0.01-0.5 s, default 0.12), regions (clip to the stage and make one per collision region,
+//     as area_hit). p this machine's live player (strikes hit only on the caster's machine); a game call (nil outside
+//     a hook that runs game code here, or off the stage); at most 768 live per mod (nil past it).
+//     DSS G5 (spec v0.3 A, §D): `team = "ally"` with power -1e6 to < 0 (team "player", the default, takes power > 0):
+//     the game's negative-damage player attack (Uranus+Unicorn's, Charlotte's Heal): enemies' damage (82227B70)
+//     rejects it; another player's hurt query (8244B018 -> 8244BF10) turns it into the game's recovery (8244E268) on
+//     the machine that owns that player; the owner's own query skips it (heal the caster with hod.heal). An ally strike
+//     may be made for a remote owner too (the replay: the ally's machine holds the collider that heals it); no
+//     elements, no target; strike_touched stays false.
+//   hod.strike_touched(s) -> bool: its attack resolve met an enemy's hurt record (shieldrod.h's knight.touched).
+//   The hit event's 5th argument is the strike, and its attacker the strike's owner, when the hit was a strike's.
+//   A strike is live while its slot's generation matches, its mod is on and its owner alive (the thunks check).
+//   hod.guard_box(p) -> l, t, r, b (world) or nil: the guard rectangle the game registered for p's held shield (823C4C40
+//     from its guard helper, as shieldrod.h's observe_guard; mirrored after a turn), while p's guard hand is set.
+//   hod.nearest_enemy(x, y, r) -> enemy, ex, ey or nil: the enemy shape centre nearest (x, y) within r (≤ 2000 px)
+//     among those the game registered in the last 250 ms (shieldrod.h's closest_enemy).
+//   hod.strike's `target = enemy` and `min_y = n` (Familiars G11; not with regions): the strike is not submitted when
+//     made; at each prepare (the game's collision step) it looks for the target's nearest box (G3's table) that meets
+//     the point (x, y) grown by hw, hh, the box's top clipped at min_y (a guarding box only when the enemy has no other),
+//     re-centres on the box's aim point (a rect: the point clamped 8 px inside; a circle or quad: its centre) and
+//     submits; none found: it waits, up to its life. A stale target makes no strike (nil).
+//   hod.enemy_boxes{x, y, hw, hh [, enemy = e]} -> array (<= 64, nearest first) of {enemy, x0, y0, x1, y1, kind, guard,
+//     part} (Familiars G3): the enemy hurt shapes registered in the last 100 ms whose bounds meet the box (with enemy:
+//     that enemy's, wherever they are); kind "rect" | "circle" | "quad"; guard the record's guard bit; part a small
+//     integer (1-255) stable from frame to frame for one body part. Dead enemies (+0x17) left out. hw, hh 0-4096.
+//   hod.owned(p, item) / hod.owned(p, kind, index) -> count or nil (Familiars G5): the copies in this machine's save
+//     inventory (the byte >> 4); p must be this machine's player; nil for a remote player or an item that doesn't exist.
+//   These hooks are installed only for mods whose Lua source names them (or WASM imports them), at boot (the box
+//   table: a source naming enemy_boxes, or naming both strike and target).
+// WASM: strike(p, f64 x, y, hw, hh, power, i32 elements, f64 repeat, i32 key (-1 none), f64 life, i32 regions) -> i32
+//   handle (0 none; power < 0: an ally strike (G5), elements 0); strike_touched(h) -> i32; guard_box(p, f64* dst4) -> i32 1 / 0; nearest_enemy(f64 x, y, r,
+//   f64* dst2) -> i32 handle (0 none); strike_target(p, f64 x, y, hw, hh, power, i32 elements, f64 repeat, i32 key,
+//   f64 life, i32 enemy, f64 min_y (-inf none)) -> i32 handle (0 none); enemy_boxes(f64 x, y, hw, hh, i32 enemy (0 any),
+//   f64* dst, i32 max <= 64) -> i32 count (8 f64 a box: enemy, x0, y0, x1, y1, kind 1-3, guard 1/0, part);
+//   owned(p, kind (-1: index is the item id), index) -> i32 count (-1 nil).
+#pragma once
+// (included by bh_api.h inside namespace bh)
+
+static const int kMaxStrikeSlots = 2048, kStrikesPerMod = 768;   // (Fire: ~228 areas a 6-frame pulse, 3 pulses live)
+struct StrikeSlot {
+  uint32_t gen;        // (20 bits; bumped at each use)
+  uint16_t mod;
+  const Mod* modp;   // (its off flag: the thunks' liveness)
+  bool used;
+  bool touched;
+  uint32_t owner;      // the owner's guest object
+  uint64_t h;          // its K_STRIKE handle
+  uint64_t until_ms;   // live until (its life, then the slot may be reused)
+  float life;
+};
+static StrikeSlot g_strikes[kMaxStrikeSlots];
+static const int kMaxEnemyBoxes = 64;   // (hod.enemy_boxes: at most 64 boxes a call)
+static SRWLOCK g_strike_lk = SRWLOCK_INIT;
+static std::atomic<bool> g_wants_strikes{false}, g_wants_guard{false}, g_wants_targets{false};   // (set at load)
+static std::atomic<bool> g_wants_boxes{false};   // (G3/G11: the box table at 823C4C40; set at load)
+
+static inline uint32_t strike_packed(uint32_t slot, uint32_t gen) { return slot << 20 | (gen & 0xFFFFF); }
+
+// The request the bridge makes colliders from (features.h behaviour_game_strike)
+struct StrikeReq {
+  uint32_t owner;
+  float x, y;
+  int32_t hw, hh;
+  float power;
+  uint32_t elements;
+  float repeat;
+  int32_t key;   // -1 none
+  float life;
+  bool regions;
+  uint32_t packed;   // the collider's tag: slot << 20 | generation
+  uint32_t target = 0;       // G11: the target enemy's guest object (0 none); never with regions
+  float min_y = -INFINITY;   // G11: the target box's top is clipped here
+  bool ally = false;         // G5: team "ally" (power < 0: heals other players); the owner may be remote
+};
+
+// A slot for mod m (the lock held): a free one, or one whose time is over (its handle released). -1: the mod's 768 are
+// live, or none is free
+static int strike_slot_take(uint16_t mod, uint64_t now) {
+  int live = 0, free_at = -1;
+  for (int i = 0; i < kMaxStrikeSlots; i++) {
+    StrikeSlot& s = g_strikes[i];
+    if (s.used && now > s.until_ms) {
+      handle_release(g_handles, s.h, now);
+      s.used = false;
+    }
+    if (s.used && s.mod == mod) live++;
+    if (!s.used && free_at < 0) free_at = i;
+  }
+  return live >= kStrikesPerMod ? -1 : free_at;
+}
+
+// The thunks' check (any game thread): the strike behind a collider's tag is live for owner; its life in *life
+static bool strike_live(uint32_t packed, uint32_t owner, float* life) {
+  uint32_t slot = packed >> 20;
+  if (slot >= (uint32_t)kMaxStrikeSlots) return false;
+  AcquireSRWLockShared(&g_strike_lk);
+  const StrikeSlot& s = g_strikes[slot];
+  bool ok = s.used && (s.gen & 0xFFFFF) == (packed & 0xFFFFF) && s.owner == owner && s.modp &&
+            !s.modp->off.load(std::memory_order_relaxed);
+  if (ok && life) *life = s.life;
+  ReleaseSRWLockShared(&g_strike_lk);
+  return ok;
+}
+static void strike_touch(uint32_t packed) {
+  uint32_t slot = packed >> 20;
+  if (slot >= (uint32_t)kMaxStrikeSlots) return;
+  AcquireSRWLockExclusive(&g_strike_lk);
+  StrikeSlot& s = g_strikes[slot];
+  if (s.used && (s.gen & 0xFFFFF) == (packed & 0xFFFFF)) s.touched = true;
+  ReleaseSRWLockExclusive(&g_strike_lk);
+}
+// The handle of the strike behind a tag, or 0 (the hit event's 5th argument)
+static uint64_t strike_handle_of(uint32_t packed) {
+  uint32_t slot = packed >> 20;
+  if (slot >= (uint32_t)kMaxStrikeSlots) return 0;
+  AcquireSRWLockShared(&g_strike_lk);
+  const StrikeSlot& s = g_strikes[slot];
+  uint64_t h = s.used && (s.gen & 0xFFFFF) == (packed & 0xFFFFF) ? s.h : 0;
+  ReleaseSRWLockShared(&g_strike_lk);
+  return h;
+}
+// stage_start / stage_end: every strike goes (their colliders die at their next prepare)
+static void strikes_clear() {
+  uint64_t now = now_ms();
+  AcquireSRWLockExclusive(&g_strike_lk);
+  for (StrikeSlot& s : g_strikes)
+    if (s.used) handle_release(g_handles, s.h, now), s.used = false;
+  ReleaseSRWLockExclusive(&g_strike_lk);
+}
+
+// The whole strike after phase 1: owner check, a slot and its handle, the game's colliders. Returns the handle or 0
+static uint64_t strike_now(Mod& m, uint64_t ph, StrikeReq r, uint64_t target_h = 0) {
+  if (target_h && !(r.target = enemy_guest(target_h))) return 0;   // (G11: a stale target makes no strike)
+  int32_t owner = -1;
+  uint32_t g = player_guest(ph, &owner);
+  double local = 0, alive = 0;
+  if (!g || !game_field(g, PF_LOCAL, &local) || (local != 1 && !r.ally) || !game_field(g, PF_ALIVE, &alive) ||
+      alive != 1)   // (G5: an ally strike for a remote owner too, the replay that heals this machine's player)
+    return 0;
+  ThreadState* t = ts();
+  if (!g_game.strike || !t->game_ctx || !t->game_base || t->broken) return 0;
+  uint64_t now = now_ms();
+  AcquireSRWLockExclusive(&g_strike_lk);
+  int slot = strike_slot_take(m.index, now);
+  uint64_t h = 0;
+  if (slot >= 0) {
+    StrikeSlot& s = g_strikes[slot];
+    s.gen = (s.gen + 1) & 0xFFFFF;
+    if (!s.gen) s.gen = 1;
+    r.packed = strike_packed((uint32_t)slot, s.gen);
+    h = handle_make(g_handles, K_STRIKE, m.index, owner, r.packed, now);
+    if (h) {
+      s.used = true, s.touched = false, s.mod = m.index, s.modp = &m, s.owner = g, s.h = h, s.life = r.life;
+      s.until_ms = now + (uint64_t)(r.life * 1000) + 100;   // (a margin: the thunks age it by the game's dt)
+    }
+  }
+  ReleaseSRWLockExclusive(&g_strike_lk);
+  if (!h) return 0;
+  r.owner = g;
+  void* ctx = t->game_ctx;
+  t->game_ctx = nullptr;   // (as game_call: no hook in the call reuses this context)
+  int n = g_game.strike(ctx, t->game_base, r);
+  t->game_ctx = ctx;
+  if (n > 0) return h;
+  AcquireSRWLockExclusive(&g_strike_lk);
+  StrikeSlot& s = g_strikes[slot];
+  if (s.used && s.h == h) s.used = false;
+  ReleaseSRWLockExclusive(&g_strike_lk);
+  handle_release(g_handles, h, now);
+  return 0;
+}
+static bool strike_touched_now(uint64_t h) {
+  HandleSlot hs;
+  if (!handle_get(g_handles, h, K_STRIKE, &hs)) return false;
+  uint32_t packed = (uint32_t)hs.ref, slot = packed >> 20;
+  if (slot >= (uint32_t)kMaxStrikeSlots) return false;
+  AcquireSRWLockShared(&g_strike_lk);
+  const StrikeSlot& s = g_strikes[slot];
+  bool v = s.used && s.h == h && s.touched;
+  ReleaseSRWLockShared(&g_strike_lk);
+  return v;
+}
+
+// Phase 1 of hod.strike: the table's fields
+static double strike_num(lua_State* L, const char* k, double def, double lo, double hi, bool required) {
+  int t = lua_getfield(L, 1, k);
+  double v = def;
+  if (t == LUA_TNIL) {
+    if (required) luaL_error(L, "hod.strike: %s is required", k);
+  } else {
+    int isnum = 0;
+    v = lua_tonumberx(L, -1, &isnum);
+    if (!isnum || !(v >= lo && v <= hi)) {
+      char msg[128];   // (lua_pushfstring has no %g)
+      snprintf(msg, sizeof msg, "hod.strike: %s must be a number from %g to %g", k, lo, hi);
+      luaL_error(L, "%s", msg);
+    }
+  }
+  lua_pop(L, 1);
+  return v;
+}
+static int api_strike(lua_State* L) {
+  luaL_checktype(L, 1, LUA_TTABLE);
+  lua_pushnil(L);
+  while (lua_next(L, 1)) {   // (only known names: a typo is an error)
+    static const char* const kKeys[] = {"owner", "x", "y", "hw", "hh", "power", "elements", "repeat", "key", "life",
+                                        "regions", "target", "min_y", "team"};
+    bool known = false;
+    if (lua_type(L, -2) == LUA_TSTRING)
+      for (const char* k : kKeys) known = known || !strcmp(k, lua_tostring(L, -2));
+    if (!known) return luaL_error(L, "hod.strike: unknown field '%s'", lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "?");
+    lua_pop(L, 1);
+  }
+  lua_getfield(L, 1, "owner");
+  uint64_t ph = lm_to_handle(L, -1, K_PLAYER);
+  lua_pop(L, 1);
+  if (!ph) return luaL_error(L, "hod.strike: owner must be a player");
+  StrikeReq r = {};
+  if (lua_getfield(L, 1, "team") != LUA_TNIL) {   // (G5)
+    const char* t = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    if (!strcmp(t, "ally")) r.ally = true;
+    else if (strcmp(t, "player")) return luaL_error(L, "hod.strike: team must be \"player\" or \"ally\"");
+  }
+  lua_pop(L, 1);
+  r.x = (float)strike_num(L, "x", 0, -1e7, 1e7, true);
+  r.y = (float)strike_num(L, "y", 0, -1e7, 1e7, true);
+  r.hw = (int32_t)std::ceil(strike_num(L, "hw", 0, 1, 4096, true));
+  r.hh = (int32_t)std::ceil(strike_num(L, "hh", 0, 1, 4096, true));
+  r.power = r.ally ? (float)strike_num(L, "power", 0, -1e6, -1e-6, true) : (float)strike_num(L, "power", 0, 1e-6, 1e6, true);
+  r.repeat = (float)strike_num(L, "repeat", 1, 0, 2, false);
+  r.life = (float)strike_num(L, "life", 0.12, 0.01, 0.5, false);
+  double key = strike_num(L, "key", -1, 0, 3, false);
+  if (key != -1 && key != std::floor(key)) return luaL_error(L, "hod.strike: key must be 0, 1, 2 or 3");
+  r.key = (int32_t)key;
+  if (lua_getfield(L, 1, "elements") != LUA_TNIL) {
+    int isint = 0;
+    lua_Integer e = lua_tointegerx(L, -1, &isint);
+    if (!isint || e < 0 || e > 0xFFE0 || (e & 0x1F)) return luaL_error(L, "hod.strike: elements must be hod.elements bits");
+    r.elements = (uint32_t)e;
+  }
+  lua_pop(L, 1);
+  lua_getfield(L, 1, "regions");
+  r.regions = lua_toboolean(L, -1);
+  lua_pop(L, 1);
+  uint64_t th = 0;   // (G11)
+  if (lua_getfield(L, 1, "target") != LUA_TNIL && r.ally) return luaL_error(L, "hod.strike: an ally strike can't have a target");
+  if (lua_type(L, -1) != LUA_TNIL && !(th = lm_to_handle(L, -1, K_ENEMY)))
+    return luaL_error(L, "hod.strike: target must be an enemy");
+  lua_pop(L, 1);
+  if (lua_getfield(L, 1, "min_y") != LUA_TNIL && !th) return luaL_error(L, "hod.strike: min_y needs a target");
+  lua_pop(L, 1);
+  if (th) r.min_y = (float)strike_num(L, "min_y", -INFINITY, -1e7, 1e7, false);
+  if (th && r.regions) return luaL_error(L, "hod.strike: target and regions can't be used together");
+  if (r.ally && r.elements) return luaL_error(L, "hod.strike: an ally strike has no elements");
+  lm_charge(L, kGameCallCost * 4);
+  uint64_t h = strike_now(*lm_of(L)->mod, ph, r, th);   // (phase 2: game calls, no engine section across them)
+  if (h) lm_push_handle(L, h);
+  else lua_pushnil(L);
+  return 1;
+}
+static int api_strike_touched(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_STRIKE);   // (anything else, a stale strike too: false)
+  lm_charge(L, kGetCost);
+  lua_pushboolean(L, h && strike_touched_now(h));
+  return 1;
+}
+
+static int api_guard_box(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_PLAYER);
+  if (!h) return luaL_error(L, "hod.guard_box: the argument must be a player");
+  lm_charge(L, kGetCost * 2);
+  uint32_t g = player_guest(h);
+  double bd[4];
+  uint8_t* base = game_read_base();
+  if (!g || !base || !g_game.guard_box || !g_game.guard_box(base, g, bd)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  for (double v : bd) lua_pushnumber(L, v);
+  return 4;
+}
+// Phase 2 of nearest_enemy: the bridge's answer as an enemy handle (made if the engine hasn't one yet)
+static uint64_t nearest_now(double x, double y, double r, double* ex, double* ey) {
+  uint32_t g = 0;
+  uint8_t* base = game_read_base();
+  if (!base || !g_game.nearest_enemy || !g_game.nearest_enemy(base, x, y, r, &g, ex, ey) || !g) return 0;
+  return obj_get(g, K_ENEMY);
+}
+static int api_nearest_enemy(lua_State* L) {
+  double x, y;
+  xy_args(L, "hod.nearest_enemy", &x, &y);
+  int isnum = 0;
+  double r = lua_tonumberx(L, 3, &isnum);
+  if (!isnum || !(r > 0 && r <= 2000)) return luaL_error(L, "hod.nearest_enemy: r must be above 0, at most 2000");
+  lm_charge(L, kGetCost * 8);
+  double ex = 0, ey = 0;
+  bh_engine_enter(L);
+  uint64_t h = nearest_now(x, y, r, &ex, &ey);
+  bh_engine_leave(L);
+  if (!h) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lm_push_handle(L, h);
+  lua_pushnumber(L, ex);
+  lua_pushnumber(L, ey);
+  return 3;
+}
+
+// --- Familiars G3 (hod.enemy_boxes) and G5 (hod.owned) ---------------------------------------------------------------
+static double box_num(lua_State* L, const char* k, double lo, double hi) {
+  int isnum = 0;
+  lua_getfield(L, 1, k);
+  double v = lua_tonumberx(L, -1, &isnum);
+  lua_pop(L, 1);
+  if (!isnum || !(v >= lo && v <= hi)) {
+    char msg[128];
+    snprintf(msg, sizeof msg, "hod.enemy_boxes: %s must be a number from %g to %g", k, lo, hi);
+    luaL_error(L, "%s", msg);
+  }
+  return v;
+}
+// Phase 2 of enemy_boxes: the bridge's boxes with their enemies' handles (made if the engine hasn't one yet); 0 handles
+// for boxes whose handle could not be made
+static int boxes_now(double x, double y, double hw, double hh, uint64_t eh, EnemyBox* got, uint64_t* hs) {
+  uint32_t only = eh ? enemy_guest(eh) : 0;
+  uint8_t* base = game_read_base();
+  if ((eh && !only) || !base || !g_game.enemy_boxes) return 0;
+  int n = g_game.enemy_boxes(base, x, y, hw, hh, only, got, kMaxEnemyBoxes);
+  n = n < 0 ? 0 : n > kMaxEnemyBoxes ? kMaxEnemyBoxes : n;
+  for (int i = 0; i < n; i++) hs[i] = got[i].enemy ? obj_get(got[i].enemy, K_ENEMY) : 0;
+  return n;
+}
+static const char* box_kind_name(uint8_t k) { return k == 1 ? "rect" : k == 2 ? "circle" : "quad"; }
+static int api_enemy_boxes(lua_State* L) {
+  luaL_checktype(L, 1, LUA_TTABLE);
+  lua_pushnil(L);
+  while (lua_next(L, 1)) {   // (only known names: a typo is an error)
+    static const char* const kKeys[] = {"x", "y", "hw", "hh", "enemy"};
+    bool known = false;
+    if (lua_type(L, -2) == LUA_TSTRING)
+      for (const char* k : kKeys) known = known || !strcmp(k, lua_tostring(L, -2));
+    if (!known)
+      return luaL_error(L, "hod.enemy_boxes: unknown field '%s'", lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : "?");
+    lua_pop(L, 1);
+  }
+  double x = box_num(L, "x", -1e7, 1e7), y = box_num(L, "y", -1e7, 1e7);
+  double hw = box_num(L, "hw", 0, 4096), hh = box_num(L, "hh", 0, 4096);
+  uint64_t eh = 0;
+  if (lua_getfield(L, 1, "enemy") != LUA_TNIL && !(eh = lm_to_handle(L, -1, K_ENEMY)))
+    return luaL_error(L, "hod.enemy_boxes: enemy must be an enemy");
+  lua_pop(L, 1);
+  lm_charge(L, kGetCost * 4);
+  EnemyBox got[kMaxEnemyBoxes];
+  uint64_t hs[kMaxEnemyBoxes];
+  bh_engine_enter(L);
+  int n = boxes_now(x, y, hw, hh, eh, got, hs);
+  bh_engine_leave(L);
+  lm_charge(L, kGetCost * 2 * n);
+  lua_createtable(L, n, 0);
+  int k = 0;
+  for (int i = 0; i < n; i++) {
+    if (!hs[i]) continue;
+    const EnemyBox& e = got[i];
+    lua_createtable(L, 0, 8);
+    lm_push_handle(L, hs[i]);
+    lua_setfield(L, -2, "enemy");
+    lua_pushnumber(L, e.x0), lua_setfield(L, -2, "x0");
+    lua_pushnumber(L, e.y0), lua_setfield(L, -2, "y0");
+    lua_pushnumber(L, e.x1), lua_setfield(L, -2, "x1");
+    lua_pushnumber(L, e.y1), lua_setfield(L, -2, "y1");
+    lua_pushstring(L, box_kind_name(e.kind)), lua_setfield(L, -2, "kind");
+    lua_pushboolean(L, e.guard), lua_setfield(L, -2, "guard");
+    lua_pushinteger(L, e.part), lua_setfield(L, -2, "part");
+    lua_rawseti(L, -2, ++k);
+  }
+  return 1;
+}
+// hod.owned: p this machine's player (nil otherwise: a remote player's save isn't here); the count, or nil when the
+// item does not exist or no save model is there yet
+static int owned_now(uint64_t ph, int type, int index) {
+  uint32_t g = player_guest(ph);
+  double local = 0;
+  uint8_t* base = game_read_base();
+  if (!g || !base || !g_game.owned || !game_field(g, PF_LOCAL, &local) || local != 1) return -1;
+  return g_game.owned(base, type, index);
+}
+static int api_owned(lua_State* L) {
+  uint64_t ph = lm_to_handle(L, 1, K_PLAYER);
+  if (!ph) return luaL_error(L, "hod.owned: the first argument must be a player");
+  int type = -1, isint = 0;
+  lua_Integer index = 0;
+  if (lua_gettop(L) >= 3) {   // (p, kind, index)
+    if (!(type = item_kind_of(L, 2))) return luaL_error(L, "hod.owned: kind must be 1..15 or a name in hod.item_kinds");
+    index = lua_tointegerx(L, 3, &isint);
+    if (!isint || index < 0 || index > 0xFFFF) return luaL_error(L, "hod.owned: index must be an integer from 0 to 65535");
+  } else {   // (p, item id)
+    index = lua_tointegerx(L, 2, &isint);
+    if (!isint || index < 1 || index > 0x208A) return luaL_error(L, "hod.owned: item must be an item id from 1 to 8330");
+  }
+  lm_charge(L, kGetCost * 2);
+  int n = owned_now(ph, type, (int)index);
+  if (n < 0) lua_pushnil(L);
+  else lua_pushinteger(L, n);
+  return 1;
+}
+
+// --- WebAssembly ----------------------------------------------------------------------------------------------------------
+m3ApiRawFunction(wapi_strike) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  m3ApiGetArg(double, hw);
+  m3ApiGetArg(double, hh);
+  m3ApiGetArg(double, power);
+  m3ApiGetArg(int32_t, elements);
+  m3ApiGetArg(double, rep);
+  m3ApiGetArg(int32_t, key);
+  m3ApiGetArg(double, life);
+  m3ApiGetArg(int32_t, regions);
+  bool ally = power < 0;   // (G5: a negative power is an ally strike, no elements)
+  if (!(x >= -1e7 && x <= 1e7 && y >= -1e7 && y <= 1e7 && hw >= 1 && hw <= 4096 && hh >= 1 && hh <= 4096 &&
+        (ally ? power >= -1e6 && power <= -1e-6 && elements == 0 : power > 0 && power <= 1e6) && rep >= 0 &&
+        rep <= 2 && key >= -1 && key <= 3 && life >= 0.01 && life <= 0.5 && elements >= 0 && elements <= 0xFFE0 &&
+        !(elements & 0x1F)))
+    m3ApiTrap("hod.strike: an argument out of range");
+  if (!wh) m3ApiTrap("hod.strike: the first argument must be a player");
+  uint64_t ph = wg_player(wh);
+  if (!ph) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGameCallCost * 4)) m3ApiTrap(wm_pay_trap(runtime));
+  StrikeReq r = {};
+  r.x = (float)x, r.y = (float)y, r.hw = (int32_t)std::ceil(hw), r.hh = (int32_t)std::ceil(hh), r.power = (float)power;
+  r.elements = (uint32_t)elements, r.repeat = (float)rep, r.key = key, r.life = (float)life, r.regions = regions != 0;
+  r.ally = ally;
+  uint64_t h = strike_now(*((WasmMod*)m3_GetUserData(runtime))->mod, ph, r);
+  m3ApiReturn(h ? wasm_handle(h) : 0);
+}
+m3ApiRawFunction(wapi_strike_touched) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t h = wh ? handle_of_wasm(wh) : 0;
+  if (h && handle_kind(h) != K_STRIKE) h = 0;
+  m3ApiReturn(h && strike_touched_now(h) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_guard_box) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArgMem(double*, dst);
+  m3ApiCheckMem(dst, 32);
+  if (!wh) m3ApiTrap("hod.guard_box: the first argument must be a player");
+  if (!wm_pay(runtime, kGetCost * 2)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t h = wg_player(wh);
+  uint32_t g = h ? player_guest(h) : 0;
+  double bd[4];
+  uint8_t* base = game_read_base();
+  if (!g || !base || !g_game.guard_box || !g_game.guard_box(base, g, bd)) m3ApiReturn(0);
+  memcpy(dst, bd, 32);
+  m3ApiReturn(1);
+}
+m3ApiRawFunction(wapi_nearest_enemy) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  m3ApiGetArg(double, r);
+  m3ApiGetArgMem(double*, dst);
+  m3ApiCheckMem(dst, 16);
+  if (!(r > 0 && r <= 2000) || !std::isfinite(x) || !std::isfinite(y)) m3ApiTrap("hod.nearest_enemy: bad arguments");
+  if (!wm_pay(runtime, kGetCost * 8)) m3ApiTrap(wm_pay_trap(runtime));
+  double e[2] = {0, 0};
+  uint64_t h = nearest_now(x, y, r, &e[0], &e[1]);
+  if (!h) m3ApiReturn(0);
+  memcpy(dst, e, 16);
+  m3ApiReturn(wasm_handle(h));
+}
+// G11: strike with a target (enemy != 0; min_y -inf for none)
+m3ApiRawFunction(wapi_strike_target) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  m3ApiGetArg(double, hw);
+  m3ApiGetArg(double, hh);
+  m3ApiGetArg(double, power);
+  m3ApiGetArg(int32_t, elements);
+  m3ApiGetArg(double, rep);
+  m3ApiGetArg(int32_t, key);
+  m3ApiGetArg(double, life);
+  m3ApiGetArg(int32_t, we);
+  m3ApiGetArg(double, min_y);
+  if (!(x >= -1e7 && x <= 1e7 && y >= -1e7 && y <= 1e7 && hw >= 1 && hw <= 4096 && hh >= 1 && hh <= 4096 &&
+        power > 0 && power <= 1e6 && rep >= 0 && rep <= 2 && key >= -1 && key <= 3 && life >= 0.01 && life <= 0.5 &&
+        elements >= 0 && elements <= 0xFFE0 && !(elements & 0x1F) && min_y <= 1e7 &&
+        (min_y >= -1e7 || min_y == -INFINITY)))
+    m3ApiTrap("hod.strike_target: an argument out of range");
+  if (!wh) m3ApiTrap("hod.strike_target: the first argument must be a player");
+  uint64_t eh = we ? handle_of_wasm(we) : 0;
+  if (!we || (eh && handle_kind(eh) != K_ENEMY)) m3ApiTrap("hod.strike_target: the target must be an enemy");
+  uint64_t ph = wg_player(wh);
+  if (!ph || !eh) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGameCallCost * 4)) m3ApiTrap(wm_pay_trap(runtime));
+  StrikeReq r = {};
+  r.x = (float)x, r.y = (float)y, r.hw = (int32_t)std::ceil(hw), r.hh = (int32_t)std::ceil(hh), r.power = (float)power;
+  r.elements = (uint32_t)elements, r.repeat = (float)rep, r.key = key, r.life = (float)life, r.min_y = (float)min_y;
+  uint64_t h = strike_now(*((WasmMod*)m3_GetUserData(runtime))->mod, ph, r, eh);
+  m3ApiReturn(h ? wasm_handle(h) : 0);
+}
+// G3: enemy_boxes(f64 x, y, hw, hh, i32 enemy (0 any), f64* dst, i32 max) -> i32 count; 8 values a box: enemy handle,
+// x0, y0, x1, y1, kind (1 rect, 2 circle, 3 quad), guard (1/0), part
+m3ApiRawFunction(wapi_enemy_boxes) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  m3ApiGetArg(double, hw);
+  m3ApiGetArg(double, hh);
+  m3ApiGetArg(int32_t, we);
+  m3ApiGetArgMem(double*, dst);
+  m3ApiGetArg(int32_t, max);
+  if (!(x >= -1e7 && x <= 1e7 && y >= -1e7 && y <= 1e7 && hw >= 0 && hw <= 4096 && hh >= 0 && hh <= 4096 && max >= 0 &&
+        max <= kMaxEnemyBoxes))
+    m3ApiTrap("hod.enemy_boxes: bad arguments");
+  if (max) m3ApiCheckMem(dst, (size_t)max * 64);
+  uint64_t eh = we ? handle_of_wasm(we) : 0;
+  if (eh && handle_kind(eh) != K_ENEMY) m3ApiTrap("hod.enemy_boxes: enemy must be an enemy");
+  if (!wm_pay(runtime, kGetCost * 4)) m3ApiTrap(wm_pay_trap(runtime));
+  if ((we && !eh) || !max) m3ApiReturn(0);
+  EnemyBox got[kMaxEnemyBoxes];
+  uint64_t hs[kMaxEnemyBoxes];
+  int n = boxes_now(x, y, hw, hh, eh, got, hs), k = 0;
+  if (!wm_pay(runtime, kGetCost * 2 * n)) m3ApiTrap(wm_pay_trap(runtime));
+  for (int i = 0; i < n && k < max; i++) {
+    if (!hs[i]) continue;
+    double v[8] = {(double)wasm_handle(hs[i]), got[i].x0, got[i].y0, got[i].x1, got[i].y1, (double)got[i].kind,
+                   (double)got[i].guard, (double)got[i].part};
+    memcpy(dst + 8 * k++, v, sizeof v);
+  }
+  m3ApiReturn(k);
+}
+// G5: owned(p, kind, index) -> i32: kind 1..15 and its index, or kind -1 and the item id; -1 nil
+m3ApiRawFunction(wapi_owned) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, kind);
+  m3ApiGetArg(int32_t, index);
+  if (!wh) m3ApiTrap("hod.owned: the first argument must be a player");
+  if (kind == -1 ? !(index >= 1 && index <= 0x208A) : !(kind >= 1 && kind <= 15 && index >= 0 && index <= 0xFFFF))
+    m3ApiTrap("hod.owned: bad kind or index");
+  if (!wm_pay(runtime, kGetCost * 2)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t ph = wg_player(wh);
+  m3ApiReturn(ph ? owned_now(ph, kind, index) : -1);
+}

@@ -1,0 +1,8 @@
+{
+  "base": "DLL_FCbigbat",
+  "settings": [
+    {"label": "Giant", "expr": "field(17660, u8)",
+     "what": "1: the Giant (placement 0x88A91710: bit 0 -> +17660 = 1): more HP and attack, its own decision path (hovers 1.5 s, wider swoop range, cuts flights short outside its start room)"}
+  ],
+  "sources": ["docs/research/ai_copies/DLL_FCbigbat.md"]
+}

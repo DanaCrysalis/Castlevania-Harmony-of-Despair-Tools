@@ -1,0 +1,49 @@
+{
+  "base": "DLL_PSgaibon",
+  "kind": "dlc",
+  "title": "Gaibon",
+  "summary": [
+    "A flyer that hangs still until a player in its room comes within 100 px across and 200 px up or down (checked once a second, twice a second on Hard), or until it is hit.",
+    "Then it flies at a point 50 px above the player on its own side, speeding up to 78 px/s (90 px/s on Hard) and turning gradually, for up to 3 seconds.",
+    "Close to that point (or when the player gets away) it brakes to a stop and, within 200 px, fires a burst of 5 fireballs while drifting back and up.",
+    "The first hit below half HP enrages it: it roars, and its bursts become 10 fireballs fired much faster.",
+    "After each burst it hangs still again and starts over."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "animation 0, still; every 1 s (0.5 s on Hard) the sight check: same room, |dx| <= 100, |dy| <= 200 (then it keeps to that player); a hit wakes it"
+    },
+    {
+      "name": "rage",
+      "what": "once, on the first hit with HP under 50%: animation 7, sound 536, 1 s"
+    },
+    {
+      "name": "chase",
+      "what": "target = the player's point - 50 px up and 50 px toward its own side; speed += 59.94 px/s each second up to 77.9 (89.9 on Hard); heading turned at most 0.05 rad a frame toward the target; it turns its body to its flight every 0.3 s; ends within 20 px of the target, when the player leaves its sight, or after 3 s; then brakes 179.8 px/s each second"
+    },
+    {
+      "name": "attack",
+      "what": "within 200 px: animation 1, faces the player, drifts back and up at 30 px/s each way slowing by 30 px/s each second; its shots (type 11, id 3): 5 every 0.3 s from 20 px ahead and 10 px below; enraged 10 every 0.08 s from 10 px ahead; 2.5 s, then idle"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "when killed: its own death sequence (sounds 56 and 535)"
+    }
+  ],
+  "script": "# Gaibon (DLL_PSgaibon): its own AI, written down (docs/research/ai_copies/DLL_PSgaibon.md). Think 0x88D91850,\n# state +17600: 1 idle 0x88D91B28, 2 chase 0x88D91BF8, 3 attack 0x88D91F78, 4 rage 0x88D922C8, 5 dying 0x88D923B8\n# (its own death); sub-state +17604. It flies (no gravity) and homes on a point beside and above the player.\nstate start:\n    gravity off\n    picked = 0\n    rage = 0\n    look = 1                    # its sight check period (0.5 s on Hard) and its top speed, px/s\n    top = 77.922\n    if hard_mode:\n        look = 0.5\n        top = 89.91\n    goto idle\n\nstate idle:                     # state 1: still; every `look` s it checks for a player\n    velocity 0, 0\n    anim 0\n    goto idle_wait\n\nstate idle_wait:\n    if hit:\n        if rage == 0 and hp_percent < 50:\n            goto rage_roar\n        picked = 1\n        goto chase\n    if time_in_state >= look:\n        # 0x88D91A80: same room, |dx| <= 100, |dy| <= 200 (then it keeps to that player)\n        if picked == 1 or (room(player) == room and abs(dx(player)) <= 100 and abs(dy(player)) <= 200):\n            picked = 1\n            goto chase\n        goto idle\n\nstate rage_roar:                # state 4: once, the first hit below half HP: animation 7, its roar, 1 s\n    velocity 0, 0\n    rage = 1\n    anim 7\n    sound 536   # SE_EN_UNI_CRYOUT4\n    wait 1\n    goto idle\n\nstate chase:                    # state 2, sub 0: its target is 50 px to its own side of the player and 50 px above\n    if dx(player) > 0:\n        off = -50\n    else:\n        off = 50\n    if dx(player) + off > 0:\n        heading = 0\n    else:\n        heading = 180\n    spd = 0\n    turn_t = 0\n    velocity 0, 0\n    goto chase_fly\n\nstate chase_fly:                # sub 1: speeds up 60 px/s each second to its top speed, turning 0.05 rad a frame\n    if hit and rage == 0 and hp_percent < 50:\n        goto rage_roar\n    tx = dx(player) + off\n    ty = dy(player) - 50\n    if room(player) != room or abs(dx(player)) > 100 or abs(dy(player)) > 200 or sqrt(tx * tx + ty * ty) <= 20 or time_in_state > 3:\n        goto chase_stop\n    spd = min(spd + 59.94 * frame_time, top)\n    if tx * tx + ty * ty >= 0.00001:\n        want = atan2(ty, tx)\n        dd = want - heading\n        if dd > 180:\n            dd = dd - 360\n        if dd < -180:\n            dd = dd + 360\n        if abs(dd) < 2.865:     # 0.05 rad\n            heading = want\n        else:\n            heading = heading + 2.865 * sign(dd)\n        if heading > 180:\n            heading = heading - 360\n        if heading < -180:\n            heading = heading + 360\n    velocity cos(heading) * spd / 60, sin(heading) * spd / 60\n    turn_t = turn_t + frame_time    # it turns its body to its flight at most every 0.3 s\n    if turn_t > 0.3:\n        turn_t = 0\n        if cos(heading) < 0:\n            face left\n        else:\n            face right\n\nstate chase_stop:               # sub 2: brakes 180 px/s each second along its heading\n    spd = spd - 179.82 * frame_time\n    if spd <= 0:\n        velocity 0, 0\n        goto attack\n    velocity cos(heading) * spd / 60, sin(heading) * spd / 60\n\nstate attack:                   # state 3: within 200 px a burst of shots while it drifts back and up\n    velocity 0, 0\n    if distance(player) > 200:\n        goto idle\n    anim 1\n    face player\n    if dx(player) >= 0:\n        side = 1\n    else:\n        side = -1\n    shots = 0\n    u = 29.97\n    goto attack_burst\n\nstate attack_burst:\n    if u > 0:\n        velocity -side * u / 60, -u / 60\n        u = u - 29.97 * frame_time\n    else:\n        velocity 0, 0\n    if rage == 0:\n        every 0.3:\n            if shots < 5:\n                shots = shots + 1\n                # its own shot (type 11, id 3) from 20 px ahead and 10 px below:\n                shoot \"gaibon fire\"\n    else:\n        every 0.08:\n            if shots < 10:\n                shots = shots + 1\n                # enraged: from 10 px ahead:\n                shoot \"gaibon fire\"\n    if time_in_state >= 2.5:\n        anim 0\n        velocity 0, 0\n        goto idle\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its fireballs: the copy can't fire them yet, because they are a projectile the AI's shot list doesn't have (written in the script, switched off, until it is added).",
+    "With two players it keeps to the one it first saw; the copy always follows the nearest."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PSgaibon.md (decoded 2026-11-29)",
+    "0x88D91850 think: death +17657 -> state 5; hit +17656 with HP < 0.5 x max, once (+17658) -> state 4",
+    "0x88D916F8 init: sight period +17624 1.0 / 0.5 s, chase speed +17632 77.922 / 89.91 px/s (s16 / +560 = Hard)",
+    "0x88D91B28 state 1 idle; 0x88D91A80 sight: same room, |dx| <= 100, |dy| <= 200, target handle +17608, latch +17659",
+    "0x88D91BF8 state 2 chase: target (tx -/+ 50 by side +17640, ty - 50), speed +17628 += 59.94 * dt up to +17632, heading +17636 (acos of the unit x, negated above) turned 0.05 rad a frame, faces by vx every 0.3 s (+17644), ends within 20 px, on a lost sight or 3 s (+17620); sub 2 speed -= 179.82 * dt",
+    "0x88D91F78 state 3 attack: within 200 px, vx = side * -29.97, vy = -29.97, decel 29.97; table 0x88DB1204 {count 5, interval 0.3, offset (20, 10)} / rage {10, 0.08, (10, 0)}; shot request type 11 id 3 through PushEffect 0x88D93970; 2.5 s",
+    "0x88D922C8 state 4 rage: animation 7, sound 536 (sound push 0x88D93BC0), 1 s; 0x88D923B8 death: sounds 56, 535"
+  ]
+}

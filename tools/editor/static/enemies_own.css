@@ -1,0 +1,66 @@
+/* The Enemy Maker's tabs for an enemy made from scratch (enemies_own.js); the rest comes from enemies.css. */
+.em-main.own { grid-template-columns: 260px minmax(320px, 1fr) minmax(420px, 1.1fr); }
+.tag.own { color: #c58af0; border-color: #c58af0; }
+#own-tabs { margin-bottom: 8px; }
+#own-tabs button:disabled { opacity: .5; }
+.own-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin: 6px 0; }
+.own-pics.sheet { grid-template-columns: 1fr; }
+.own-pic { border: 1px solid var(--border); border-radius: 3px; padding: 3px; font-size: 10px; color: var(--muted); position: relative; }
+.own-pic img { display: block; width: 100%; height: 56px; object-fit: contain; image-rendering: pixelated;
+  background: repeating-conic-gradient(#333 0 25%, #222 0 50%) 0 0 / 8px 8px; }
+.own-pic.sheet img { height: auto; max-height: 160px; }
+.own-pic .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.own-pic button { position: absolute; top: 2px; right: 2px; padding: 0 4px; line-height: 1.2; }
+.own-warn { border: 1px solid #e8b84a; border-radius: 4px; padding: 6px 8px; margin: 6px 0; font-size: 11px; }
+.own-warn b { color: #e8b84a; }
+.own-warn ul { margin: 4px 0 0; padding-left: 18px; }
+.own-warn li { cursor: pointer; margin: 2px 0; }
+.own-warn li:hover { color: var(--accent); }
+#own-cv { image-rendering: pixelated; max-width: 100%; }
+.own-ba { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.own-ba figure { margin: 0; flex: 1; min-width: 140px; }
+.own-ba canvas { width: 100%; image-rendering: pixelated; border: 1px solid #e8b84a; border-radius: 3px;
+  background: repeating-conic-gradient(#20242c 0 25%, #1a1d23 0 50%) 0 0 / 16px 16px; }
+.own-row-sw { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); vertical-align: middle; }
+dialog.own-griddlg { width: min(860px, 96vw); }
+.own-gridf { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; margin-bottom: 8px; }
+.own-gridf input { width: 4.5em; }
+.own-gridwrap { max-height: 60vh; overflow: auto; justify-content: flex-start; }
+#g-cv { image-rendering: pixelated; }
+#g-note.err { color: var(--danger); }
+/* the Frames and Animations tabs (M4 step 3) */
+.of-wrap { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; margin-top: 6px; }
+.of-list { display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
+.of-th { display: flex; align-items: center; gap: 4px; padding: 2px 4px; text-align: left; position: relative; font-size: 10px; }
+.of-th.on { border-color: var(--accent); color: var(--accent); }
+.of-th img, .of-th .of-noimg { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; flex: none;
+  background: repeating-conic-gradient(#333 0 25%, #222 0 50%) 0 0 / 8px 8px; }
+.of-th .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of-dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: #e8b84a; }
+.of-stage { max-height: 60vh; overflow: auto; justify-content: flex-start; }
+#of-cv { image-rendering: pixelated; cursor: crosshair; outline: none; }
+#of-cv:focus { box-shadow: 0 0 0 1px var(--accent); }
+#of-items button.body.on { border-color: #e5566d; color: #e5566d; }
+#of-items button.later { opacity: .8; }
+#of-items button.attack.on { border-color: #ff9f1a; color: #ff9f1a; }
+#of-coords input { width: 4.5em; }
+#ob-think { gap: 14px; }
+.ob-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.ob-grid input, .ob-grid select { width: 100%; }
+#ob-ai-host #ai-sec { margin-top: 8px; }
+#ob-ai-host .em-sim canvas { max-width: 100%; }
+.own-msgs ul { margin: 6px 0 0; padding-left: 18px; font-size: 11px; }
+.own-msgs li { cursor: pointer; margin: 2px 0; }
+.own-msgs li.warn { color: #e8b84a; }
+.own-msgs li.info { color: var(--muted); }
+.own-msgs li:hover { color: var(--accent); }
+.oa-list { list-style: none; margin: 0; padding: 0; font-size: 11px; max-height: 50vh; overflow: auto; }
+.oa-list li { padding: 3px 6px; border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
+.oa-list li.on { border-color: var(--accent); }
+.oa-keys { border-collapse: collapse; margin: 6px 0; }
+.oa-keys th, .oa-keys td { padding: 2px 6px; text-align: left; }
+.oa-keys input { width: 5em; }
+#oa-cv { image-rendering: pixelated; }
+/* M4 step 5: "Start from…" and the game-art note */
+.own-start { margin: 6px 0; gap: 6px; }
+.own-gameart { border-left: 3px solid #e8b84a; padding: 4px 8px; margin: 4px 0; }

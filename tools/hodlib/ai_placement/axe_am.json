@@ -1,0 +1,10 @@
+{
+  "base": "axe_am",
+  "settings": [
+    {"label": "No shield", "expr": "1 - field(0xF3E8, u8)",
+     "what": "1 when it carries no shield (vt+0x4C 0x822F2870, nibble 0: 0 -> +0xF3E8 = 1 shield, 1 -> +0xF3E8 = 0); only then can its think pick the charge and the lunge"},
+    {"label": "Ledges", "expr": "field(0xF3E9, u8)",
+     "what": "nibble 1: 1 -> +0xF3E9 = 1; its own wall/ledge check 0x822F4EA8 then asks its floor probe (sub_8224E7C0) to count platforms as floor"}
+  ],
+  "sources": ["docs/research/ai_copies/axe_am.md"]
+}

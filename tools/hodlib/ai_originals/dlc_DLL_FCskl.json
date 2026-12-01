@@ -1,0 +1,61 @@
+{
+  "base": "DLL_FCskl",
+  "kind": "dlc",
+  "title": "R. Skeleton",
+  "summary": [
+    "Stands still until a player in its room comes within 176 px across and 96 px up or down (or it is hit).",
+    "Then it always turns to face the player and moves in short 0.2 s shuffles at 100 px/s: toward the player when they are more than 64 px away, backing off when closer.",
+    "Between shuffles it stops for 0.1 s; when the player is within 96 px across it may (40%) throw 1-2 bones instead (2-4 on Hard), one every 0.2 s.",
+    "Each bone is lobbed in a high arc (64-96 px up) to land 48-80 px in front of it.",
+    "Turns back at walls; at a ledge it jumps across (about 40 px high) the way it was shuffling, unless a wall already turned it back in that shuffle: then it just stops. With its placement's \"Ledges\" set it turns back at ledges instead.",
+    "If the player stays out of range for 5 seconds, it stands still and waits again."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "state 0: still until a player in its room is within 176 px across and 96 px up or down, or it is hit"
+    },
+    {
+      "name": "decide",
+      "what": "state 1: faces the player, 0.1 s; close (96 px across, 128 up or down) and its 0.2 s throw pause over: 40% a throw, else a shuffle"
+    },
+    {
+      "name": "shuffle",
+      "what": "state 2: 0.2 s at 100 px/s, toward the player beyond 64 px, away when closer; a wall reverses it; a ledge makes it jump on (or stop when a wall reversed it; turn back with \"Ledges\")"
+    },
+    {
+      "name": "jump",
+      "what": "state 4: 70 px/s forward, 220 px/s up; 16 px/s against a wall; lands -> decide"
+    },
+    {
+      "name": "throw",
+      "what": "state 3: 1-2 bones (2-4 on Hard), one every 0.2 s, each a random lob"
+    },
+    {
+      "name": "lose",
+      "what": "5 s without the player in range (hits reset it): back to idle"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 5"
+    }
+  ],
+  "script": "# R. Skeleton (DLL_FCskl): its own AI, written down (docs/research/ai_copies/DLL_FCskl.md). Think 0x88511A70,\n# state +17600: 0 idle (inline), 1 decide 0x88511C30, 2 shuffle 0x88511E38, 3 throw 0x88512068, 4 jump 0x885121C0,\n# 5 dying (its own). Bone: 0x885122A0.\nstate start:\n    cool = 0.2                  # its throw pause (+17632), 0.2 s\n    lost = 0                    # out of range (+17644), 5 s\n    ledges = placement(1)       # \"Ledges\" (+17648): turns back at ledges instead of jumping\n    goto idle\n\nstate idle:                     # state 0\n    move stop\n    if hit == 1 or (players and room(player) == room and abs(dx(player)) < 176 and abs(dy(player)) < 96):\n        lost = 0\n        goto decide\n\nstate decide:                   # state 1: faces the player, 0.1 s, then a throw or a shuffle\n    move stop\n    face player\n    cool = min(cool + frame_time, 0.2)\n    if hit == 1 or (room(player) == room and abs(dx(player)) < 176 and abs(dy(player)) < 96):\n        lost = 0\n    else:\n        lost = lost + frame_time\n    if lost > 5:\n        goto idle\n    if time_in_state > 0.1:\n        if abs(dx(player)) < 96 and abs(dy(player)) < 128 and cool >= 0.2 and randint(0, 10000) >= 6000:\n            goto throw\n        goto shuffle_start\n\nstate shuffle_start:\n    # toward the player beyond 64 px, away when closer (1 = toward)\n    fwd = 0\n    if abs(dx(player)) > 64:\n        fwd = 1\n    rev = 0                     # 1 after a wall turned it back in this shuffle\n    goto shuffle\n\nstate shuffle:                  # state 2: 0.2 s at 100 px/s\n    if fwd == 1:\n        move toward player 1.667\n    else:\n        move away player 1.667\n    if wall_ahead == 1:\n        fwd = 1 - fwd\n        rev = 1 - rev\n    elif ledge_ahead == 1:\n        if ledges == 1:         # \"Ledges\": a ledge turns it back like a wall\n            fwd = 1 - fwd\n            rev = 1 - rev\n        elif rev == 0:          # it jumps across when no wall turned it back\n            goto jump\n        else:\n            goto shuffle_stop\n    if hit == 1 or (room(player) == room and abs(dx(player)) < 176 and abs(dy(player)) < 96):\n        lost = 0\n    else:\n        lost = lost + frame_time\n    if lost > 5:\n        goto idle\n    if time_in_state > 0.2:\n        goto decide\n\nstate shuffle_stop:\n    move stop\n    if time_in_state > 0.2:\n        goto decide\n\nstate jump:                     # state 4: vx = side * 70, vy = -220 (about 40 px high)\n    move forward 1.167\n    jump 40\n    wait 0.1\n    goto jump_air\n\nstate jump_air:\n    if wall_ahead == 1:\n        move forward 0.267      # 16 px/s against a wall\n    else:\n        move forward 1.167\n    if on_ground == 1:\n        goto decide\n\nstate throw:                    # state 3: RandInt(1, 3) bones, RandInt(2, 5) on Hard\n    move stop\n    face player\n    n = randint(1, 3)\n    if hard_mode == 1:\n        n = randint(2, 5)\n    goto throwing\n\nstate throwing:\n    face player\n    every 0.2:\n        # a lob: RandFloat(64, 96) px high under its gravity 1280 px/s^2, landing RandFloat(48, 80) px ahead\n        up = sqrt(2 * 1280 * random(64, 96))\n        fw = random(48, 80) * 1280 / (2 * up)\n        shoot \"bone\" speed sqrt(fw * fw + up * up) / 60 angle atan2(up, fw)\n        n = n - 1\n    if n <= 0 and time_in_state > 0.1:\n        cool = 0\n        goto decide\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "It keeps facing the player while it backs off; the script turns it the way it backs off (its wall and ledge checks look the way it moves).",
+    "Its bones start 16 px above its feet; the script's shots start where the engine starts them.",
+    "The bones' attack flags differ a little from the engine's shots."
+  ],
+  "sources": [
+    "0x88511A70 think: state +17600; +17627 (OnDamaged) wakes it from 0 and resets the 5 s timer +17644; +17628 (OnDied) -> 5",
+    "0x88511598 vt+16 (s4, the placement's bit 0) -> +17648 = 1 (the level editor's \"Ledges\")",
+    "0x88512430 range: same room, |dx| < 176, |dy| < 96",
+    "0x88511C30 state 1: faces the player, 0.1 s, close range |dx| < 96, |dy| < 128, throw pause +17632 (0.2 s), RandInt(0, 10000) < 6000 -> 2 else 3",
+    "0x88511E38 state 2: 0.2 s, speed 100, 64 px rule, wall reverses, ledge (+600 clear) stops it, or -> 4 when start direction +17620 x direction +17616 > 0 (no wall reversed it), flag +17648 reverses instead",
+    "0x885121C0 state 4: vx side*70, vy -220, 16 at a wall, probe +604 stops the rise, lands -> 1",
+    "0x88512068 state 3: RandInt(1, 3) bones (RandInt(2, 5) when vt+0x40 s16 = Hard), one every 0.2 s",
+    "0x885122A0 bone: y - 16, height RandFloat(64, 96) under gravity 1280, distance RandFloat(48, 80), ShotReq type 8 id 24",
+    "docs/research/ai_copies/DLL_FCskl.md"
+  ]
+}

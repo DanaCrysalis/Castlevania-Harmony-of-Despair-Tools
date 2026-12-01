@@ -1,0 +1,58 @@
+# Large or machine-specific data (rebuilt or re-imported locally)
+/game/
+/library/
+/build/
+/external/
+/work/
+/runtime/
+/.venv/
+/toolchain/*
+!/toolchain/soundfonts/
+/toolchain/soundfonts/*
+!/toolchain/soundfonts/README.md
+!/toolchain/soundfonts/demo_castle.mid
+__pycache__/
+*.pyc
+*.part
+# Your game archives and personal pictures stay out of version control
+*.7z
+/projects/assets/
+/docs/screenshots/test_level_ingame_background.jpg
+/docs/screenshots/test_level_with_background.png
+/.worktrees/
+# Other recomps built from your own game files (game data, DLC, saves), and the game chosen with tools/use_game.py
+/recomps/
+/paths.json
+/projects/music/
+/projects/musicpacks/
+/tools/xna/
+/tools/ffmpeg/
+/tools/ffmpeg.new/
+/tools/ffmpeg.old/
+/projects/music_test.json
+# Your enemy library and its built enemy modules (recompiled DLC code), and the native helpers built from
+# tools/hodxex and tools/hodproxy
+/projects/enemies/
+/projects/enemymods/
+/tools/bin/
+# Saved areas are your own; the prefabs of the game's tilesets (tile numbers only) are shared
+/prefabs/*
+!/prefabs/tilesets/
+/tools/modloader/loader_data/
+/dist/
+# Fresh installs of the game releases for install tests (game data, DLC)
+/test_release/
+
+# the browser suites' test level, made from the game's Chapter 1 on each PC (tests/testlevel.js)
+/projects/suite_ch1*
+# Your own palette arrangements and tile physics changes of the game's tilesets (tools/hodlib/tilesets.py)
+/tilesets/_layouts/
+/tilesets/_physics/
+
+# Players' own game dumps (never committed or shipped)
+*.chd
+*.cue
+*.iso
+*.nds
+*.gba
+/*.zip

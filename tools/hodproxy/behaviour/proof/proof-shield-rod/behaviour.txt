@@ -1,0 +1,5 @@
+api 1
+lua main
+bin spells
+data settings
+data items

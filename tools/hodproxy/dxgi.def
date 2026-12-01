@@ -1,0 +1,22 @@
+LIBRARY dxgi
+EXPORTS
+  ApplyCompatResolutionQuirking=hod_stub_ApplyCompatResolutionQuirking @1
+  CompatString=hod_stub_CompatString @2
+  CompatValue=hod_stub_CompatValue @3
+  DXGIDumpJournal=hod_stub_DXGIDumpJournal @4
+  PIXBeginCapture=hod_stub_PIXBeginCapture @5
+  PIXEndCapture=hod_stub_PIXEndCapture @6
+  PIXGetCaptureState=hod_stub_PIXGetCaptureState @7
+  SetAppCompatStringPointer=hod_stub_SetAppCompatStringPointer @8
+  UpdateHMDEmulationStatus=hod_stub_UpdateHMDEmulationStatus @9
+  CreateDXGIFactory=hod_stub_CreateDXGIFactory @10
+  CreateDXGIFactory1=hod_stub_CreateDXGIFactory1 @11
+  CreateDXGIFactory2=hod_stub_CreateDXGIFactory2 @12
+  DXGID3D10CreateDevice=hod_stub_DXGID3D10CreateDevice @13
+  DXGID3D10CreateLayeredDevice=hod_stub_DXGID3D10CreateLayeredDevice @14
+  DXGID3D10GetLayeredDeviceSize=hod_stub_DXGID3D10GetLayeredDeviceSize @15
+  DXGID3D10RegisterLayers=hod_stub_DXGID3D10RegisterLayers @16
+  DXGIDeclareAdapterRemovalSupport=hod_stub_DXGIDeclareAdapterRemovalSupport @17
+  DXGIDisableVBlankVirtualization=hod_stub_DXGIDisableVBlankVirtualization @18
+  DXGIGetDebugInterface1=hod_stub_DXGIGetDebugInterface1 @19
+  DXGIReportAdapterConfiguration=hod_stub_DXGIReportAdapterConfiguration @20

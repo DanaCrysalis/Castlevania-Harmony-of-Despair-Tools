@@ -1,0 +1,61 @@
+{
+  "base": "final",
+  "kind": "basegame",
+  "title": "Final Guard",
+  "summary": [
+    "A big jointed armour that never turns round.",
+    "It stands still for 1 to 2 seconds between moves.",
+    "Then it picks its next move at random, weighted by how far away the player is: up close (under 112 px) mostly its two close moves, at middle range (under 208 px) mostly two longer-reach moves, and far away it nearly always steps forward.",
+    "With the player behind it, or a wall or drop just ahead, it steps backward instead.",
+    "Its steps are moved by its walking animation, with foot-step dust and sounds."
+  ],
+  "states": [
+    {
+      "name": "start (sub_82310AE0 / sub_82310BF8 / sub_82310D48)",
+      "what": "notes the cell type it stands in, plays model animations 0 and 1, then idles"
+    },
+    {
+      "name": "idle (sub_82310E58)",
+      "what": "velocity 0, model animation 15, waits random(1, 2) s, then picks a move (sub_823133B0); in the network game the host picks and sends it"
+    },
+    {
+      "name": "pick (sub_823133B0)",
+      "what": "player behind: 1 in 11 move 5, else step back; front blocked (a sweep 112 px ahead, wall or ledge): step back; |dx| < 112: 10/31 move 3, 10/31 move 4, 5/31 move 5, 1/31 move 6, 1/31 move 7, 2/31 move 8, 2/31 step back; |dx| < 208: 1/30 move 3, 1/30 move 4, 5/30 move 5, 10/30 move 6, 10/30 move 7, 1/30 move 8, 2/30 step forward; farther: 1/11 move 5, 10/11 step forward; not in its start cell type: idle again"
+    },
+    {
+      "name": "step forward (sub_823110F0)",
+      "what": "model animation 2; picks again if the way ahead is blocked; foot-step dust and sound on animation frames 1 and 8; one animation cycle, then picks again"
+    },
+    {
+      "name": "step back (sub_823113E8)",
+      "what": "model animation 3, the same with the check 112 px behind"
+    },
+    {
+      "name": "moves 3-8 (sub_82311708, 82311BC8, 82311E40, 82312348, 82312740, 82312BC8)",
+      "what": "its attacks: model animations 6; 10; 9, 13, 12; 4; 5; 7, 8, 14 (moves 3, 5, 6 and 7 make attack effects through sub_823138B0 / sub_82313A50), then back to idle"
+    },
+    {
+      "name": "hit / dying (sub_82312E70 / sub_82312FE8)",
+      "what": "set by its damage code: model animation 11; its death throws pieces about"
+    }
+  ],
+  "script": "# Final Guard (final): its think sub_8230EE50 calls the state function in +0xF448 (a jointed model, no sprite)\n# It never turns. It stands for 1-2 s, then picks a move by how far the player is (sub_823133B0).\nstate start:\n    gravity on\n    walls on\n    goto idle\n\nstate idle:                     # sub_82310E58: stands (model animation 15), waits random(1, 2) s\n    move stop\n    wait random(1, 2)\n    goto choose\n\nstate choose:                   # sub_823133B0\n    ad = abs(dx(player))\n    if facing_player == 0:      # player behind (sub_82313C60)\n        if chance(9.1):         # 1 in 11\n            goto move5\n        goto step_back\n    if wall_ahead == 1 or ledge_ahead == 1:   # front blocked: its sweep 112 px ahead (sub_82313D20)\n        goto step_back\n    if ad < 112:\n        r = random(0, 31)\n        if r < 10:\n            goto move3\n        elif r < 20:\n            goto move4\n        elif r < 25:\n            goto move5\n        elif r < 26:\n            goto move6\n        elif r < 27:\n            goto move7\n        elif r < 29:\n            goto move8\n        goto step_back\n    if ad < 208:\n        r = random(0, 30)\n        if r < 1:\n            goto move3\n        elif r < 2:\n            goto move4\n        elif r < 7:\n            goto move5\n        elif r < 17:\n            goto move6\n        elif r < 27:\n            goto move7\n        elif r < 28:\n            goto move8\n        goto step_forward\n    if chance(9.1):             # far: 1 in 11 move 5, else a step forward\n        goto move5\n    goto step_forward\n\nstate step_forward:             # sub_823110F0: model animation 2, moved by the animation (root motion)\n    move forward 1              # STAND-IN speed and length: the real step is one cycle of its walk animation\n    wait 1\n    goto choose\n\nstate step_back:                # sub_823113E8: model animation 3, backward (it never turns)\n    move away player 1          # STAND-IN speed and length\n    wait 1\n    goto choose\n\nstate move3:                    # sub_82311708: model animation 6\n    move stop\n    wait 1.5                    # STAND-IN length (its model animation)\n    goto idle\n\nstate move4:                    # sub_82311BC8: model animation 10\n    move stop\n    wait 1.5\n    goto idle\n\nstate move5:                    # sub_82311E40: model animations 9, 13, 12\n    move stop\n    wait 1.5\n    goto idle\n\nstate move6:                    # sub_82312348: model animation 4\n    move stop\n    wait 1.5\n    goto idle\n\nstate move7:                    # sub_82312740: model animation 5\n    move stop\n    wait 1.5\n    goto idle\n\nstate move8:                    # sub_82312BC8: model animations 7, 8, 14\n    move stop\n    wait 1.5\n    goto idle\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Its body is a jointed 3D model: every walk, step and attack is the model's own animation (its moves, their lengths and where they hurt come from the model), which our AI language can't play; the copy only waits as long as each move about lasts.",
+    "What each of its six attacks does (reach, hit boxes, effects) was not decoded: the copy stands 1.5 s for each.",
+    "Its front and back checks sweep 112 px and probe for a ledge; the copy checks just ahead.",
+    "Which way counts as behind it follows the model's facing; the copy uses its own facing.",
+    "Its start-up and its foot-step dust and sounds (they follow the model's animation).",
+    "Online play: the host's game picks its moves and sends them; the copy's choices send nothing, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/final.md (2026-11-29: its sounds, why it stays rough)",
+    "0x8230EE50 think: calls the function pointer +0xF448 (states are functions; the next one is put in +0xF450)",
+    "0x82310E58 idle: model animation 15, random(1.0, 2.0) (sub_825C0958), then sub_823133B0",
+    "0x823133B0 move pick: 112.0 (0x821C01E8), 208.0 (0x821DA73C), rand % 31 / % 30 / % 11 tables; sub_82313C60 target in front, sub_82313D20 / sub_82313EC0 sweep 112 px ahead / behind (sub_8224EAF8, sub_8224E7C0)",
+    "0x823110F0 step forward (model animation 2), 0x823113E8 step back (3), 0x82311708 (6), 0x82311BC8 (10), 0x82311E40 (9, 13, 12), 0x82312348 (4), 0x82312740 (5), 0x82312BC8 (7, 8, 14), 0x82312E70 (11), 0x82312FE8 death",
+    "0x82310530 its feet and wall points (sub_82243AC0 / sub_82243A78)",
+    "docs/research/ENEMY_AI.md 4.5 (final: no turn of its own)"
+  ]
+}

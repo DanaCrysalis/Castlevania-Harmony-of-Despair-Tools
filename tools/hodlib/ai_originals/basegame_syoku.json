@@ -1,0 +1,44 @@
+{
+  "base": "syoku",
+  "kind": "basegame",
+  "title": "Man-eating Plant",
+  "summary": [
+    "Stays where it is placed and never turns round.",
+    "Waits until a player in its room comes in front of it: within 200 px sideways, up to 100 px above or 50 px below it; a hit wakes it too.",
+    "Once awake it attacks for good, alternating two attacks.",
+    "First attack: three cycles of 1.3 seconds, spitting a seed half a second into each.",
+    "Second attack: opens with a sound, two cycles with another attack a second into each, then about 3 seconds in all before the first attack again."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "animation 1 looped; a player in its room in front of it within 200 px sideways, 100 px above to 50 px below, or a hit, starts the attacks"
+    },
+    {
+      "name": "attack 1",
+      "what": "animation 0 looped, three cycles of 1.29 s, each spitting its own seed at 0.52 s"
+    },
+    {
+      "name": "attack 2",
+      "what": "animation 2 looped with its sound, two 1.29 s cycles each making its second attack at 1.0 s, then until 3.0 s; back to attack 1"
+    },
+    {
+      "name": "dying",
+      "what": "its own death, with its sound"
+    }
+  ],
+  "script": "# Man-eating Plant (syoku): its own AI, written down (docs/research/ai_copies/syoku.md). Its think 0x8235AB50 runs a\n# state function at +0xF3E4 (start 0x8235C268 -> wait 0x8235C380 -> attack 1 0x8235C4E0 <-> attack 2 0x8235C698).\n# It never moves and never turns after it is placed. Its seed is its own (attack own 1), and so is its second\n# attack's object (attack own 2). Its death is always its own (with its sound).\nstate wait:                      # 0x8235C380: animation 1 looped\n    move stop\n    anim 1\n    goto wait__loop\n\nstate wait__loop:\n    # a player in its room in front of it (its side +0xF3B8), less than 200 px away sideways, at most 100 px above\n    # or 50 px below it (0x8235D988 / 0x8235D820), or a hit (vt+0x84 sets +0xF3C8), wakes it\n    if players and room(player) == room and facing_player and abs(dx(player)) < 200 and dy(player) > -100 and dy(player) < 50:\n        goto attack1\n    if hit:\n        goto attack1\n\nstate attack1:                   # 0x8235C4E0: animation 0 looped, three 1.29 s cycles\n    anim 0\n    n = 0\n    goto attack1__cycle\n\nstate attack1__cycle:\n    wait 0.52                    # at 0.52 s into each cycle its seed (+0xF3F5, made in its vt+0x6C 0x8235A6A0)\n    attack own 1\n    wait 0.77                    # the cycle is 1.29 s\n    n = n + 1\n    if n >= 3:\n        goto attack2\n    goto attack1__cycle\n\nstate attack2:                   # 0x8235C698: animation 2 looped, its opening sound\n    anim 2\n    sound 102                    # SE_EN_SHOKUJINBANA_HIRAKU\n    n = 0\n    goto attack2__cycle\n\nstate attack2__cycle:\n    wait 1                       # at 1.0 s into each of two 1.29 s cycles, its second attack (+0xF3F6)\n    attack own 2                 # its second attack's object (+0xF3F6, made in its vt+0x6C)\n    wait 0.29\n    n = n + 1\n    if n >= 2:\n        wait 0.42                # then on to 3.0 s, back to the first attack (it never goes back to waiting)\n        goto attack1\n    goto attack2__cycle\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its second attack's object is left to its own code (attack own 2), which works only beside its own AI.",
+    "How its cycles are counted (by its own attack code) was read only in outline; the copy counts them by time."
+  ],
+  "sources": [
+    "docs/research/ai_copies/syoku.md (decoded 2026-11-29: sighting with its room, both attacks, sounds, the attack the proxy needs)",
+    "0x8235AB50 think (state function at +0xF3E4)",
+    "0x8235C380 wait (animation 1), 0x8235D988 / 0x8235D820 sighting (front side, 200 px, -100..50 px, room)",
+    "0x8235C4E0 attack 1 (animation 0, 0.52 s, 1.29 s, 3 cycles); 0x8235C698 attack 2 (animation 2, sound 0x66, 1.0 s, 2 cycles, 3.0 s)",
+    "0x8235A6A0 vt+0x6C attack objects, 0x8235ABC8 vt+0x84 hit flag; 0x8235CA58 death",
+    "docs/research/ENEMY_AI.md 4.5 (turning: activation only)"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "base": "wdrag",
+  "kind": "basegame",
+  "title": "White Dragon",
+  "summary": [
+    "A dragon head on a long neck that never leaves its spot; its neck sways while it waits.",
+    "It only attacks while a player stands in its own room.",
+    "Every 2 seconds there it may attack: the chance grows each time (30%, 60%, 90%, then certain) and starts over after an attack.",
+    "It has two attacks of its own, picked half and half, but the one it just used becomes less likely to come again.",
+    "Breath: the head swings toward the player for a second, then breathes for a second and a half.",
+    "The other attack swings its neck at the player in several quick phases.",
+    "After an attack it waits 3 seconds before trying again."
+  ],
+  "states": [
+    {
+      "name": "set-up (0, 1)",
+      "what": "picks random sway targets for its neck"
+    },
+    {
+      "name": "watch (2)",
+      "what": "sways; while a player is in its room, every 2 s a roll with a growing chance; picks breath or swing, the last one less likely"
+    },
+    {
+      "name": "breath (3, its own code)",
+      "what": "the head aims near the player for 1 s, its breath on for 1.5 s, then off"
+    },
+    {
+      "name": "swing (4, its own code)",
+      "what": "its neck swung at the player in quick phases"
+    },
+    {
+      "name": "defeated (5)",
+      "what": "explosions and sounds, its own code"
+    }
+  ],
+  "script": "# White Dragon (wdrag): its own AI, written down (docs/research/ai_copies/wdrag.md). Think 0x82368B60, states at\n# +0xF3A4; a fixed head on a neck of joints its own code moves. Its two attacks are its own code: attack own 1 its\n# breath (state 3: the head aims, its breath object on for 1.5 s), attack own 2 its neck swing (state 4).\n# Its death is always its own (explosions and sounds).\nstate start:                     # its states 0-1: sets random sway targets for its neck\n    acc = 0\n    last = -1\n    count = 0\n    t = 0\n    move stop\n    goto watch\n\nstate watch:                     # its state 2: sways its neck; while a player stands in its room, every 2 s it rolls\n    if players and room(player) == room(home):\n        t = t + frame_time\n        if t >= 2:\n            t = 0\n            acc = min(100, acc + 30)    # the chance grows 30 points a try (30, 60, 90, 100)\n            if random(0, 100) <= acc:\n                acc = 0\n                p = 50           # two attacks, 50/50; the one used last is less likely to repeat\n                if last == 0:\n                    p = 50 / (count + 1)\n                if last == 1:\n                    p = 100 - 50 / (count + 1)\n                pick = 1\n                if random(0, 100) < p:\n                    pick = 0\n                if pick == last:\n                    count = count + 1\n                else:\n                    count = 1\n                last = pick\n                if pick == 0:\n                    goto breath\n                goto swing\n    else:                        # out of its room: the roll's timer and its last attack are forgotten\n        t = 0\n        last = -1\n\nstate breath:                    # its state 3: head swings to an aim point near its target over 1 s, breathes 1.5 s\n    attack own 1   # state 3: its own breath\n    wait 2.6\n    goto cool\n\nstate swing:                     # its state 4: its neck swung at the player in several quick phases\n    attack own 2   # state 4: its own neck swing\n    wait 3\n    goto cool\n\nstate cool:                      # after an attack its roll timer starts at -1 s: 3 s to the next roll\n    t = -1\n    goto watch\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its neck and head are a chain of joints its own code moves (the sway while it waits); the language can't move parts, so the copy's neck stays still between attacks.",
+    "Its breath and its swing are left to its own code (attack own 1 / 2), which works only beside its own AI."
+  ],
+  "sources": [
+    "docs/research/ai_copies/wdrag.md (decoded 2026-11-29: its room, the roll, the attacks the proxy needs)",
+    "0x82368B60 think (states 0-5); 0x823684B0 set-up (its room byte +0xF3B0)",
+    "0x8236BCB8 room check; 0x8236BD68 attack choice (chance +30 up to 100, weights 50/50 at 0x821D8168, repeat penalty)",
+    "0x823697A8 breath attack; 0x82369D90 swing attack; 0x823689C8 vt+0x6C breath object (0x8249A4C8)",
+    "docs/research/ENEMY_AI.md 4.5 (wdrag: no collision of its own; turns only in its activation)"
+  ]
+}

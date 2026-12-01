@@ -1,0 +1,749 @@
+"""Engine kinds (spec v0.28 "level and menu kinds", plan COMPILED_MODS_TO_LUA_PLAN.md §3, §8, §9): tables a mod's
+.hodmod markup fills and the HoD proxy applies natively. Three kinds, in a mod's "behaviour" block:
+
+  collision_shapes  [{id, name?, kind, rects | mask, water?, default_code?}]   your own cell shapes (§8)
+  gimmick_tags      [{gimmick, tag, draw?, activation?, prompt_text?}]        warpMirror options by params word 3
+  menu_icons        [{slot, characters, frame, dim_frame}]                     the Enchanted slot's icon per character
+
+This module parses and validates them (the Mod Loader at every check, the Level Editor for its picker), derives the
+per-shape engine tables the proxy builds too (§8.7: both must agree byte for byte on tests/collision_shape_vectors.json),
+merges the start's mods (conflicts refuse the start, naming both mods), resolves the installed chapters' per-room
+shape tables (§8.8) and writes the kind files into HOD_FEATURE_DATA\\kinds\\.
+
+Codes (K1a, 2026-11-30): every library and official DLC stage (the 6 base stages and the 5 stage DLC, 11 hit2 files on
+Wrexxial v0.6.0) was scanned: none uses 0x10-0x1F, so 0x10 is allocatable too: ALLOC_CODES, 16 shapes per room. The
+editor takes the first free one in ALLOC_CODES' order (0x11-0x1F, then 0x10). Without the engine a 0x1N cell reads like
+the stock 0x0N.
+
+Kind files (ASCII, LF, positional fields; the proxy's own reading of them is K2-K4, tools/hodproxy):
+
+  collision_shapes.txt
+    kinds 1
+    shape <n> <mod id> <shape id> <kind> <water 0|1> <mask>      n = 1.., every shape some stage of the start uses;
+                                                                   mask = 16 rows x 4 hex digits, row 0 first, bit 15 = x 0
+    stage <stage name>                                             a stage of the start's chapters with a table
+    row <r> <code>=<n> ...                                         r = 1.., code 2 hex digits; that room row's slots
+    room <room> <r>                                                room 0-255 -> its row (rooms not listed: default_row)
+    default_row <r>                                                0 = stock (rooms not listed have no custom code)
+    end                                                            closes the stage
+  gimmick_tags.txt
+    kinds 1
+    tag <gimmick> <tag: 8 hex digits> <draw 0|1> <activation prompt|touch> <prompt_text: 8 hex digits, 0 = keep> <mod id>
+  menu_icons.txt
+    kinds 1
+    icon <slot> <character> <frame> <dim_frame> <mod id>
+
+A proxy build that reads them carries PROXY_MARK ("hodkinds 1"); without it a start with kinds is refused.
+"""
+import json
+import os
+import re
+
+PROXY_MARK = b"hodkinds 1"
+FOLDER = "kinds"                     # HOD_FEATURE_DATA\kinds\ (a folder of its own: no mod id clashes with it)
+FILES = {"collision_shapes": "collision_shapes.txt", "gimmick_tags": "gimmick_tags.txt", "menu_icons": "menu_icons.txt"}
+KEYS = tuple(FILES)                  # (the behaviour block's kind keys)
+HUB_IDS = {"gimmick_tags": "gimmick-tags", "menu_icons": "menu-icons"}   # (hub rows the loader names in HOD_FEATURES)
+
+SHAPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
+SHAPE_KEYS = {"id", "name", "kind", "rects", "mask", "water", "default_code", "slopes"}
+KINDS_V1 = ("solid", "platform", "hazard", "hazard-platform")
+KINDS_LATER = {"walls": "v1b", }     # (kinds known but not open yet: refused with the stage that opens them)
+MAX_SHAPES = 64                      # per mod
+MAX_RECTS = 16
+MAX_NAME = 80
+DEFAULT_CODES = range(0x11, 0x20)    # (default_code: legacy levels only)
+ALLOC_CODES = tuple(range(0x11, 0x20)) + (0x10,)   # (K1a cleared 0x10: the codes a room's shapes take, in this order)
+CODE_0X10_FREE = True
+LEGACY_CODES = range(0x11, 0x17)     # (levels made before shape tables: ELEF's six blocks)
+MAX_STAGE_SHAPES = 255               # distinct shapes in one stage (the u8 slot)
+MAX_FILE_SHAPES = 4096               # shapes in one collision_shapes.txt
+MAX_ROOM = 255
+
+GIMMICKS = ("warpMirror",)           # (v1)
+TAG_KEYS = {"gimmick", "tag", "draw", "activation", "prompt_text"}
+ACTIVATIONS = ("prompt", "touch")
+MAX_TAGS = 32
+
+ICON_KEYS = {"slot", "characters", "frame", "dim_frame"}
+SLOTS = ("enchanted",)               # (v1)
+ICON_CHARACTERS = (2, 12, 13, 14, 15)   # (Alucard, and the added characters' seats; 1 Soma is refused)
+MAX_ICONS = 5
+FRAME_REF_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9_]{1,40}\Z")   # ("<overlay id>/<value key>")
+
+# Mod ids a chapter's needs_hodmods may name for another (the feature id "hidden-warp" of Enhanced Level Editor Features,
+# written by levels built since 2026-11-29): the needs check reads them as that mod.
+NEED_ALIASES = {"hidden-warp": "collision-shapes"}
+LEGACY_FEATURES = ("collision-shapes", "hidden-warp")   # (the old proxy features a manifest may still name: one release)
+LEGACY_MOD = "collision-shapes"
+
+# Enhanced Level Editor Features' markup (version 7, plan §3.1): its six blocks at the legacy codes 0x11-0x16 and the
+# three mirror tags. make_hodmods.py writes it into the mod; the loader's legacy translation (a manifest that still
+# names features collision-shapes / hidden-warp) uses it as that mod's kinds for one release.
+ELEF_SHAPES = [
+    {"id": "half-left", "name": "Half block, left", "kind": "solid", "rects": [[0, 0, 8, 16]], "default_code": 17},
+    {"id": "half-right", "name": "Half block, right", "kind": "solid", "rects": [[8, 0, 16, 16]], "default_code": 18},
+    {"id": "quarter-top-left", "name": "Quarter block, top left", "kind": "solid", "rects": [[0, 0, 8, 8]],
+     "default_code": 19},
+    {"id": "quarter-top-right", "name": "Quarter block, top right", "kind": "solid", "rects": [[8, 0, 16, 8]],
+     "default_code": 20},
+    {"id": "quarter-bottom-left", "name": "Quarter block, bottom left", "kind": "solid", "rects": [[0, 8, 8, 16]],
+     "default_code": 21},
+    {"id": "quarter-bottom-right", "name": "Quarter block, bottom right", "kind": "solid", "rects": [[8, 8, 16, 16]],
+     "default_code": 22},
+]
+ELEF_TAGS = [
+    {"gimmick": "warpMirror", "tag": "HIDE", "draw": False},
+    {"gimmick": "warpMirror", "tag": "AUTO", "draw": False, "activation": "touch"},
+    {"gimmick": "warpMirror", "tag": "DOOR", "draw": False, "prompt_text": 0x000C001C},   # ("Enter": group 12 line 28)
+]
+
+VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "collision_shape_vectors.json")
+
+
+class KindsError(ValueError):
+    pass
+
+
+def _int(v, what, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise KindsError("%s: a whole number %d-%d" % (what, lo, hi))
+    return v
+
+
+# ---------------------------------------------------------------- collision shapes: bodies
+def rects_mask(rects, what="rects"):
+    """[[x0, y0, x1, y1]] (cell pixels, ends exclusive) -> 256 ints 0/1, index y * 16 + x."""
+    if not isinstance(rects, list) or not 1 <= len(rects) <= MAX_RECTS:
+        raise KindsError("%s: a list of 1 to %d [x0, y0, x1, y1]" % (what, MAX_RECTS))
+    m = [0] * 256
+    for i, r in enumerate(rects):
+        w = "%s[%d]" % (what, i)
+        if not isinstance(r, list) or len(r) != 4:
+            raise KindsError("%s: [x0, y0, x1, y1]" % w)
+        x0, y0, x1, y1 = (_int(v, w, 0, 16) for v in r)
+        if x0 >= x1 or y0 >= y1:
+            raise KindsError("%s: x0 < x1 and y0 < y1 (ends exclusive)" % w)
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                m[y * 16 + x] = 1
+    return m
+
+
+def picture_mask(lines, what="mask"):
+    """16 strings of 16 '#' (body) / '.' (open) -> 256 ints 0/1."""
+    if not isinstance(lines, list) or len(lines) != 16:
+        raise KindsError("%s: 16 strings of 16 characters, # body and . open" % what)
+    m = []
+    for y, s in enumerate(lines):
+        if not isinstance(s, str) or len(s) != 16 or set(s) - {"#", "."}:
+            raise KindsError("%s[%d]: 16 characters, # body and . open" % (what, y))
+        m.extend(1 if c == "#" else 0 for c in s)
+    return m
+
+
+def mask_hex(mask):
+    """256 ints 0/1 -> 64 hex digits (16 rows x 4, row 0 first, bit 15 = x 0): the kind file's and the vectors' form."""
+    return "".join("%04x" % sum(mask[y * 16 + x] << (15 - x) for x in range(16)) for y in range(16))
+
+
+def hex_mask(h):
+    if not isinstance(h, str) or not re.match(r"^[0-9a-fA-F]{64}\Z", h):
+        raise KindsError("a mask is 64 hex digits")
+    return [(int(h[y * 4:y * 4 + 4], 16) >> (15 - x)) & 1 for y in range(16) for x in range(16)]
+
+
+def mask_picture(mask):
+    return ["".join("#" if mask[y * 16 + x] else "." for x in range(16)) for y in range(16)]
+
+
+def column_profile(mask, x):
+    """A body column's v1 profile: "E" empty, "F" full, "T" rows 0-7, "B" rows 8-15, or None (anything else)."""
+    col = tuple(mask[y * 16 + x] for y in range(16))
+    return {(0,) * 16: "E", (1,) * 16: "F", (1,) * 8 + (0,) * 8: "T", (0,) * 8 + (1,) * 8: "B"}.get(col)
+
+
+# The stand-in table (§8.4; spec v0.28 B): (kind, water) -> profile -> (code at rows < 8, code at rows >= 8). The solid
+# column is today's cell_standin for the six blocks (tested in game 2026-11-22): T is 0x03 in all rows, B 0x33 below.
+STANDINS = {
+    ("solid", False): {"E": (0x00, 0x00), "F": (0x03, 0x03), "T": (0x03, 0x03), "B": (0x00, 0x33)},
+    ("solid", True): {"E": (0x08, 0x08), "F": (0x0B, 0x0B), "T": (0x0B, 0x0B), "B": (0x08, 0x3B)},
+    ("platform", False): {"E": (0x00, 0x00), "F": (0x01, 0x01), "T": (0x21, 0x21), "B": (0x00, 0x31)},
+    ("platform", True): {"E": (0x08, 0x08), "F": (0x09, 0x09), "T": (0x29, 0x29), "B": (0x08, 0x39)},
+    ("hazard-platform", False): {"E": (0x00, 0x00), "F": (0x05, 0x05), "T": (0x05, 0x00)},   # (no B: refused)
+    ("hazard", False): {"E": (0x00, 0x00), "F": (0x04, 0x04), "T": (0x04, 0x00), "B": (0x00, 0x04)},
+}
+
+
+def check_body(mask, kind, water, what):
+    """The v1 body rules (spec v0.28 E, plan §9.3). Raises KindsError naming the shape and the rule."""
+    if not any(mask):
+        raise KindsError("%s: the body is empty" % what)
+    if all(mask):
+        raise KindsError("%s: the body is the whole cell (use the game's own codes for a full cell)" % what)
+    profiles = []
+    for x in range(16):
+        p = column_profile(mask, x)
+        if p is None:
+            raise KindsError("%s: column %d is not empty, full, the top half or the bottom half (v1 bodies; free "
+                             "heights come with v2)" % (what, x))
+        profiles.append(p)
+    for g in (0, 8):
+        if len(set(profiles[g:g + 8])) != 1:
+            raise KindsError("%s: columns %d-%d differ (v1 bodies change only at column 8; 1-px columns come with "
+                             "v1b)" % (what, g, g + 7))
+    if water and kind not in ("solid", "platform"):
+        raise KindsError("%s: water only with solid or platform (water never hurts)" % what)
+    if kind == "hazard-platform" and "B" in profiles:
+        raise KindsError("%s: a hazard-platform body starts at row 0 (the game has no hazard ledge at row 8)" % what)
+    return profiles
+
+
+def shape_tables(shape):
+    """Per shape (§8.7): {"mode", "top", "bottom", "left", "right", "standin"}, each 256 ints indexed y * 16 + x.
+    mode 1 on a body pixel, else 0; top / bottom: the vertical run through the pixel (first row, exclusive end);
+    left / right: the horizontal run (first column, exclusive end); all four 0 on open pixels. standin: the stock code
+    every other caller sees at that point (§8.4)."""
+    mask, kind, water = shape["mask"], shape["kind"], bool(shape.get("water"))
+    t = {k: [0] * 256 for k in ("mode", "top", "bottom", "left", "right", "standin")}
+    table = STANDINS[(kind, water)]
+    for x in range(16):
+        prof = column_profile(mask, x)
+        lo, hi = table[prof]
+        for y in range(16):
+            i = y * 16 + x
+            t["standin"][i] = lo if y < 8 else hi
+            if not mask[i]:
+                continue
+            t["mode"][i] = 1
+            a = y
+            while a > 0 and mask[(a - 1) * 16 + x]:
+                a -= 1
+            b = y
+            while b < 16 and mask[b * 16 + x]:
+                b += 1
+            t["top"][i], t["bottom"][i] = a, b
+            a = x
+            while a > 0 and mask[y * 16 + a - 1]:
+                a -= 1
+            b = x
+            while b < 16 and mask[y * 16 + b]:
+                b += 1
+            t["left"][i], t["right"][i] = a, b
+    return t
+
+
+def parse_shape(e, what):
+    if not isinstance(e, dict):
+        raise KindsError("%s: {id, name, kind, rects or mask, water, default_code}" % what)
+    extra = sorted(set(e) - SHAPE_KEYS)
+    if extra:
+        raise KindsError("%s: unknown key %s" % (what, extra[0]))
+    sid = e.get("id")
+    if not isinstance(sid, str) or not SHAPE_ID_RE.match(sid):
+        raise KindsError("%s.id: lower-case letters, digits and - (up to 40, not starting with -)" % what)
+    w = "collision shape %s" % sid
+    if "slopes" in e:
+        raise KindsError("%s: slopes come with v3 (reserved)" % w)
+    name = e.get("name", "")
+    if not isinstance(name, str) or len(name) > MAX_NAME or any(ord(c) < 32 for c in name):
+        raise KindsError("%s: name is text of up to %d characters" % (w, MAX_NAME))
+    kind = e.get("kind")
+    if kind in KINDS_LATER:
+        raise KindsError("%s: kind %s comes with %s" % (w, kind, KINDS_LATER[kind]))
+    if kind not in KINDS_V1:
+        raise KindsError("%s: kind is one of %s" % (w, ", ".join(KINDS_V1)))
+    if ("rects" in e) == ("mask" in e):
+        raise KindsError("%s: rects or mask (one of them)" % w)
+    mask = rects_mask(e["rects"], w + " rects") if "rects" in e else picture_mask(e["mask"], w + " mask")
+    water = e.get("water", False)
+    if not isinstance(water, bool):
+        raise KindsError("%s: water is true or false" % w)
+    profiles = check_body(mask, kind, water, w)
+    dc = e.get("default_code")
+    if dc is not None and (isinstance(dc, bool) or dc not in DEFAULT_CODES):
+        raise KindsError("%s: default_code is one of 0x11-0x1F (17-31; only for levels made before shapes had ids)" % w)
+    return {"id": sid, "name": name or sid, "kind": kind, "water": water, "mask": mask, "profiles": "".join(profiles),
+            "default_code": dc}
+
+
+def parse_collision_shapes(v):
+    """A block's collision_shapes -> [{id, name, kind, water, mask (256 ints 0/1, y * 16 + x), profiles, default_code}].
+    Raises KindsError."""
+    if not isinstance(v, list) or len(v) > MAX_SHAPES:
+        raise KindsError("behaviour.collision_shapes: a list of up to %d shapes" % MAX_SHAPES)
+    out, ids, codes = [], set(), {}
+    for i, e in enumerate(v):
+        s = parse_shape(e, "behaviour.collision_shapes[%d]" % i)
+        if s["id"] in ids:
+            raise KindsError("collision shape %s: the id is used twice" % s["id"])
+        ids.add(s["id"])
+        if s["default_code"] is not None:
+            if s["default_code"] in codes:
+                raise KindsError("collision shapes %s and %s: both have default_code 0x%02X" % (
+                    codes[s["default_code"]], s["id"], s["default_code"]))
+            codes[s["default_code"]] = s["id"]
+        out.append(s)
+    return out
+
+
+# ---------------------------------------------------------------- gimmick tags, menu icons
+def tag_value(tag):
+    """4 printable ASCII characters -> the u32 the game holds in params word 3 (big-endian)."""
+    return int.from_bytes(tag.encode("ascii"), "big")
+
+
+def parse_gimmick_tags(v, text_ok=None):
+    """A block's gimmick_tags -> [{gimmick, tag, value, draw, activation, prompt_text}]. text_ok(tid) -> bool checks a
+    prompt_text against the game's text (None: the range only). Raises KindsError."""
+    if not isinstance(v, list) or len(v) > MAX_TAGS:
+        raise KindsError("behaviour.gimmick_tags: a list of up to %d rows" % MAX_TAGS)
+    out, seen = [], set()
+    for i, e in enumerate(v):
+        w = "behaviour.gimmick_tags[%d]" % i
+        if not isinstance(e, dict) or set(e) - TAG_KEYS or not {"gimmick", "tag"} <= set(e):
+            raise KindsError("%s: {gimmick, tag, draw, activation, prompt_text}" % w)
+        if e["gimmick"] not in GIMMICKS:
+            raise KindsError("%s.gimmick: one of %s" % (w, ", ".join(GIMMICKS)))
+        tag = e["tag"]
+        if not isinstance(tag, str) or len(tag) != 4 or any(not 0x20 <= ord(c) <= 0x7E for c in tag):
+            raise KindsError("%s.tag: 4 printable ASCII characters" % w)
+        w = "gimmick tag %s %s" % (e["gimmick"], tag)
+        if (e["gimmick"], tag) in seen:
+            raise KindsError("%s: listed twice" % w)
+        seen.add((e["gimmick"], tag))
+        draw = e.get("draw", True)
+        if not isinstance(draw, bool):
+            raise KindsError("%s: draw is true or false" % w)
+        act = e.get("activation", "prompt")
+        if act not in ACTIVATIONS:
+            raise KindsError("%s: activation is prompt or touch" % w)
+        pt = e.get("prompt_text")
+        if pt is not None:
+            _int(pt, w + " prompt_text (group << 16 | line)", 1, 0xFFFFFFFF)
+            if text_ok is not None and not text_ok(pt):
+                raise KindsError("%s: prompt_text 0x%08X (group %d line %d) is not in the game's text" % (
+                    w, pt, pt >> 16, pt & 0xFFFF))
+        out.append({"gimmick": e["gimmick"], "tag": tag, "value": tag_value(tag), "draw": draw, "activation": act,
+                    "prompt_text": pt or 0})
+    return out
+
+
+def parse_menu_icons(v):
+    """A block's menu_icons -> [{slot, characters, frame, dim_frame}] (frame: a number, or "<values id>/<value key>"
+    resolved at the start from the mod's recipe values: frame_refs, resolve_frames, audit A9). Raises KindsError."""
+    if not isinstance(v, list) or len(v) > MAX_ICONS:
+        raise KindsError("behaviour.menu_icons: a list of up to %d rows" % MAX_ICONS)
+    out, seen = [], set()
+    for i, e in enumerate(v):
+        w = "behaviour.menu_icons[%d]" % i
+        if not isinstance(e, dict) or set(e) != ICON_KEYS:
+            raise KindsError("%s: {slot, characters, frame, dim_frame}" % w)
+        if e["slot"] not in SLOTS:
+            raise KindsError("%s.slot: one of %s" % (w, ", ".join(SLOTS)))
+        ch = e["characters"]
+        if not isinstance(ch, list) or not 1 <= len(ch) <= 5 or len(set(map(repr, ch))) != len(ch):
+            raise KindsError("%s.characters: 1 to 5 character numbers, each once" % w)
+        for c in ch:
+            if isinstance(c, dict):   # (a character reference, {"character": uuid[, "as": "id"][, "name"]}: one of the
+                if not isinstance(c.get("character"), str) or c.get("as", "id") != "id" or \
+                        set(c) - {"character", "as", "name"}:   # mod's own, its id at each start: resolve_characters)
+                    raise KindsError("%s.characters: a character number or {\"character\": its UUID, \"as\": \"id\"}"
+                                     % w)
+                continue
+            if c == 1:
+                raise KindsError("%s.characters: 1 (Soma) has no card icon slot" % w)
+            if isinstance(c, bool) or c not in ICON_CHARACTERS:
+                raise KindsError("%s.characters: from %s" % (w, ", ".join(map(str, ICON_CHARACTERS))))
+            if (e["slot"], c) in seen:
+                raise KindsError("%s: character %d's %s icon is listed twice" % (w, c, e["slot"]))
+            seen.add((e["slot"], c))
+        fr = {}
+        for k in ("frame", "dim_frame"):
+            f = e[k]
+            if isinstance(f, str):
+                if not FRAME_REF_RE.match(f):
+                    raise KindsError("%s.%s: a frame number or \"<overlay id>/<value key>\"" % (w, k))
+            else:
+                _int(f, "%s.%s" % (w, k), 0, 0xFFFF)
+            fr[k] = f
+        out.append({"slot": e["slot"], "characters": list(ch), "frame": fr["frame"], "dim_frame": fr["dim_frame"]})
+    return out
+
+
+def frame_refs(rows):
+    """{values id: {value keys}} the menu_icons rows' frames name ("<values id>/<value key>": the computed settings a
+    resource recipe's values output gives, hodmod.COMPUTED_SETTINGS, e.g. "card-icon/card_frame")."""
+    out = {}
+    for ic in rows or []:
+        for k in ("frame", "dim_frame"):
+            if isinstance(ic[k], str):
+                fid, key = ic[k].split("/", 1)
+                out.setdefault(fid, set()).add(key)
+    return out
+
+
+def resolve_characters(rows, resolve, what="behaviour.menu_icons"):
+    """The menu_icons rows with every character reference replaced by its id on this start: resolve(ref, what) -> id
+    (hodmod's check). A seat outside ICON_CHARACTERS, or a character listed twice for one slot, raises KindsError."""
+    out = []
+    for i, ic in enumerate(rows or []):
+        w = "%s[%d].characters" % (what, i)
+        ch = [resolve(dict(c, **{"as": "id"}), w) if isinstance(c, dict) else c for c in ic["characters"]]
+        if any(isinstance(c, bool) or c not in ICON_CHARACTERS for c in ch) or len(set(ch)) != len(ch):
+            raise KindsError("%s: ids %s on this start (from %s, each once)" % (
+                w, ch, ", ".join(map(str, ICON_CHARACTERS))))
+        out.append(dict(ic, characters=ch))
+    return out
+
+
+def resolve_frames(rows, values, who="a mod"):
+    """The menu_icons rows with every named frame replaced by its number: values {values id: {key: number}} (the mod's
+    plan["feature_values"]). Raises KindsError for one the mod's runs gave no number for."""
+    out = []
+    for ic in rows or []:
+        ic = dict(ic)
+        for k in ("frame", "dim_frame"):
+            if isinstance(ic[k], str):
+                fid, key = ic[k].split("/", 1)
+                v = (values or {}).get(fid, {}).get(key)
+                if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 0xFFFF:
+                    raise KindsError("%s: menu_icons %s %s: its files give no number for %s" % (who, ic["slot"], k, ic[k]))
+                ic[k] = v
+        out.append(ic)
+    return out
+
+
+def parse_block(b, text_ok=None):
+    """The kind keys of a behaviour block -> {key: parsed rows} for the keys it has ({} with none). Raises KindsError."""
+    out = {}
+    if "collision_shapes" in b:
+        out["collision_shapes"] = parse_collision_shapes(b["collision_shapes"])
+    if "gimmick_tags" in b:
+        out["gimmick_tags"] = parse_gimmick_tags(b["gimmick_tags"], text_ok)
+    if "menu_icons" in b:
+        out["menu_icons"] = parse_menu_icons(b["menu_icons"])
+    return {k: v for k, v in out.items() if v}
+
+
+def legacy_block():
+    """Enhanced Level Editor Features' kinds (ELEF_SHAPES, ELEF_TAGS) parsed: what a manifest that still names the
+    features collision-shapes / hidden-warp runs as (one release)."""
+    return parse_block({"collision_shapes": ELEF_SHAPES, "gimmick_tags": ELEF_TAGS})
+
+
+def base_text_ok(game_data):
+    """text_ok for parse_gimmick_tags from the game's own text table (data/text/textres_en.txrc: group = its category,
+    line = the string), or None when it can't be read (the range is checked only)."""
+    from . import txrc
+    try:
+        with open(os.path.join(game_data, "data", "text", "textres_en.txrc"), "rb") as f:
+            cats = txrc.read(f.read())[1][0]
+    except (OSError, ValueError, IndexError, TypeError):
+        return None
+    return lambda tid: (tid >> 16) < len(cats) and (tid & 0xFFFF) < len(cats[tid >> 16])
+
+
+# ---------------------------------------------------------------- catalogue (the Level Editor's picker)
+def catalogue(mods):
+    """mods: [(mod id, mod UUID, title, behaviour block as written)] -> [{mod_id, mod_uuid, title, shapes: parsed}]
+    for the mods with collision shapes (a mod whose shapes fail is left out: the Mod Loader shows why)."""
+    out = []
+    for mid, uuid, title, b in mods:
+        try:
+            shapes = parse_collision_shapes((b or {}).get("collision_shapes") or [])
+        except KindsError:
+            continue
+        if shapes:
+            out.append({"mod_id": mid, "mod_uuid": str(uuid).lower(), "title": title, "shapes": shapes})
+    return out
+
+
+# ---------------------------------------------------------------- a level's shape table
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+
+
+def check_stage_table(entries, what="collision_shapes"):
+    """A stage's shape table [{room, code, mod (UUID), shape}] (project, .hodchapter, installed mod.json) -> the
+    cleaned list sorted by (room, code). Raises KindsError."""
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        raise KindsError("%s: a list of {room, code, mod, shape}" % what)
+    out, seen, distinct = [], set(), set()
+    for i, e in enumerate(entries):
+        w = "%s[%d]" % (what, i)
+        if not isinstance(e, dict) or set(e) != {"room", "code", "mod", "shape"}:
+            raise KindsError("%s: {room, code, mod, shape}" % w)
+        room = _int(e["room"], w + ".room", 0, MAX_ROOM)
+        code = e["code"]
+        if isinstance(code, bool) or code not in ALLOC_CODES:
+            raise KindsError("%s.code: one of 0x%02X-0x%02X" % (w, min(ALLOC_CODES), max(ALLOC_CODES)))
+        mod = e["mod"].lower() if isinstance(e["mod"], str) else None
+        if not mod or not UUID_RE.match(mod):
+            raise KindsError("%s.mod: the mod's UUID" % w)
+        if not isinstance(e["shape"], str) or not SHAPE_ID_RE.match(e["shape"]):
+            raise KindsError("%s.shape: a shape id" % w)
+        if (room, code) in seen:
+            raise KindsError("%s: room %d code 0x%02X is listed twice" % (w, room, code))
+        seen.add((room, code))
+        distinct.add((mod, e["shape"]))
+        out.append({"room": room, "code": code, "mod": mod, "shape": e["shape"]})
+    if len(distinct) > MAX_STAGE_SHAPES:
+        raise KindsError("%s: %d different shapes (at most %d in one stage)" % (what, len(distinct), MAX_STAGE_SHAPES))
+    return sorted(out, key=lambda e: (e["room"], e["code"]))
+
+
+def legacy_defaults(shapes):
+    """{code: shape id} of a mod's default_codes (legacy levels)."""
+    return {s["default_code"]: s["id"] for s in shapes if s.get("default_code") is not None}
+
+
+# ---------------------------------------------------------------- merging the start's mods
+def merge(mods):
+    """mods: [(mod id, mod UUID, title, kinds parse_block result)] in load order -> {"shapes": {(uuid, shape id):
+    shape + mod_id/title}, "defaults": {mod id: {code: (uuid, shape id)}}, "gimmick_tags": [row + mod_id],
+    "menu_icons": [{slot, character, frame, dim_frame, mod_id}]}. Identical tag / icon rows of two mods are kept
+    once; different ones, or one default_code from two mods, raise KindsError naming both mods."""
+    shapes, defaults, code_by = {}, {}, {}
+    tags, tag_by = {}, {}
+    icons, icon_by = {}, {}
+    for mid, uuid, title, k in mods:
+        uuid = str(uuid).lower()
+        for s in k.get("collision_shapes") or []:
+            shapes[(uuid, s["id"])] = dict(s, mod_id=mid, mod_uuid=uuid, title=title)
+            dc = s.get("default_code")
+            if dc is not None:
+                if dc in code_by and code_by[dc][0] != mid:
+                    raise KindsError("%s and %s both give legacy code 0x%02X a collision shape (default_code): turn one "
+                                     "of them off" % (code_by[dc][1], title, dc))
+                code_by[dc] = (mid, title)
+                defaults.setdefault(mid, {})[dc] = (uuid, s["id"])
+        for t in k.get("gimmick_tags") or []:
+            key = (t["gimmick"], t["tag"])
+            row = {x: t[x] for x in ("draw", "activation", "prompt_text")}
+            if key in tags and tags[key][0] != row:
+                raise KindsError("%s and %s both tag %s %s with other options: turn one of them off" % (
+                    tag_by[key], title, key[0], key[1]))
+            if key not in tags:
+                tags[key], tag_by[key] = (row, mid), title
+        for ic in k.get("menu_icons") or []:
+            for c in ic["characters"]:
+                key = (ic["slot"], c)
+                row = (ic["frame"], ic["dim_frame"])
+                if key in icons and icons[key][0] != row:
+                    raise KindsError("%s and %s both give character %d's %s slot an icon: turn one of them off" % (
+                        icon_by[key], title, c, ic["slot"]))
+                if key not in icons:
+                    icons[key], icon_by[key] = (row, mid), title
+    return {"shapes": shapes, "defaults": defaults,
+            "gimmick_tags": [dict(v[0], gimmick=g, tag=t, value=tag_value(t), mod_id=v[1]) for (g, t), v in tags.items()],
+            "menu_icons": [{"slot": s, "character": c, "frame": v[0][0], "dim_frame": v[0][1], "mod_id": v[1]}
+                           for (s, c), v in icons.items()]}
+
+
+def short(uuid):
+    return str(uuid)[:8]
+
+
+def stage_tables(chapters, merged):
+    """The per-stage code tables (§8.8) of the start's chapters. chapters: [{"title", "stages": [stage names],
+    "table": check_stage_table entries or None, "needs": [mod ids the chapter needs]}]; merged: merge()'s result ->
+    {stage name: {"rows": [{code: (uuid, shape id)}], "rooms": {room: row number}, "default_row": row number or 0}}.
+    Each room with entries of its own gets a row: its entries plus the stage's legacy defaults (the default_codes of
+    the mods the chapter needs) for codes it doesn't use; every other room the defaults-only row (0 when there are no
+    defaults). A shape no enabled mod defines, or two chapters with one stage name, raise KindsError."""
+    out, owner = {}, {}
+    for ch in chapters:
+        table = ch.get("table") or []
+        need = {NEED_ALIASES.get(h, h) for h in ch.get("needs") or [] if isinstance(h, str)}
+        defaults = {}
+        for mid in sorted(need):
+            defaults.update(merged["defaults"].get(mid, {}))
+        if not table and not defaults:
+            continue
+        rooms = {}
+        for e in table:
+            key = (e["mod"], e["shape"])
+            if key not in merged["shapes"]:
+                raise KindsError("%s uses the collision shape %s of the game mod %s, which is not on (or has no such "
+                                 "shape): turn it on in Game mods, or take the chapter out" % (
+                                     ch["title"], e["shape"], short(e["mod"])))
+            rooms.setdefault(e["room"], {})[e["code"]] = key
+        rows, index = [], {}
+
+        def row_of(slots):
+            k = tuple(sorted(slots.items()))
+            if k not in index:
+                rows.append(dict(slots))
+                index[k] = len(rows)
+            return index[k]
+        default_row = row_of(defaults) if defaults else 0
+        room_rows = {r: row_of({**defaults, **own}) for r, own in sorted(rooms.items())}
+        used = {k for r in rows for k in r.values()}
+        if len(used) > MAX_STAGE_SHAPES:
+            raise KindsError("%s uses %d different collision shapes (at most %d in one stage)" % (
+                ch["title"], len(used), MAX_STAGE_SHAPES))
+        for st in ch["stages"]:
+            if st in owner:
+                raise KindsError("%s and %s both have a stage named %s: take one of them out" % (
+                    owner[st], ch["title"], st))
+            owner[st] = ch["title"]
+            out[st] = {"rows": rows, "rooms": {r: n for r, n in room_rows.items() if n != default_row},
+                       "default_row": default_row}
+    return out
+
+
+# ---------------------------------------------------------------- the kind files
+STAGE_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,31}\Z")
+
+
+def files_text(merged, tables):
+    """{file name: text} of the kind files with rows (a kind with none has no file)."""
+    out = {}
+    used = []
+    for st in sorted(tables):
+        for row in tables[st]["rows"]:
+            for key in row.values():
+                if key not in used:
+                    used.append(key)
+    if len(used) > MAX_FILE_SHAPES:
+        raise KindsError("the start's chapters use %d collision shapes (at most %d)" % (len(used), MAX_FILE_SHAPES))
+    if tables:
+        num = {k: i + 1 for i, k in enumerate(used)}
+        lines = ["kinds 1"]
+        for k in used:
+            s = merged["shapes"][k]
+            lines.append("shape %d %s %s %s %d %s" % (num[k], s["mod_id"], s["id"], s["kind"], int(s["water"]),
+                                                      mask_hex(s["mask"])))
+        for st in sorted(tables):
+            if not STAGE_NAME_RE.match(st):
+                raise KindsError("bad stage name %r" % st)
+            t = tables[st]
+            lines.append("stage %s" % st)
+            for r, row in enumerate(t["rows"], 1):
+                lines.append("row %d %s" % (r, " ".join("%02x=%d" % (c, num[row[c]]) for c in sorted(row))))
+            lines.extend("room %d %d" % (room, n) for room, n in sorted(t["rooms"].items()))
+            lines.append("default_row %d" % t["default_row"])
+            lines.append("end")
+        out[FILES["collision_shapes"]] = "\n".join(lines) + "\n"
+    if merged["gimmick_tags"]:
+        out[FILES["gimmick_tags"]] = "\n".join(["kinds 1"] + [
+            "tag %s %08x %d %s %08x %s" % (t["gimmick"], t["value"], int(t["draw"]), t["activation"], t["prompt_text"],
+                                           t["mod_id"]) for t in merged["gimmick_tags"]]) + "\n"
+    if merged["menu_icons"]:
+        for ic in merged["menu_icons"]:
+            if isinstance(ic["frame"], str) or isinstance(ic["dim_frame"], str):
+                raise KindsError("%s: a menu_icons frame named by a recipe value was not resolved (resolve_frames)"
+                                 % ic["mod_id"])
+        out[FILES["menu_icons"]] = "\n".join(["kinds 1"] + [
+            "icon %s %d %d %d %s" % (ic["slot"], ic["character"], ic["frame"], ic["dim_frame"], ic["mod_id"])
+            for ic in merged["menu_icons"]]) + "\n"
+    return out
+
+
+def write_files(root, texts):
+    """The kind files into root\\kinds\\ (files of kinds not in texts go: the proxy reads no stale table)."""
+    folder = os.path.join(root, FOLDER)
+    if texts:
+        os.makedirs(folder, exist_ok=True)
+    for name in FILES.values():
+        p = os.path.join(folder, name)
+        if name in texts:
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="ascii", newline="\n") as f:
+                f.write(texts[name])
+            os.replace(tmp, p)
+        else:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def summary(merged, tables):
+    """Short lines for the Start summary and the debug list: the merged kind tables."""
+    out = []
+    for st in sorted(tables):
+        keys = {k for r in tables[st]["rows"] for k in r.values()}
+        mods = sorted({merged["shapes"][k]["title"] for k in keys})
+        out.append("kinds: collision_shapes on (stage %s: %d shapes from %s)" % (st, len(keys), ", ".join(mods)))
+    if merged["gimmick_tags"]:
+        out.append("kinds: gimmick_tags %s" % ", ".join("%s %s" % (t["gimmick"], t["tag"]) for t in merged["gimmick_tags"]))
+    if merged["menu_icons"]:
+        out.append("kinds: menu_icons %s" % ", ".join("%s %d" % (i["slot"], i["character"]) for i in merged["menu_icons"]))
+    return out
+
+
+# ---------------------------------------------------------------- the shared vector file (kinds.py <-> the proxy)
+def v1_bodies():
+    """Every v1 body: the unions of the four quarters, without the empty and the full cell (14)."""
+    q = [[0, 0, 8, 8], [8, 0, 16, 8], [0, 8, 8, 16], [8, 8, 16, 16]]
+    out = []
+    for bits in range(1, 15):
+        out.append(rects_mask([q[i] for i in range(4) if bits >> i & 1]))
+    return out
+
+
+def vectors():
+    """[{kind, water, mask (hex), tables: {name: 512 hex digits, one u8 per entry}}]: every v1 body under every kind
+    and water it allows."""
+    out = []
+    for mask in v1_bodies():
+        for kind in KINDS_V1:
+            for water in (False, True):
+                try:
+                    check_body(mask, kind, water, "vector")
+                except KindsError:
+                    continue
+                t = shape_tables({"mask": mask, "kind": kind, "water": water})
+                out.append({"kind": kind, "water": water, "mask": mask_hex(mask),
+                            "tables": {k: "".join("%02x" % v for v in t[k]) for k in sorted(t)}})
+    return out
+
+
+def write_vectors(path=VECTORS):
+    data = {"about": "kinds.py shape_tables for every v1 body x kind x water (spec v0.28 B, plan §8.7): masks are 16 rows "
+                     "x 4 hex digits, bit 15 = x 0; each table is 256 u8 as hex, index y * 16 + x. The proxy's "
+                     "test_collshapes.cpp derives the same tables from the masks and must match byte for byte.",
+            "vectors": vectors()}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="ascii", newline="\n") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+        f.write("\n")
+
+
+# ---------------------------------------------------------------- K1a: the stage scan
+def scan_stage_codes(hit_files):
+    """{low code: {file name: cells}} for the codes 0x10-0x1F in the given hit2 files (K1a)."""
+    from .stage import Hit2
+    out = {}
+    for p in hit_files:
+        with open(p, "rb") as f:
+            h = Hit2.parse(f.read())
+        for row in h.cells:
+            for c in row:
+                if 0x10 <= c & 0xFF <= 0x1F:
+                    d = out.setdefault(c & 0xFF, {})
+                    d[os.path.basename(p)] = d.get(os.path.basename(p), 0) + 1
+    return out
+
+
+def library_hit_files():
+    """The hit2 files of every library stage: the base game's and each installed official DLC's."""
+    from . import library
+    return [s.path("stage", s.key + "_hit.hit2") for s in library.stages()
+            if os.path.isfile(s.path("stage", s.key + "_hit.hit2"))]
+
+
+if __name__ == "__main__":   # (python -m hodlib.kinds scan | vectors)
+    import sys
+    if sys.argv[1:] == ["vectors"]:
+        write_vectors()
+        print("wrote", VECTORS)
+    else:
+        files = library_hit_files()
+        found = scan_stage_codes(files)
+        print("%d stages scanned" % len(files))
+        for c in range(0x10, 0x20):
+            print("0x%02X" % c, found.get(c) or "unused")

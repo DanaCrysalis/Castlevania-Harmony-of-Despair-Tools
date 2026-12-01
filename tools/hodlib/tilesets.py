@@ -1,0 +1,310 @@
+"""Custom tilesets: pictures sliced into deduplicated 16 px tiles, with per-tile physics.
+
+tilesets/<name>/tiles.png      atlas, 64 tiles per row, tile 0 = empty
+tilesets/<name>/tileset.json   {name, tiles, collision: [per tile], source: {...}, cells: optional import map,
+                               layout: optional {cols, slots} (the player's own palette arrangement, "My layout")}
+tilesets/_physics/<key>.json   per-tile physics overrides for library tilesets ({"fg": {tile: value}, "bg": {...}})
+tilesets/_layouts/<key>_<fg|bg>.json   the player's own palette arrangement of a library tileset ({cols, slots})
+
+A palette arrangement only says where each tile is shown in the editor's tile palette (slots: tile numbers row by row,
+0 = a blank slot): tile numbers, saved levels and physics never change with it.
+
+Project layers reference a custom tileset as "custom:<name>" in project.tilesets. Library tilesets keep
+separate fg/bg atlases (bit 0x800000 of a cell picks the bg atlas); a custom tileset has one atlas.
+"""
+import io
+import json
+import math
+import os
+import re
+import threading
+
+import numpy as np
+from PIL import Image
+
+from . import library
+
+ROOT = os.path.join(library.ROOT, "tilesets")
+CELL = 16
+COLS = 64
+NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{1,48}\Z")
+
+# Physics presets offered by the editor (hit2 collision byte).
+PHYSICS = {
+    "empty": 0x00, "solid": 0x03, "hazard": 0x04, "platform": 0x21,
+    "slope_down_right_45": 0x41, "slope_up_right_45": 0x45, "ceiling_down_right_45": 0x43, "ceiling_up_right_45": 0x47,
+}
+
+
+def path(name, *parts):
+    if not NAME_RE.match(name):
+        raise ValueError("tileset names use letters, digits, - and _")
+    return os.path.join(ROOT, name, *parts)
+
+
+KINDS = ("both", "fg", "bg")
+MAX_TILES = (8192 // CELL) ** 2 + 1   # (the largest picture import_image takes, every cell a different tile)
+
+
+def clean_meta(m, name):
+    """A tileset.json rebuilt from checked fields only, as import_image writes it (without the import's cell map).
+
+    A shared level's tileset is someone else's file: nothing but these numbers and names reaches the editor's page.
+    Raises ValueError for a damaged one."""
+    def num(v):   # (JSON allows Infinity and NaN, which int() refuses and the page can't read)
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    coll = m.get("collision") if isinstance(m, dict) else None
+    if not isinstance(coll, list) or not 1 <= len(coll) <= MAX_TILES or not all(isinstance(v, int) and not isinstance(v, bool) for v in coll):
+        raise ValueError("damaged tileset")
+    out = {"name": name, "tiles": len(coll), "kind": m["kind"] if m.get("kind") in KINDS else "both",
+           "collision": [v & 0xFF for v in coll]}
+    lay = clean_layout(m.get("layout"), len(coll))
+    if lay:
+        out["layout"] = lay
+    src = m.get("source")
+    if isinstance(src, dict):
+        st = src.get("scaled_to")
+        out["source"] = {"width": int(src["width"]) if num(src.get("width")) else 0,
+                         "height": int(src["height"]) if num(src.get("height")) else 0,
+                         "scaled_to": [int(st[0]), int(st[1])] if isinstance(st, list) and len(st) == 2 and all(map(num, st)) else None}
+    return out
+
+
+LAYOUT_MAX_COLS, LAYOUT_MAX_SLOTS = 512, 1 << 20
+_WRITE = threading.RLock()   # (one read-change-write of a tileset's files at a time: physics and layout saves share them)
+
+
+def _write_json(p, obj):
+    """Write a JSON file whole or not at all (a temporary file put in its place). On Windows the swap fails while
+    another request is reading the file: it tries again for a moment."""
+    import time
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+    for attempt in range(20):
+        try:
+            os.replace(tmp, p)
+            return
+        except PermissionError:
+            if attempt == 19:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.05)
+
+
+def _remove(p):
+    """Delete a file (gone already is fine); on Windows tried again for a moment while another request reads it."""
+    import time
+    for attempt in range(20):
+        try:
+            os.remove(p)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
+def clean_layout(m, tiles):
+    """A palette arrangement rebuilt from checked numbers: {cols, slots} with each tile 1..tiles-1 at most once
+    (a later repeat or an unknown number becomes a blank slot) and trailing blank rows dropped; None if unusable."""
+    if not isinstance(m, dict):
+        return None
+    cols, slots = m.get("cols"), m.get("slots")
+    if not isinstance(cols, int) or isinstance(cols, bool) or not 1 <= cols <= LAYOUT_MAX_COLS:
+        return None
+    if not isinstance(slots, list) or len(slots) > LAYOUT_MAX_SLOTS:
+        return None
+    seen, out = set(), []
+    for v in slots:
+        ok = isinstance(v, int) and not isinstance(v, bool) and 0 < v < tiles and v not in seen
+        out.append(v if ok else 0)
+        if ok:
+            seen.add(v)
+    last = max((i for i, v in enumerate(out) if v), default=-1)
+    rows = last // cols + 1 if last >= 0 else 0
+    out = out[:rows * cols] + [0] * (rows * cols - len(out[:rows * cols]))
+    return {"cols": cols, "slots": out} if rows else None
+
+
+def load_meta(name):
+    """A custom tileset's metadata, checked (see clean_meta)."""
+    with open(path(name, "tileset.json"), encoding="utf-8") as f:
+        return clean_meta(json.load(f), name)
+
+
+def list_all():
+    out = []
+    if os.path.isdir(ROOT):
+        for d in sorted(os.listdir(ROOT)):
+            if not NAME_RE.match(d) or not os.path.exists(os.path.join(ROOT, d, "tileset.json")):
+                continue
+            try:
+                m = load_meta(d)
+            except (OSError, ValueError):
+                continue          # a damaged tileset is skipped, not fatal
+            out.append({"name": d, "tiles": m["tiles"], "kind": m["kind"]})
+    return out
+
+
+def slice_image(img, scale_to=None, default_physics=0):
+    """RGBA image -> (atlas image, tile count, per-cell tile ids (h, w), cell size)."""
+    img = img.convert("RGBA")
+    if scale_to:
+        img = img.resize((int(scale_to[0]), int(scale_to[1])), Image.LANCZOS)
+    w_cells, h_cells = (img.width + CELL - 1) // CELL, (img.height + CELL - 1) // CELL
+    a = np.zeros((h_cells * CELL, w_cells * CELL, 4), np.uint8)
+    a[:img.height, :img.width] = np.asarray(img)
+    cells = a.reshape(h_cells, CELL, w_cells, CELL, 4).transpose(0, 2, 1, 3, 4).reshape(-1, CELL * CELL * 4)
+    empty = cells.reshape(-1, CELL * CELL, 4)[:, :, 3].max(1) == 0
+    cells[empty] = 0
+    uniq, inverse = np.unique(cells, axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    zero = np.where(uniq.reshape(len(uniq), -1, 4)[:, :, 3].max(1) == 0)[0]
+    order = np.arange(len(uniq))
+    if len(zero):
+        order = np.concatenate([[zero[0]], np.delete(order, zero[0])])
+        remap = np.empty(len(uniq), np.int64)
+        remap[order] = np.arange(len(uniq))
+        tiles = uniq[order]
+    else:
+        remap = np.arange(len(uniq)) + 1
+        tiles = np.concatenate([np.zeros((1, uniq.shape[1]), np.uint8), uniq])
+    ids = remap[inverse].reshape(h_cells, w_cells)
+    rows = (len(tiles) + COLS - 1) // COLS
+    atlas = np.zeros((rows * CELL, COLS * CELL, 4), np.uint8)
+    for i, t in enumerate(tiles.reshape(-1, CELL, CELL, 4)):
+        r, c = divmod(i, COLS)
+        atlas[r * CELL:(r + 1) * CELL, c * CELL:(c + 1) * CELL] = t
+    return Image.fromarray(atlas), len(tiles), ids
+
+
+def import_image(name, data, scale_to=None, physics="empty", kind="both"):
+    """Create (or replace) a custom tileset from picture bytes. Returns its metadata incl. the cell map."""
+    img = Image.open(io.BytesIO(data))
+    if img.width * img.height > 8192 * 8192 or (scale_to and int(scale_to[0]) * int(scale_to[1]) > 8192 * 8192):
+        raise ValueError("pictures up to 8192×8192 pixels")
+    atlas, n, ids = slice_image(img, scale_to)
+    os.makedirs(path(name), exist_ok=True)
+    atlas.save(path(name, "tiles.png"))
+    default = PHYSICS.get(physics, 0)
+    meta = {
+        "name": name, "tiles": n, "kind": kind,
+        "collision": [0] + [default] * (n - 1),
+        "source": {"width": img.width, "height": img.height, "scaled_to": scale_to},
+        "cells": {"w": int(ids.shape[1]), "h": int(ids.shape[0]), "ids": ids.reshape(-1).tolist()},
+    }
+    with _WRITE:
+        _write_json(path(name, "tileset.json"), meta)
+    return meta
+
+
+def save_physics(name, collision):
+    with _WRITE:
+        meta = json.load(open(path(name, "tileset.json")))
+        if len(collision) != meta["tiles"]:
+            raise ValueError("collision list must have one value per tile")
+        meta["collision"] = [int(v) & 0xFF for v in collision]
+        _write_json(path(name, "tileset.json"), meta)
+    return meta
+
+
+def default_layout(name):
+    """A custom tileset's palette as its picture was imported: each tile once, where the picture first shows it
+    (repeats left blank, tiles the map doesn't place at the end). None without the import's cell map."""
+    meta = json.load(open(path(name, "tileset.json")))
+    cells, tiles = meta.get("cells"), int(meta.get("tiles") or 0)
+    if not isinstance(cells, dict) or not isinstance(cells.get("ids"), list) or not isinstance(cells.get("w"), int):
+        return None
+    w, ids = max(1, cells["w"]), cells["ids"]
+    if w > LAYOUT_MAX_COLS:   # (a picture wider than the widest palette: wrapped it would come out scrambled)
+        return None
+    seen, slots = set(), []
+    for v in ids[:LAYOUT_MAX_SLOTS]:
+        ok = isinstance(v, int) and 0 < v < tiles and v not in seen
+        slots.append(v if ok else 0)
+        if ok:
+            seen.add(v)
+    rest = [t for t in range(1, tiles) if t not in seen]
+    if rest:
+        slots += [0] * ((-len(slots)) % w) + rest
+    return clean_layout({"cols": w, "slots": slots}, tiles)
+
+
+def save_layout(name, layout):
+    """Keep (or with None drop) a custom tileset's palette arrangement in its tileset.json."""
+    with _WRITE:
+        meta = json.load(open(path(name, "tileset.json")))
+        lay = clean_layout(layout, int(meta["tiles"])) if layout is not None else None
+        if layout is not None and not lay:
+            raise ValueError("an arrangement needs columns and at least one tile")
+        if lay:
+            meta["layout"] = lay
+        else:
+            meta.pop("layout", None)
+        _write_json(path(name, "tileset.json"), meta)
+    return lay
+
+
+def _layout_file(key, layer):
+    if not re.match(r"^stage\w{1,16}\Z", key) or layer not in ("fg", "bg"):
+        raise ValueError("bad library tileset key")
+    return os.path.join(ROOT, "_layouts", "%s_%s.json" % (key, layer))
+
+
+def library_layout(key, layer, tiles):
+    """The saved arrangement of a library tileset: None when there is none (or only a damaged file). A file that can't
+    be read just now is an error, never "nothing saved" (the next move would overwrite it)."""
+    p = _layout_file(key, layer)
+    try:
+        with open(p, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        return None
+    return clean_layout(data, tiles)
+
+
+def save_library_layout(key, layer, layout, tiles):
+    p = _layout_file(key, layer)
+    with _WRITE:
+        if layout is None:
+            _remove(p)
+            return None
+        lay = clean_layout(layout, tiles)
+        if not lay:
+            raise ValueError("an arrangement needs columns and at least one tile")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        _write_json(p, lay)
+    return lay
+
+
+def library_physics(key):
+    if not re.match(r"^stage\w{1,16}\Z", key):
+        raise ValueError("bad library tileset key")
+    p = os.path.join(ROOT, "_physics", key + ".json")
+    return json.load(open(p)) if os.path.exists(p) else {"fg": {}, "bg": {}}
+
+
+def save_library_physics(key, data):
+    if not re.match(r"^stage\w+\Z", key):
+        raise ValueError("bad library tileset key")
+    os.makedirs(os.path.join(ROOT, "_physics"), exist_ok=True)
+    clean = {layer: {str(int(k)): int(v) & 0xFF for k, v in (data.get(layer) or {}).items()} for layer in ("fg", "bg")}
+    with _WRITE:
+        _write_json(os.path.join(ROOT, "_physics", key + ".json"), clean)
+    return clean
+
+
+def atlas_path(key, bg):
+    """Atlas file for a project tileset key ('stageXX_YY' or 'custom:<name>')."""
+    if key.startswith("custom:"):
+        return path(key[7:], "tiles.png")
+    return os.path.join(library.ROOT, "library", key, "tiles_%s.png" % ("bg" if bg else "fg"))

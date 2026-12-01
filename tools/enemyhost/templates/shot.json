@@ -1,0 +1,4 @@
+{"schema": "hod-enemy-template/1", "name": "shot", "kind": "base_shot",
+ "sources": ["every DLL shot module object's base class: cotm_puppet_shot.h (velocity +0x64/+0x68)",
+             "the wall probes the exe writes (823C2468 +0x23C, 823C2720 +0x240), read at the same offsets in both shot templates (features.h before spec v0.30, part E S2)"],
+ "fields": {"vel_x": ["f32", "0x64"], "vel_y": ["f32", "0x68"], "wall_left": ["i32", "0x23C"], "wall_right": ["i32", "0x240"]}}

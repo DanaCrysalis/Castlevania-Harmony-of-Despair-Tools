@@ -1,0 +1,46 @@
+{
+  "base": "snip0",
+  "kind": "basegame",
+  "title": "Lerajie",
+  "summary": [
+    "Stands still and looks the other way every 1.5 to 2.5 seconds.",
+    "Once a second it looks for a player in its own room within 384 px on either side.",
+    "When it sees one it turns to them: if they are within 64 px it hops back, otherwise it draws an arrow, holds it 2 seconds and shoots (its own attack), then waits for the arrow to be gone.",
+    "If a hop runs into a wall it turns round and becomes wary: it then only sees players it faces, and shoots at them.",
+    "Wary for 6 seconds without seeing anyone, it jumps forward and rests where it lands."
+  ],
+  "states": [
+    {
+      "name": "rest (0)",
+      "what": "animation 0, turns round every 1.5-2.5 s; once a second, a player in its room within 384 px starts a hop back (closer than 64 px) or a shot"
+    },
+    {
+      "name": "hop back / hop forward (2 / 1)",
+      "what": "150 px/s backwards or forwards and 250 px/s up, animation 14 (15 while falling), its jump sound; lands back in rest with a landing sound; its own wall check turns it and makes it wary"
+    },
+    {
+      "name": "shot (3, its own code)",
+      "what": "draws one of two aims at random (animation 4 or 6) with its voice, holds 2 s, releases its own arrow, plays animation 2, waits until the arrow is gone, then rests"
+    },
+    {
+      "name": "wary (4)",
+      "what": "animation 12; once a second, a player it faces in its room within 384 px starts a shot (its own code: animations 8 / 10, then 12, back to wary); after 6 misses it jumps forward"
+    },
+    {
+      "name": "hurt / dying (6, 7)",
+      "what": "its own code"
+    }
+  ],
+  "script": "# Lerajie (snip0): its own AI, written down (docs/research/ai_copies/snip0.md). Its think's states 0 (rest), 1 / 2\n# (hops), 4 (wary) below; its two shots are its own code (attack own 1: the shot from rest, state 3; attack own 2: the\n# wary shot, state 5), so its aim, its arrow, its voice and its wait for the arrow to be gone are its own.\n# It sees a player in its own room within 384 px: on either side at rest, only in front when wary.\nstate rest:                      # state 0 entry: animation 0 looped, its look-around and check timers\n    move stop\n    anim 0\n    look = random(1.5, 2.5)      # turns round every 1.5-2.5 s\n    goto rest__loop\n\nstate rest__loop:                # state 0\n    move stop\n    if time_in_state >= look:\n        turn\n        look = time_in_state + random(1.5, 2.5)\n    every 1:                     # it checks once a second\n        if players and room(player) == room and distance(player) <= 384:\n            face player\n            if distance(player) < 64:\n                goto hop_back    # state 2\n            goto shot   # state 3: its own shot (attack own 1)\n\nstate hop_back:                  # state 2 entry: 150 px/s backwards, 250 px/s up, animation 14, its jump sound\n    anim 14\n    sound 178                    # SE_EN_RERAIE_JUMP\n    move forward -2.5\n    jump 54                      # (-250 px/s rises about 54 px under the game's gravity)\n    fell = 0\n    wait 0.1\n    goto hop__loop\n\nstate hop_fwd:                   # state 1 entry: 150 px/s forwards, 250 px/s up, animation 14\n    anim 14\n    sound 178   # SE_EN_RERAIE_JUMP\n    move forward 2.5\n    jump 54\n    fell = 0\n    wait 0.1\n    goto hop__loop\n\nstate hop__loop:                 # states 1 and 2\n    if wall_ahead:               # its own wall check turns it and ends the hop: it becomes wary\n        move stop\n        turn\n        goto wary\n    if fell == 0 and vy >= 0:    # animation 15 once it falls\n        fell = 1\n        anim 15\n    if on_ground:                # landed: its landing sound, back to rest\n        move stop\n        sound 8                  # SE_PL_LAND_1\n        goto rest\n\nstate wary:                      # state 4 entry: animation 12; notices only players it faces\n    move stop\n    anim 12\n    misses = 0\n    goto wary__loop\n\nstate wary__loop:                # state 4\n    every 1:\n        if players and room(player) == room and distance(player) <= 384 and facing_player:\n            goto wary_shot   # state 5: its own wary shot (attack own 2)\n        else:\n            misses = misses + 1\n            if misses > 5:       # 6 checks without a sighting: jumps forward (state 1)\n                goto hop_fwd\n\nstate shot:                      # state 3, its own code (attack own 1): draws, holds 2 s, shoots, waits for the arrow\n    attack own 1\n    wait 2.5\n    goto rest\n\nstate wary_shot:                 # state 5, its own code (attack own 2): the same, then wary again\n    attack own 2\n    wait 2.5\n    misses = 0\n    goto wary__loop\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its two shots are left to its own code (attack own 1 and 2), which works only beside its own AI.",
+    "Its hop's wall check looks at both sides of it, at its feet and 24 px up; the copy checks only in front."
+  ],
+  "sources": [
+    "docs/research/ai_copies/snip0.md (decoded 2026-11-29: sighting, states 0-5, sounds, the attacks the proxy needs)",
+    "0x822E3FB8 think, state +0xF3A4, pending +0xF3A8; 0x822E40B0 entries; 0x822E4990 rest; 0x822E5C38 sighting (room, 384 px)",
+    "0x822E4D38 / 0x822E4F48 hops and their wall check; 0x822E46D0 shot states 3 / 5; 0x822E4C78 wary; 0x822E3EE8 vt+0x6C arrow",
+    "docs/research/ENEMY_AI.md 4.5 (turning: flips; feet points only)"
+  ]
+}

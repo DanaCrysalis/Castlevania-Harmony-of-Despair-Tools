@@ -1,0 +1,175 @@
+{
+ "schema": "hod-enemy-catalogue/1",
+ "generated": "7914fd93f7bce8109e6481ba74e5a065ee182342bf81fea0e0279154384f5e9d",
+ "moments": [
+  "setup",
+  "activate",
+  "died",
+  "death_start",
+  "death_beside",
+  "after_think"
+ ],
+ "sides": [
+  "died",
+  "death_beside"
+ ],
+ "ops": [
+  "set",
+  "or",
+  "clear",
+  "copy"
+ ],
+ "max_lines": 32,
+ "bases": {
+  "enemy": {
+   "attributes": {
+    "type": "u32",
+    "count": 1
+   },
+   "collision_on": {
+    "type": "u8",
+    "count": 1
+   }
+  },
+  "shot": {
+   "vel_x": {
+    "type": "f32",
+    "count": 1
+   },
+   "vel_y": {
+    "type": "f32",
+    "count": 1
+   },
+   "wall_left": {
+    "type": "i32",
+    "count": 1
+   },
+   "wall_right": {
+    "type": "i32",
+    "count": 1
+   }
+  }
+ },
+ "templates": {
+  "bat": {
+   "kind": "enemy",
+   "fields": {
+    "floor_probe": {
+     "type": "u8",
+     "count": 4
+    },
+    "sensor_x": {
+     "type": "f32",
+     "count": 1
+    },
+    "sensor_y": {
+     "type": "f32",
+     "count": 1
+    },
+    "body_top": {
+     "type": "f32",
+     "count": 1
+    },
+    "body_left": {
+     "type": "f32",
+     "count": 1
+    },
+    "body_right": {
+     "type": "f32",
+     "count": 1
+    },
+    "floor_sensor": {
+     "type": "f32",
+     "count": 1
+    },
+    "body_bottom": {
+     "type": "f32",
+     "count": 1
+    },
+    "collision_mask": {
+     "type": "u32",
+     "count": 1
+    },
+    "collision_mask2": {
+     "type": "u32",
+     "count": 1
+    },
+    "sprite.ground": {
+     "type": "u8",
+     "count": 1
+    },
+    "sprite.pos": {
+     "type": "u8",
+     "count": 8
+    },
+    "sprite.drawn_pos": {
+     "type": "u8",
+     "count": 8
+    }
+   },
+   "recipes": [],
+   "end_now": false,
+   "signs": []
+  },
+  "legion": {
+   "kind": "enemy",
+   "fields": {
+    "corpse_mask": {
+     "type": "u32",
+     "count": 1
+    },
+    "layer.shown": {
+     "type": "u8",
+     "count": 1,
+     "array": 31
+    }
+   },
+   "recipes": [],
+   "end_now": false,
+   "signs": []
+  },
+  "legion_body": {
+   "kind": "shot",
+   "fields": {
+    "state": {
+     "type": "i32",
+     "count": 1
+    }
+   },
+   "recipes": [
+    "end",
+    "die"
+   ],
+   "end_now": false,
+   "signs": []
+  },
+  "zombie_soul": {
+   "kind": "shot",
+   "fields": {
+    "state": {
+     "type": "i32",
+     "count": 1
+    },
+    "timer": {
+     "type": "f32",
+     "count": 1
+    },
+    "facing": {
+     "type": "f32",
+     "count": 1
+    },
+    "limit": {
+     "type": "f32",
+     "count": 1
+    }
+   },
+   "recipes": [
+    "end"
+   ],
+   "end_now": true,
+   "signs": [
+    "dir"
+   ]
+  }
+ }
+}

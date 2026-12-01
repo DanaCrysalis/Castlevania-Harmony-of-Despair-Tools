@@ -1,0 +1,1428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HoD Level Editor Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --ink: #1d2230; --muted: #5b6474; --accent: #8a2be2; --soft: #f3effa; --line: #ddd8e6; --warn: #b3261e; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.45 "Segoe UI", Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4mm; color: var(--accent); }
+  h2 { font-size: 15pt; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 2px solid var(--accent); }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1.5mm; break-after: avoid; }
+  p { margin: 0 0 2mm; }
+  ul, ol { margin: 0 0 2.5mm; padding-left: 5.5mm; }
+  li { margin: 0 0 1mm; }
+  section { break-before: page; }
+  section.first { break-before: auto; }
+  .cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; }
+  .cover .sub { font-size: 13pt; color: var(--muted); margin-bottom: 10mm; }
+  .box { background: var(--soft); border-left: 3px solid var(--accent); padding: 2.5mm 3.5mm; margin: 2mm 0 3mm; border-radius: 2px; }
+  .box.warn { border-left-color: var(--warn); background: #fbefee; }
+  .shot { width: 100%; border: 1px solid var(--line); border-radius: 3px; margin: 1mm 0 3mm; display: block; }
+  .shot.half { width: 72%; margin-left: auto; margin-right: auto; }
+  kbd { font: 9pt Consolas, monospace; background: #fff; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 0 1.2mm; }
+  b.ui { color: var(--accent); font-weight: 600; }
+  code { font: 9pt Consolas, monospace; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; margin: 1mm 0 3mm; }
+  td, th { border: 1px solid var(--line); padding: 1.2mm 2mm; vertical-align: top; text-align: left; }
+  th { background: var(--soft); }
+  table.tight td, table.tight th { padding: 0.8mm 1.8mm; font-size: 9.5pt; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .muted { color: var(--muted); }
+  .toc li { margin: 0 0 1.5mm; }
+  table.keys td:nth-child(odd) { width: 24%; white-space: nowrap; }
+  @page { @bottom-center { content: counter(page); font: 9pt "Segoe UI", Arial, sans-serif; color: #5b6474; } }
+</style>
+</head>
+<body>
+
+<section class="first cover">
+  <h1>HoD Level Editor</h1>
+  <div class="sub">Make your own chapters for Castlevania: Harmony of Despair (HarmonyRecomp), and install chapters from others</div>
+  <img class="shot" src="shots/cover.jpg" alt="">
+  <ol class="toc">
+    <li>Install and start <span class="muted">· page 2</span></li>
+    <li>The editor window <span class="muted">· page 4</span></li>
+    <li>Tiles, collision and rooms <span class="muted">· page 6</span></li>
+    <li>Enemies and gimmicks <span class="muted">· page 10</span></li>
+    <li>Giving an enemy a new look <span class="muted">· page 14</span></li>
+    <li>Objects, player starts and difficulties <span class="muted">· page 21</span></li>
+    <li>Level settings and music <span class="muted">· page 22</span></li>
+    <li>Check, install and play <span class="muted">· page 23</span></li>
+    <li>Sharing levels <span class="muted">· page 26</span></li>
+    <li>The Mod Loader <span class="muted">· page 27</span></li>
+    <li>Keyboard shortcuts <span class="muted">· page 30</span></li>
+    <li>Gimmick reference <span class="muted">· page 31</span></li>
+    <li>Words used in the editor <span class="muted">· page 34</span></li>
+  </ol>
+  <div style="margin-left: 5.5mm">Annex: Enemy AI script reference <span class="muted">· page 36</span></div>
+</section>
+
+<section>
+  <h2>1. Install and start</h2>
+  <ol>
+    <li>Install and start the game once (HarmonyRecomp's setup imports your game files and DLC).</li>
+    <li>Unzip the <b>HoD-Editor</b> zip (for example <b>HoD-Editor-0.0.4-ALPHA.zip</b>) into the game's folder, next to <b>harmonyrecomp.exe</b>. You get
+      <b>HoD Tools.exe</b>, a <b>HoD Editor Files</b> folder, a readme and this guide. Nothing else to install.</li>
+    <li>Double-click <b class="ui">HoD Tools.exe</b>. It opens on the Mod Loader; the editor is the
+      <b class="ui">Level Editor</b> tab, and the <b class="ui">Enemy Maker</b> (section 4) has a tab of its own. Closing the window stops the tools (not the game); keep it open while you play with
+      game mods (section 10). On Linux with Proton they open in your browser instead. They work with the game's
+      Windows build (under Proton too), not with Wrexxial's native Linux build.</li>
+  </ol>
+  <div class="box">The first start builds the editor's library from your own game files (a few minutes). It is built again
+    by itself when you add or remove official DLC. Only the game and its official DLC are used: chapters made with the
+    editor or installed with the Mod Loader never turn up as tiles, enemies or music in the editor.</div>
+  <div class="box"><b>Play, Test here and Install need at least one official DLC</b> installed in the game (any of them:
+    a level's package is made from one). Without it you can still build and save levels; the editor says so when it starts.<br>
+    Made for Dojutsu's HarmonyRecomp build. Wrexxial's build works too (Play's automatic start is confirmed on its
+    v0.5.1 and v0.6.0), with one thing to know: from v0.3.2 on Wrexxial's game deletes every DLC package missing
+    from the <b>dlc_packages.txt</b> next to harmonyrecomp.exe each time it starts. The editor and the Mod Loader add
+    their levels to that file. Start the game from the Mod Loader (<b class="ui">▶ Start the game</b>): it puts the list
+    right just before the game starts. Started any other way after an update or rebuild of that game, the installed
+    levels are gone (install them again from the loader's list). This covers the game the tools are set to: another
+    Wrexxial v0.3.2+ install that uses the same <b>Documents\harmonyrecomp</b> folder, started on its own, deletes them too.</div>
+  <h3>Where things are</h3>
+  <ul>
+    <li>Your levels: <b>HoD Editor Files\projects</b>. Your tilesets: <b>HoD Editor Files\tilesets</b>.</li>
+    <li>Installed levels go into the game's DLC folder (normally <b>Documents\harmonyrecomp</b>) as new chapters.
+      They never replace the game's own chapters.</li>
+  </ul>
+  <div class="box"><b>Updating the tools:</b> close HoD Tools, then unzip the new version over the old one, into the
+    same place (let it replace the files). <b>Never delete or replace the HoD Editor Files folder</b>: it holds your
+    levels, tilesets and prefabs, the editor's unsaved drafts, and the Mod Loader's list, its copies of game files that
+    game mods change, and your save backups.</div>
+  <h3>Optional extras</h3>
+  <ul>
+    <li><b>ffmpeg.exe</b> in <b>HoD Editor Files</b> lets you import mp3, ogg, flac and other music. WAV and MIDI work without it.</li>
+    <li><b>VLC</b> (videolan.org) lets MIDI music play through a SoundFont for nicer instruments: install VLC, then download a
+      SoundFont with <b class="ui">SoundFonts…</b> in Level settings. Without them MIDI uses a simple built-in synth.</li>
+  </ul>
+  <h3>If something is not found</h3>
+  <p>The Level Editor tab says what it found while it starts. If it cannot find your game files, make sure the files sit next to
+    harmonyrecomp.exe and that the game was started once. You can also write the folders into
+    <b>HoD Editor Files\paths.json</b>: <code>{"exe": "...", "game_data": "...", "content_root": "..."}</code>.</p>
+</section>
+
+<section>
+  <h2>2. The editor window</h2>
+  <img class="shot" src="shots/main.jpg" alt="">
+  <ul>
+    <li><b>Top bar</b>: level name (click it for <b class="ui">Level settings</b>), <b class="ui">New</b>, Open, <b class="ui">Import pack…</b>,
+      undo/redo, the difficulty you edit (<b>Normal</b>/<b>Hard</b>) with its copy-to-the-other and compare buttons
+      (section 6), <b class="ui">Copy from stage…</b>, grid and zoom, the <b class="ui">✓</b> level check (with a problem
+      count), <b class="ui">Reach</b>, <b class="ui">?</b> (shortcuts and this guide, <kbd>H</kbd>), <b class="ui">Save</b>,
+      <b class="ui">Install</b>, <b class="ui">Test here</b> and <b class="ui">Play</b> (its <b class="ui">▾</b> picks the
+      character and difficulty).</li>
+    <li><b>Layers</b> (left, keys <kbd>1</kbd>–<kbd>8</kbd>): Parallax, Background tiles, Foreground tiles, Collision, Rooms,
+      Enemies, Gimmicks, Player starts. The layer you pick decides the palette and tools below it.
+      The eye shows or hides a layer, the lock protects it.</li>
+    <li><b>Palette</b> (below the layers): tiles, collision types, rooms, or the enemy/gimmick catalog.</li>
+    <li><b>Map</b> (middle): scroll to zoom, right-drag or <kbd>Space</kbd>-drag to pan, <kbd>F</kbd> fits the level.
+      The grid (<kbd>G</kbd>) shows the game's 16×12 screens.</li>
+    <li><b>Inspector</b> (right): settings of the selected object.</li>
+    <li><b>Panel widths</b>: drag the edge of the left panel or of the inspector; double-click the edge for the default width.</li>
+  </ul>
+  <p>If the editor or the browser closes before you save, the editor offers your unsaved changes back the next time it
+    opens (it keeps a copy every minute): <b class="ui">Restore</b> or <b class="ui">Discard</b>.</p>
+  <h3>Your first level</h3>
+  <ol>
+    <li><b class="ui">New</b>: give it a name and a size in cells (16 px each; at least <b>120 × 68</b>, section 8). A level
+      has no chapter or package number of its own: the Mod Loader gives it free ones when you install it.
+      To change one of the game's stages instead, set <b class="ui">Start from</b> to <b>A copy of</b> that stage: the
+      level gets the whole stage, with its size, tiles, collision, rooms, enemies, gimmicks, player starts, music and
+      background, so there is nothing to set up.</li>
+    <li>Paint tiles and collision, make rooms (Rooms layer → <b class="ui">Auto rooms</b>), place player starts, enemies
+      and gimmicks (next pages).</li>
+    <li><b class="ui">Save</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>), then <b class="ui">Play</b>.</li>
+  </ol>
+  <div class="box">Fastest start: <b class="ui">Copy from stage…</b> grabs a whole piece of any chapter you own, with its tiles,
+    collision, rooms, enemies and gimmicks, as a brush you paint into your level.</div>
+</section>
+
+<section>
+  <h2>3. Tiles, collision and rooms</h2>
+  <h3>Tiles (Background and Foreground layers)</h3>
+  <ul>
+    <li>Pick a tileset at the top of the palette (grouped: base game, official DLC, your own) and drag over tiles to
+      make a brush. Paint with <kbd>B</kbd>, erase with <kbd>E</kbd>, fill a rectangle with <kbd>R</kbd> (or
+      <kbd>Shift</kbd>-drag). The list next to <b class="ui">Paint tile physics</b> chooses how the palette is laid out:
+      <ul>
+        <li><b>Pieces</b> (the default): the stage's pieces (a wall, a window, a ledge, a statue) laid out as the stage
+          first shows their tiles, packed close together as wide as the panel, so you can see what a tileset holds (a
+          tile used again leaves a gap, as in "As in the stage"). Pictures larger than 24 tiles come in blocks of 24 × 24;
+          single stray tiles are at the end, and near-black ones (dark fill that differs only by a few pixel values) are
+          shown once for each kind of collision.</li>
+        <li><b>As in the stage</b>: each tile once, where its stage first shows it, so walls and windows look like
+          themselves. A repeated tile leaves a blank (blanks in a brush paint nothing). Rows and columns match the stage,
+          so a piece copied from here and painted at the same place lines up.</li>
+        <li><b>Every placement</b>: the stage exactly, repeats included, and each cell brings the stage's own collision
+          (also invisible walls). Use it to copy whole walls, floors and rooms without gaps.</li>
+        <li><b>Most used first</b>: every tile once, the ones the stage uses most (plain walls, floor ledges) at the top.
+          Picking one says how many times the stage uses it.</li>
+        <li><b>Packed</b>: tileset order.</li>
+        <li><b>My layout</b>: your own arrangement, kept for each tileset. It starts from the layout the palette showed when
+          you picked it (a game tileset opened with My layout already chosen, or after Reset: Pieces; an imported tileset:
+          the picture as you imported it, or tileset order for one that came in a share pack or is more than 512 tiles
+          wide). Tick <b class="ui">Move tiles</b>, select a block and drag it
+          where you want it: the tiles it lands on swap into the place it left, so none is lost. <b>Columns</b> sets the
+          width (a narrower layout needs its right-hand columns empty first); <b class="ui">Reset</b> starts again. Only the
+          palette changes: levels and tile physics stay as they are. An imported tileset keeps its layout in its own
+          files, so share packs bring it along (unless you already have the very same tileset: then yours stays). Imported tilesets offer Packed and My layout.</li>
+      </ul></li>
+    <li><b class="ui">Pick tile</b> (eyedropper, <kbd>I</kbd>, or <kbd>Alt</kbd>-click while painting): click a tile on the
+      map and it becomes the brush, with that cell's collision. The palette jumps to the tile, so you can see where it
+      lives. The status bar also shows the tile number under the mouse on the tile layers.</li>
+    <li><b class="ui">Paint tile physics</b>: a brush can carry collision too, so walls and floors come with the tiles.</li>
+    <li>Tiles from the palette always go into the layer you are on (Foreground or Background), whichever sheet they come
+      from. Tick <b class="ui">Paint into this layer</b> (above the tiles) and every other brush does the same: picked tiles,
+      <b class="ui">Copy from stage…</b>, saved areas, prefabs and rooms. A brush with tiles on both layers then puts its
+      foreground tile where it has one, else its background tile. A tileset prefab painted onto the other layer this way
+      becomes plain tiles.</li>
+    <li>Import your own picture as a tileset with the import button next to the tileset list.</li>
+    <li><b class="ui">Copy from stage…</b>: choose any stage, drag a rectangle, choose what to take: foreground, background,
+      collision, rooms, <b>Enemies</b> (with spawner areas) and <b>Gimmicks</b> (with their links; stage-wide gimmicks only
+      with a whole-stage copy). Objects come from the difficulty you are editing; player starts never come along.</li>
+    <li><b>Recent brushes</b>: the last brushes you painted with sit as small pictures under the Tiles / Prefabs tabs.
+      Click one to paint with it again.</li>
+  </ul>
+  <img class="shot" src="shots/copy.jpg" alt="">
+  <h3 style="break-before: page">Rooms from the game</h3>
+  <div class="two">
+    <div>
+      <p>Below the tiles, <b class="ui">Rooms from the game</b> lists the rooms of the base game's six chapters (over 300) and of the
+        official DLC stages you have installed (about 250 more, shown with the DLC's name), smallest first, each with its walls,
+        floors and collision. A DLC room is drawn with that DLC's tiles: your level's package carries the drawn layers, so players don't need that
+        DLC (anyone editing a shared copy of your level does). Pick a chapter, click a room, then click the map: it is painted in and
+        becomes a <b>new room</b> of your level (each copy gets its own room number). To join two rooms, open a doorway: erase the wall's tiles and paint its collision empty.</p>
+    </div>
+    <div><img class="shot" src="shots/rooms.jpg" alt=""></div>
+  </div>
+  <h3>Prefabs: pieces placed whole</h3>
+  <p>Many things in the game are several tiles that always go together, like a platform's left, middle and right pieces.
+    A <b>prefab</b> keeps them as one named piece of their tileset. The tileset list is grouped by level (chapter), and each
+    level's prefabs are on the <b class="ui">Prefabs</b> tab next to <b class="ui">Tiles</b>.</p>
+  <ul>
+    <li><b>Make one:</b> drag over the tiles on the <b class="ui">Tiles</b> tab and press <b class="ui">Save selection as prefab…</b>,
+      or select an area of the map (<kbd>M</kbd>) on the Foreground or Background layer and press <b class="ui">Save as prefab…</b>.
+      A prefab is the tiles of one layer from one game tileset; empty cells in it leave the level as it is.</li>
+    <li><b>Place it:</b> click it on the Prefabs tab, then click the map. The ghost under the cursor shows where it goes; it goes down
+      whole, snapped to the grid, with the tileset's own tile physics.</li>
+    <li><b>Move, copy, delete it as one:</b> choose <b class="ui">Select</b> (<kbd>V</kbd>) on its layer (placed prefabs get a dashed
+      outline), then drag it, <kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>Ctrl</kbd>+<kbd>V</kbd>, or <kbd>Del</kbd>. Moving or
+      deleting leaves empty cells behind. Each of these is one undo step.</li>
+    <li><b>Change it:</b> hover it on the Prefabs tab: ✎ renames, ⟲ replaces its tiles with your current selection (every copy in
+      the open level changes too; other levels follow when you open them), × deletes it (placed copies stay as loose tiles).</li>
+    <li>Painting over part of a placed prefab turns it into loose tiles.</li>
+    <li><b class="ui">Suggest…</b> lists tile groups the level repeats in the same layout, with how often (×N); click one to keep it.
+      <b class="ui">All levels</b> shows every level's prefabs, grouped by level.</li>
+    <li>The game only sees tiles: a placed prefab is saved in your level file as its tiles plus a note of the piece, so installed
+      and shared levels work as always. Prefabs are kept in <code>prefabs/tilesets/</code>, one file per tileset.</li>
+  </ul>
+  <h3>Select area and saved areas</h3>
+  <ul>
+    <li><kbd>M</kbd> then drag: copy (<kbd>Ctrl</kbd>+<kbd>C</kbd>), cut (<kbd>Ctrl</kbd>+<kbd>X</kbd>), paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>),
+      delete (<kbd>Del</kbd>). It works across levels.</li>
+    <li>The area bar's ticks choose what these take: tiles, collision + rooms, objects. <b class="ui">only this layer</b>
+      (it shows the layer's name) takes just the layer you are editing instead: Background or Foreground tiles,
+      Collision, Rooms, Enemies (with spawner areas) or Gimmicks. Pasting with it ticked puts down only that layer's
+      part of what you copied; a copy of a single layer goes down as it is, and enemies or gimmicks alone, pasted on the
+      Enemies or Gimmicks layer, stay there.</li>
+    <li><b class="ui">Swap layers</b> moves the painted tiles in the area to the other tile layer: foreground and background
+      change places, so where the other layer is empty it is a plain move and every tile is kept; collision stays as
+      it is, and placed prefabs there become loose tiles (<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes it).</li>
+    <li><b class="ui">Save area…</b> keeps the area (tiles of any tileset, collision, objects) as a named piece; find it under
+      <b>Saved areas</b> in the tile palette, grouped by the level it came from. It paints as loose tiles.</li>
+  </ul>
+  <h3>Collision (layer 4) and Rooms (layer 5)</h3>
+  <ul>
+    <li>Collision: pick a type (solid, spikes, water, jump-through platforms, slopes…; <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd>
+      picks the first nine) and paint.</li>
+    <li><b>Slope line</b> (<kbd>S</kbd>, the toolbar's slope button on the Collision layer): click the cell corner where a
+      slope starts, then where it ends. The editor puts the slope pieces that follow the line best: 45°, over 2 or over
+      4 cells, mixed for the angles in between, with as few flat solid cells as it takes: where the line is gentler than
+      the 4-cell slope (on a water ceiling, the 2-cell one), or where no mix of pieces fits the width exactly. Choose Floor or Ceiling above the collision list, tick <i>in water</i> for a slope whose open side is water
+      (a water ceiling uses pieces over 1 or 2 cells only: the 4-cell water ceilings are untried in game) and <i>fill the solid side</i> to make a solid wedge (under a floor down to its low end, over a ceiling up to its
+      high end). The map shows the
+      pieces while you aim; each click goes on from the last end, a double-click or <kbd>Esc</kbd> stops. Lines steeper than 45° are drawn
+      at 45°, the steepest slope the game has.</li>
+    <li><b>Slopes</b> are named by their shape: Floor or Ceiling, ◣ ◢ ◥ ◤, over 1 cell (45°), 2 or 4 cells, and which
+      cell of the slope it is, counted from the left. A floor going down to the right over 2 cells is <i>left</i> (0x81)
+      then <i>right</i> (0xA1). The icon shows the whole slope with that cell's part solid, and the map draws slopes as
+      their shape, so a wrong piece shows as a step. The rarely used groups (slopes over 4 cells, slopes in water, and
+      codes the game's stages don't use) start folded: click a group's heading to show it. Double-click a type to give
+      it your own name (an empty name brings back the built-in one).</li>
+    <li><b>Platforms and ledges</b>: <i>Platform (jump through, top half)</i> (0x21) is caught in the top half of its cell
+      only, so players jump up through it and land on top; 0x31 is the same in the bottom half. The ledges 0x01, 0x25 and
+      0x35 are floors to stand on (some enemies treat 0x25 and 0x35 as hazards). The map draws half-cell types as half a cell.</li>
+    <li><b>Not used by the game's stages (tried in game)</b>: codes the game's own code handles but no stage uses, all
+      tried in the game. Hover one for what it does. <i>Half block, bottom</i> (0x33, and 0x3B in water) is solid 8 px
+      tall: you stand on it 8 px below the cell's top, it is a wall you have to jump onto, and a ceiling. <i>Half block, top</i> (0x23, 0x2B)
+      is odd: you stand on top, but you walk straight through it from the side, it stops your head like a full block,
+      and a player who stops inside a 3-tall stack of them is stuck, so don't use it as a wall (the level check warns
+      about a stack of them with open space beside it). The water platforms and the
+      water ledge (0x29, 0x39, 0x09) work like 0x21, 0x31 and 0x01, and inside 0x29, 0x09 and 0x2B you are in water.
+      <i>Hazard, safe on top</i> (0x05) hurts only when you walk into its side or jump up into it, never when you stand or walk on it;
+      <i>Solid 0x07</i> is a plain solid block that never hurts. Water cells never hurt, so there are no spikes in water.</li>
+    <li><b>Water (0x08)</b>: players and mermen swim in it, anywhere you paint it. It has no look of its own, so give it
+      water tiles. (Chapter 1's draining pools are different: they are built into the game at fixed places. See below.)</li>
+    <li><b>Shapes</b> (at the end of the collision list): cell shapes that come from game mods, one group per mod. The
+      half and quarter blocks are the shapes of <i>Enhanced Level Editor Features</i>, the game mod that comes with the
+      tools; other mods can add their own (solid parts, one-way ledges, spikes, pool edges), drawn here as they work.
+      Paint them like any collision; painting one turns <b class="ui">Extended collision</b> on in Level settings
+      (turning it off makes every shape a solid block). Each room holds up to 16 different shapes: the editor refuses a
+      17th there and says which room is full, and moving cells to another room or pasting them keeps each shape. A
+      level with shapes needs their game mods: the level check lists them, and players need them on in the Mod Loader.
+      A shape whose mod is not installed shows as a red cell with a cross, and Install, Play and Export chapter wait
+      until you install the mod or paint other collision there. Play switches the mods it needs on for that run.</li>
+    <li>Rooms are the camera areas. Enemies only notice players in their own room. <b class="ui">Auto rooms</b> makes one room per
+      screen that has content. The room list shows each room's size, starts and enemies (☠ = boss),
+      and warns about rooms players cannot reach.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>4. Enemies and gimmicks</h2>
+  <img class="shot" src="shots/enemy.jpg" alt="">
+  <h3>Placing</h3>
+  <ul>
+    <li>Enemies layer (<kbd>6</kbd>) or Gimmicks layer (<kbd>7</kbd>): search the catalog (<kbd>Ctrl</kbd>+<kbd>F</kbd>),
+      click a name, then click the map (<kbd>A</kbd> = place tool).</li>
+    <li>Enemies go by their names from the Castlevania Wiki's Harmony of Despair bestiary (Axe Knight, Gergoth), with the
+      game's own name under each (axe_am, fafni). The search finds either.</li>
+    <li><kbd>V</kbd> selects and drags. Arrows nudge 1 px (<kbd>Shift</kbd>: 16 px). <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates, <kbd>Del</kbd> deletes.</li>
+    <li><b>Spawner areas</b> keep spawning an enemy type (total, how many at once). Earlier versions drew them at half
+      their x, too far left: a level saved with one gets a note, and spawners drawn, moved, duplicated or pasted in it
+      (or in a level resized at its left edge) now show where the game has been putting them (mostly twice as far right). Check
+      them, move those that are off, and press <b class="ui">Spawners checked</b> on the note in the level check.</li>
+    <li>Walking enemies, chests and push boxes land with their feet on the floor below where you click; hold
+      <kbd>Alt</kbd> to put them exactly where you click. Before you click, the picture follows the cursor and stands
+      where it will land.</li>
+    <li><b>Several at once</b>: <kbd>Shift</kbd>-click objects, or <kbd>Shift</kbd>-drag a box over empty map. Drag one of
+      them to move them all; arrows nudge, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates, <kbd>Del</kbd> deletes, and the
+      inspector sets facing and co-op/solo for all of them (spawner areas: Always only). <kbd>Esc</kbd> lets them go.</li>
+    <li>Every gimmick type, what it does and how to place it: <b>section 12</b>. Words such as trigger or stage-wide:
+      <b>section 13</b>.</li>
+  </ul>
+  <h3>Custom enemies: enemy types of your own</h3>
+  <ul>
+    <li><b class="ui">Custom enemies…</b> (above the enemy list, or in Level settings): pick the DLC enemy it moves and
+      attacks like (any enemy or boss of One Who is Many, Lord of Flies, Origins and Legend of Fuma), then click
+      <b class="ui">New</b>.</li>
+    <li>Give it a <b>name</b> and <b>description</b> (its bestiary entry), <b>HP</b>, <b>attack</b>, <b>defences</b>,
+      <b>points</b>, <b>drops</b> (common, rare, Soma's soul, with chances) and the 11 <b>resistances</b> (negative = weak to it,
+      100 = immune).</li>
+    <li><b>Colours</b>: hue, saturation and light, or click single colours to set them by hand (right-click undoes one).
+      The previews show yours next to the original. Custom enemies drawn from the same sprite files share their colours.
+      The bestiary picture is the original's in your colours, or a picture of your own.</li>
+    <li>They appear under <b>Your enemies</b> in the enemy list and are placed like any enemy (also in spawners and the
+      object list). Double-click one there to edit it.</li>
+    <li>Up to 10 per level, 5 made from the same enemy. Players need the DLC it comes from. A level with custom enemies
+      installs only into package 9, 10 or 17-20, so at most six such levels (Play's copy gives up its number when an install needs it) can be installed at once.</li>
+    <li><b>From a base-game enemy</b>: the list also offers 43 enemies of the base game (Zombie, Skeleton, Axe Knight,
+      Bat…; not the bosses, Medusa Head, Bone Pillar or Dracula). Yours gets its own name, stats, drops, bestiary entry
+      and kill count, and needs no DLC; here it looks and moves like the original (for an AI and colours of its own, make
+      it in the Enemy Maker, below). They don't count towards the 5
+      per enemy. They need the <b>HoD proxy</b> (dxgi.dll), which the editor and the Mod Loader put next to the game:
+      Play and Test here refuse such a level when the proxy can't be placed, and online <b>both players</b> need the
+      proxy and the level.</li>
+    <li>Placing the original and a recoloured custom enemy made from it in the same stage: the game draws both in the
+      colours of whichever loads first (the level check warns). Something a player brings can load those sprites first
+      too (seen with Soma's R. Skeleton soul): then your colours show only in the bestiary picture.</li>
+    <li>They get their own entries at the end of the Monster Compendium once killed, numbered from 93.</li>
+  </ul>
+  <h3>The Enemy Maker: enemies for every level</h3>
+  <p>The Enemy Maker is the <b class="ui">Enemy Maker</b> tab of HoD Tools; the <b class="ui">Enemy Maker…</b> link in the
+    Custom enemies dialog switches to it (the level you are editing stays open in its tab). Enemies made there go
+    into your <b>enemy library</b> (projects/enemies) and can be used in any level.</p>
+  <ul>
+    <li>Pick how it is made: <b>From scratch</b> (your own frames, boxes, animations and AI, on its Art, Frames, Animations
+      and Behaviour tabs; Build modules makes its module, as for a clone, so it needs clone building set up the same way),
+      or under <b>Start from an existing enemy…</b>
+      one of the 40 DLC enemies, as <b>Own module (clone)</b> or <b>Variant (no
+      module)</b>, or one of the 43 base-game enemies (<b>Base game</b>: no module and no build), then
+      <b class="ui">New enemy</b>. Name, bestiary text and picture, stats, drops, soul and resistances work as for custom enemies.</li>
+    <li><b>Sounds</b>: clones, copies of base-game enemies (not bosses) and enemies made from scratch have a <b>Sounds</b>
+      list. <b class="ui">Import sound…</b> takes any audio file (WAV, MP3, OGG, FLAC…; each cut to 10 s, up to 16, about
+      11 s in all); <code>sound "NAME"</code> in its script plays one, and <code>sound N</code> plays the game's own sound
+      effect N (the AI tab's <b class="ui">Sounds…</b> list). An enemy made from scratch can also play a sound when it is
+      hit, when it dies (<b>Sounds on actions</b> in its Behaviour tab) and when it fires a projectile (the Sound column of
+      its Shots tab): one of its own sounds or a game sound by number. After adding, removing or renaming its sounds,
+      build it again. The sounds of enemies made from scratch are not tried in the game yet.</li>
+    <li><b>Variant</b>: the base's code under another name, like the custom enemies above (5 per base in a level, colours
+      shared with other variants of that base).</li>
+    <li><b>Own module (clone)</b>: a copy of the base's code of its own. It has its own colours, repainted sprite pages
+      and bestiary entry, can share a stage with the original, and has no limit per base.
+      <b class="ui">Build modules</b> builds its code for each recomp that can build here (about 40 s). The game runs it
+      through the <b>HoD proxy</b>, a dxgi.dll the editor and the Mod Loader put next to the game (another dxgi.dll, such as
+      ReShade, keeps working).</li>
+    <li><b>From a base-game enemy</b>: the HoD proxy runs it on both recomps, with no build. It can have an AI of its own,
+      beside the original's for all 43 or alone for the Zombie, Skeleton, Axe Knight and Bat, and colours of its own
+      for 39 of them (the page says which keep some parts in the stock colours). Not all of them are tried in the game yet.
+      A chapter package with one that has its own AI, colours or gravity is format 5: the Mod Loader of 0.1.1-ALPHA and
+      older says it needs newer tools.</li>
+    <li><b>Building clones with Wrexxial's HarmonyRecomp</b>: click <b class="ui">Set up clone building…</b> once. It
+      gets the build tools of your game's own release from Wrexxial's GitHub (about 170 MB, kept for a Repair; or the
+      files Wrexxial's setup kept), asking before each download, and Microsoft's C++ files from Visual Studio, or
+      downloads them (300-500 MB, about 1.3 GB on disk) after you accept Microsoft's license in the page. Then it makes
+      a kit of about 230 MB in HoD Editor Files, and <b class="ui">Build modules</b> works from then on.
+      <b class="ui">Repair</b> gets back kit files or Microsoft's files that went missing (a game whose runtime no longer
+      fits the kit has to be reinstalled with Wrexxial's setup); <b class="ui">Remove the kit</b> frees the space. The tools know Wrexxial v0.6.0. (Dojutsu's release has no build
+      files for a kit: its clones need its source checkout.)</li>
+    <li><b>Look</b>: the preview plays every animation, with hitboxes if you like. Colours as for custom enemies;
+      <b>Sprite pages</b> can be repainted: download a page, paint it keeping it an indexed PNG, upload it (clones only keep
+      them to themselves).</li>
+    <li><b>Behaviour (AI)</b>, for clones and enemies made from base-game enemies: its base's own AI, its base's AI
+      plus yours, or only yours. <b>Its own AI</b> sums up what the base's own AI does; <b class="ui">Show original AI</b>
+      opens a written copy of it and <b class="ui">Copy to my AI</b> starts yours from it. Write it as
+      <b>Rules</b> ("when the nearest player is within 250 px → walk toward them"), a <b>State machine</b> (states and
+      the arrows between them) or <b>Script</b> (HoD Script, with a reference on the page); <b class="ui">Start from…</b>
+      copies a ready-made one (walker, chaser, flyer, turret, summoner, two-phase boss…). It can walk, chase, flee,
+      patrol, jump, fly or hover, attack with its sprite's attack boxes, shoot the DLC's projectiles, and with
+      <code>attack own</code> use a base-game enemy's own attack (the Skeleton's bone, the Axe Knight's axes and ten more).
+      Every word of the language is listed in the annex at the end of this guide. The preview draws the enemy with its
+      own animations in a small room of tiles (flat, a platform, a slope, a pit, a wall or a ledge, picked under it), with
+      the character you pick: a close look, but not the game. Changing the AI needs no new module build.</li>
+    <li><b>Gravity ×</b>: the enemy falls slower or faster than its base (0.25 to 3; empty: as its base).</li>
+    <li><b>Walls for flyers</b>: with <i>walls on</i> in its AI, a flying enemy (bat, ghost, Medusa head…) is stopped by
+      walls, floors and ceilings, and <i>gravity on</i> makes it fall and land. Cloned enemies built before need
+      <b class="ui">Build modules</b> again for this. <b class="ui">Start from…</b> also has AIs that act like the
+      official enemies and bosses (Like official enemies / Like official bosses); they change nothing in the game's own enemies.</li>
+    <li><b class="ui">Test in game</b> saves and starts the game in a small test room with the enemy, like Play.
+      <b class="ui">Preview in game</b> (under the AI preview) does the same in the room, character, distance and facing
+      picked there, so you see its AI in the game; it uses Play's slot (chapter 32).</li>
+    <li>
+      <b class="ui">Export .hodenemy</b> / <b class="ui">Import…</b> share single enemies. <b class="ui">Clean up builds</b>
+      removes built modules nothing uses (there are 32 places for clones' code in all).</li>
+    <li>In a level: Custom enemies → <b>From your enemy library</b> → <b class="ui">Add</b>. The level keeps a copy;
+      <b class="ui">Update from library</b> appears when the library has a newer version. The level check says when a
+      placed clone's module is missing or built for one recomp only.</li>
+    <li>Enemies can't call other enemies: a summoner's minions are projectiles (Beelzebub's flies, Legion's bodies), and
+      players need the DLC they come from.</li>
+  </ul>
+  <p class="muted">A clone's module is native code that runs in the game. Share packs and chapter packages carry it,
+    and the editor and the Mod Loader ask before bringing one in: install them only from people you trust.
+    After updating the game (a new HarmonyRecomp version), open the Mod Loader (or the level editor) once before playing levels with cloned
+    or base-game custom enemies: it checks their modules against the new game version and says when one has to be built
+    again. Until then a stage with cloned enemies stops the game, and base-game ones are missing.</p>
+  <h3>The inspector (right)</h3>
+  <ul>
+    <li>Facing, and whether it spawns <b>Always</b>, only in <b>Co-op</b>, or only <b>Solo</b> (not for spawner areas: in a solo test the game
+      spawned nothing from a spawner set to solo).</li>
+    <li><b>Behaviour</b>: each enemy's own options: boxes for what its placement changes, read in the game's code (the Axe
+      Knight's <b>No shield</b>, the Spittle Bone's <b>Spit</b>, Persephone's <b>Vacuum</b>…), its variant and its raw
+      flags. <b>Drops</b> shows what it can leave behind.</li>
+    <li>Gimmicks get readable <b>Settings</b>: warp targets, moving-floor paths, door and switch options, chest loot.
+      Points can be picked on the map.</li>
+    <li><b>Chest pools</b>: a chest's <b>Pool 1</b> and <b>Pool 2</b> are the game's pools, listed with their items; one of
+      their items drops when none of the chest's own items comes up. They are the same in every stage, so a level can't
+      change them. For your own lists use <b class="ui">Level pools…</b>: make a named list of items, then link chests to it
+      under <b>Items from</b>. Each linked chest gets the list as its own items, each with the same chance, and follows
+      every change you make to the list. Choose "this chest's own list" to unlink a chest and edit its items by hand.</li>
+  </ul>
+  <h3>What the map shows</h3>
+  <ul>
+    <li>Gimmicks are drawn with their pictures from the game, in the look their settings pick (chest style, candle,
+      moving-floor look, wall picture). Point at one, or select it, to see its name.</li>
+    <li><b>Moving floors show where they go</b>: a dashed route with arrows, faint copies at the other stops, and how far
+      and how long, for example <i>↔ 128 px · 2.6 s each way</i>, <i>loop 400 px · 8.0 s round</i>, or <i>still</i>.
+      The lift shows its shaft and other stop; Chapter 1's sluice shows the full pool and the one it fills.</li>
+    <li>Enemy labels give the common name, and the game's name too from 75 % zoom. Where labels would overlap only one
+      is written: point at an object to see its own.</li>
+    <li><b>A selected moving floor shows its stops</b> as yellow squares: drag one to move it (<kbd>Shift</kbd>: 8 px
+      steps), drag the <b>+</b> between two stops to add one, <kbd>Alt</kbd>-click a stop to remove it.</li>
+    <li><b>Stage-wide gimmicks</b> (clouds, weather, items spread over the level) have no place of their own: they are
+      listed at the top left of the map. Click one to edit it.</li>
+  </ul>
+  <h3>Switches and doors (links)</h3>
+  <p>Press <kbd>L</kbd>, click the switch (or plate, or boss trigger), then the door it opens. Links are drawn as arrows.
+    The Gimmicks palette's <b class="ui">Script</b> view shows what drives what.</p>
+  <h3>Gimmicks with fixed places</h3>
+  <ul>
+    <li><b>sluice</b> → <b>sluiceWater</b> (Chapter 1's water), <b>drawBridge</b> and <b>elevator</b> are built into the game
+      at Chapter 1's (and, for elevator option 1, Chapter 5's) positions. Where you place them does not matter. Keep
+      the original layout there, for example with <b class="ui">Copy from stage…</b>.</li>
+    <li>Chapter 1's two pools are water only inside the room at each pool's middle. With <b class="ui">Auto rooms</b> they
+      break, and the level check says so. Give each pool one room, or copy the rooms from the game.</li>
+    <li><b>moveFloor</b> can be stood on only in the room where its path starts; <b>moveFloor2</b> (same settings) works
+      across rooms. A <b>magnetHook</b>'s own x/y choose the room for all its hooks. The level check warns about both.</li>
+    <li><b>armc02</b> is a bat. It hangs under the first ceiling above where you put it, and wakes when a player passes
+      below.</li>
+  </ul>
+</section>
+
+<!-- chapter:new-enemy (filled from docs/research/new_enemy_walkthrough/guide_chapter.html by tools/make_guide.py) -->
+<!-- Chapter: Giving an enemy a new look (the Wickwalker example). Source: docs/research/NEW_ENEMY_WALKTHROUGH.md; images are relative to this file (docs/research/new_enemy_walkthrough/). Goes right after "Enemies and gimmicks"; renumber it and the chapters after it. -->
+<section>
+  <h2>5. Giving an enemy a new look</h2>
+  <p>This chapter gives an existing enemy an entirely new look, from your own pixel art to a level, step by step. The
+    result keeps its base enemy's frames, hitboxes and code. To make an enemy from complete scratch instead (your own
+    frames, boxes, animations and AI), pick <b>From scratch</b> when you make it in the Enemy Maker.
+    The example is the <b>Wickwalker</b>: a castle candle that burned so long its wax learned to walk. It paces its spot,
+    waddles after a player who comes near and spits an ember. The pictures show it being made; it doesn't come with
+    the tools, so follow along with your own art.</p>
+  <img class="shot half" src="../research/new_enemy_walkthrough/wickwalker_frames_x6.png" alt="The Wickwalker's five frames, enlarged">
+
+  <h3>What you can change, and what the base decides</h3>
+  <p>A new enemy is always <b>made from</b> an existing one, its <b>base</b>: the base's code draws it, takes hits and
+    dies. You give it everything else.</p>
+  <table class="tight">
+    <tr><th>Yours</th><th>Fixed by the base</th></tr>
+    <tr><td>Name, bestiary text and picture, whether it is listed in the Monster Compendium</td>
+        <td>Where each frame sits on the sprite page, its size, its pivot (where it stands) and its hitboxes</td></tr>
+    <tr><td>HP, attack, defence, magic defence, points; common, rare and soul drops with their chances; the 11 resistances</td>
+        <td>Which frames each animation plays, and for how long: no new frames or animations</td></tr>
+    <tr><td>Every palette colour, and the pictures on its sprite pages (own-module enemies)</td>
+        <td>The page size and format: an indexed picture with colour numbers 0-15, 0 = transparent</td></tr>
+    <tr><td>Its AI: where it goes, which animation plays, when it attacks and what it fires</td>
+        <td>Its body size, sounds and death; projectiles are the game's own shots, in their own look</td></tr>
+  </table>
+  <p>So pick a base whose frames fit your idea. The Wickwalker uses <b>R. Fish Man</b> (Origins): one 128×128 page with
+    a two-frame walk, an attack frame, a small "fire" frame and a splash, all 16 px wide.</p>
+  <table class="tight">
+    <tr><th>Frame</th><th>On the page (x, y, size)</th><th>Animation number</th></tr>
+    <tr><td>walk 1</td><td>0, 0, 16×32</td><td>0 "walk" (first picture); 1 "jump" shows it too</td></tr>
+    <tr><td>walk 2</td><td>16, 0, 16×32</td><td>0 "walk" (second picture)</td></tr>
+    <tr><td>attack</td><td>32, 0, 16×32</td><td>2 "attack"</td></tr>
+    <tr><td>fire</td><td>48, 0, 8×8</td><td>3 "fire"</td></tr>
+    <tr><td>splash</td><td>48, 16, 16×16</td><td>4 "shibuki"</td></tr>
+  </table>
+  <p class="muted">To find a base's layout: <b class="ui">Download</b> its page, and look at the <b>Look</b> preview with
+    "all frames" and <b class="ui">hitboxes</b>; the animation menu shows each animation's number (<code>anim #N</code>).</p>
+
+  <h3>Drawing the art</h3>
+  <ul>
+    <li>Draw on a copy of the downloaded page, or a new picture of exactly the same size (128×128). Keep each frame
+      inside its rectangle; anything outside the rectangles is never shown.</li>
+    <li>Use at most 16 colours: colour number 0 is transparent, 1-15 are drawn. Save it as an <b>indexed</b> (palette)
+      PNG: Aseprite, GraphicsGale, GIMP (Image › Mode › Indexed) or Paint.NET with an indexed-PNG plugin. An RGB picture
+      is refused.</li>
+    <li>Put the feet on the frame's bottom row (the pivot is the middle of the bottom edge), and keep the body within the
+      hitbox, so what you see is what hits. The art faces <b>left</b>; the game mirrors it.</li>
+    <li>A dark 1 px outline keeps a 16×32 enemy readable on busy backgrounds. For a two-frame walk, a 1 px bob and a
+      small change (the Wickwalker's flame leans the other way) make it feel alive.</li>
+  </ul>
+  <div class="box">Only the <b>colour numbers</b> of your picture are kept. The colours themselves are the enemy's
+    palette, which you set in the Enemy Maker's swatches (step 6). Write down which number is which colour.</div>
+
+  <h3>Making it in the Enemy Maker</h3>
+  <img class="shot" src="../research/new_enemy_walkthrough/03_new_enemy_made.png" alt="A new enemy made from R. Fish Man">
+  <ol>
+    <li>Open the <b class="ui">Enemy Maker</b> tab. In <b class="ui">Make from</b> pick <b>R. Fish Man</b> (Origins), keep
+      <b>Own module (clone)</b>, and click <b class="ui">New enemy</b>. It is saved at once as "My Fish Man", with a game
+      name and a guest address of its own.</li>
+    <li>Under <b>Sprite pages</b>, click <b class="ui">Upload…</b> below <code>f_FCfishman.csr</code> and pick your page.
+      The status line says "repainted"; <b class="ui">Original</b> puts the base's page back.</li>
+    <li>In the <b>Look</b> menu, pick <b>walk · anim #0</b>. You see your shape in the base's colours.</li>
+  </ol>
+  <div class="two">
+    <img class="shot" src="../research/new_enemy_walkthrough/05_page_uploaded_base_colours.png" alt="Uploaded page, still in the base's colours">
+    <img class="shot" src="../research/new_enemy_walkthrough/06_colours_set.png" alt="The same page with the Wickwalker's colours">
+  </div>
+  <ol start="4">
+    <li><b>Colours</b>: the swatches are colours 0-15 of its palette. Click each of 1-15 and set your colour (the
+      Wickwalker's: 1 #1c1224 outline, 2 #a8875a, 3 #e2cc98 and 4 #fff4d6 wax, 5 #3b2a22 wick, 6 #c8281c, 7 #f27a1a,
+      8 #ffd23c and 9 #fffbd0 flame, 10 #3a0c46 eye, 11 #7a4a18, 12 #c99032 and 13 #f6d676 brass, 14 #8a6a44 leg wax,
+      15 #ff4a2a ember). A changed swatch gets a green frame; right-click it to undo.</li>
+    <li><b>Name</b> "Wickwalker (example)"; <b>Bestiary text</b> "A castle candle that burned so long its wax learned to
+      walk. It spits embers at intruders."</li>
+    <li><b>Stats</b>: HP 60, Attack 18, Defence 4, Magic defence 4, Points 450. <b>Drops</b>: Potion 10 %, Holy Water
+      4 %, soul Fire Demon 2 %. <b>Resistances</b>: Fire 100, Poison 100, Ice −50, Strike −25, the rest 0 (set every box:
+      new enemies start with the base's values).</li>
+    <li><b>Monster Compendium</b>: keep <b>listed</b>, and <b class="ui">Upload…</b> a picture (it is fitted into
+      384×272). Then <b class="ui">Save</b>.</li>
+  </ol>
+  <img class="shot" src="../research/new_enemy_walkthrough/07_name_stats_drops.png" alt="Name, bestiary text, stats, drops, resistances and picture">
+
+  <h3>Giving it an AI</h3>
+  <ol start="8">
+    <li>Under <b>Behaviour (AI)</b>, pick <b>Only my AI</b>. The box "Its own AI" says what R. Fish Man does by itself
+      (it hides under water and leaps out), which is why the Wickwalker replaces it.</li>
+    <li><b class="ui">Start from…</b> › <b>Chaser</b> fills the <b>State machine</b> tab with three states and their
+      arrows: a quick way to see how states work. Click <b class="ui">Edit as script</b> and replace the script with
+      the one below. The line under it checks it as you type ("OK: 6 states…"); a problem is shown with its line.</li>
+  </ol>
+<pre style="font: 8.5pt Consolas, monospace; background: var(--soft); padding: 2mm 3mm; border-radius: 2px; margin: 1mm 0 3mm; break-inside: avoid;">state start:
+    walls on          # R. Fish Man has no collision of its own with "only my AI"
+    gravity on
+    goto patrol
+
+state patrol:
+    anim 0            # walk: said once, on entering
+    move patrol 0.6
+    goto patrol_look
+
+state patrol_look:
+    if distance(player) &lt; 160:
+        goto chase
+
+state chase:
+    anim 0
+    move toward player 1
+    goto chase_look
+
+state chase_look:
+    if distance(player) &lt; 120 and time_in_state &gt; 1.5:
+        goto spit
+    if distance(player) &gt; 260:
+        goto patrol
+
+state spit:
+    move stop
+    face player
+    attack 2          # the attack frame, with its touch box on
+    wait 0.3
+    shoot "fireball" speed 2.5
+    wait 0.9
+    goto chase</pre>
+  <ul>
+    <li>A state runs from its top every frame until a <code>goto</code> or a <code>wait</code>. <code>move</code> stays
+      until changed, so <i>patrol</i> and <i>chase</i> set it once and hand over to a state that only watches the
+      distance.</li>
+    <li>On an own-module enemy, <code>anim N</code> starts the animation over each time it runs: said every frame, the
+      walk would stay on its first picture. Say it once when entering a state.</li>
+    <li><code>time_in_state</code> counts from entering <i>chase_look</i>, so it walks at least 1.5 s between spits.
+      The fireball is Origins' own shot, in its own look.</li>
+  </ul>
+  <ol start="10">
+    <li>The <b>preview</b> under the script plays it for 10 s in a test room. Set <b>Character</b>, <b>Layout</b>,
+      <b>Distance</b> and <b>Facing</b> below it; <b class="ui">Run again</b> replays it. The Wickwalker patrols, walks up
+      to the player, rears back and spits, and "hit" shows when its touch hurts.</li>
+  </ol>
+  <img class="shot" src="../research/new_enemy_walkthrough/10_ai_preview_sequence.png" alt="The AI preview: patrol, chase, spit, hit">
+  <ol start="11">
+    <li><b class="ui">Save</b>, then <b class="ui">Build modules</b>: about 40 s for both recomps (42 s here). The line
+      under the buttons then says "Modules built for: Dojutsu's Harmony of Despair, Wrexxial's HarmonyRecomp."
+      Changing the AI later needs no new build.</li>
+  </ol>
+
+  <h3>Putting it in a level</h3>
+  <ol>
+    <li>In the level editor, open a level (here <b class="ui">New</b> › a copy of Ch 1), click the <b>Enemies</b> layer,
+      then <b class="ui">Custom enemies…</b>. Under <b>From your enemy library</b> pick the Wickwalker and click
+      <b class="ui">Add</b>. Close the dialog.</li>
+    <li>Under <b>Your enemies</b> at the top of the catalog, click <b>Wickwalker (example)</b> and click the map: it
+      lands on the floor. Each difficulty has its own enemies: switch <b>Normal</b> to <b>Hard</b> and place it again.</li>
+    <li><b class="ui">Save</b>. The level check reminds you that players need the HoD proxy and Origins, and which
+      packages the level can go into. <b class="ui">Play</b> tries it in the game.</li>
+  </ol>
+  <img class="shot" src="../research/new_enemy_walkthrough/16_wickwalker_placed.png" alt="The Wickwalker placed in the level, with its inspector">
+  <p>A level keeps its own copy of a library enemy. After changing it in the Enemy Maker, open
+    <b class="ui">Custom enemies…</b>, select it and click <b class="ui">Update from library</b>.</p>
+
+  <h3>If something goes wrong</h3>
+  <table class="tight">
+    <tr><th>You see</th><th>Do this</th></tr>
+    <tr><td>"the picture is not indexed any more"</td><td>Save it as an indexed (palette) PNG, not RGB.</td></tr>
+    <tr><td>"the picture is 256x256; this page is 128x128"</td><td>Keep the page's exact size; fit the art into the frames instead.</td></tr>
+    <tr><td>"uses colour number 23"</td><td>Use 16 colours at most (0-15), with 0 for transparent.</td></tr>
+    <tr><td>Wrong colours after an upload</td><td>Expected: set the colours in the swatches.</td></tr>
+    <tr><td>Part of the art is missing or cut off</td><td>It is outside a frame's rectangle: compare with the base's page.</td></tr>
+    <tr><td>It floats above the floor</td><td>Draw the feet on the frame's bottom row.</td></tr>
+    <tr><td>It falls through floors with "Only my AI"</td><td>Start the AI with <code>walls on</code> and <code>gravity on</code> (R. Fish Man, Fish Head, bats, ghosts…).</td></tr>
+    <tr><td>The walk is stuck on one picture</td><td>Say <code>anim</code> once on entering a state, not every frame.</td></tr>
+    <tr><td>"No module built yet"</td><td>Press <b class="ui">Build modules</b> (Wrexxial: set up clone building first).</td></tr>
+    <tr><td>The level still has the old version</td><td><b class="ui">Update from library</b> in Custom enemies.</td></tr>
+  </table>
+</section>
+<!-- /chapter:new-enemy -->
+
+<section>
+  <h2>6. Objects, player starts and difficulties</h2>
+  <div class="two">
+    <div>
+      <h3>Objects in the level</h3>
+      <p>Press <kbd>O</kbd> (or the list button by the search box) on the Enemies or Gimmicks layer: everything placed,
+        by type (common name over the game's name and the count), with position, room and co-op/solo. Click one to find
+        it on the map.</p>
+      <p>The buttons on a type delete them all, or (for enemies) replace every one of them with another type; one undo step.
+        Deleting a gimmick type also deletes what it drives.</p>
+      <h3>Player starts (layer 8)</h3>
+      <p>Drag the P1–P6 flags. Every difficulty needs starts for solo and for co-op. Keep them out of a sleeping boss's room.</p>
+      <h3>Normal and Hard</h3>
+      <p>Tiles are shared; objects belong to the difficulty chosen in the top bar. Next to it, the compare button shows
+        what the other difficulty has that this one lacks and copies differences across; the copy button
+        <b>replaces</b> the other difficulty's placements with this one's (undo brings them back).</p>
+    </div>
+    <div><img class="shot" src="shots/objects.jpg" alt="" style="width:78%;margin:0 auto"></div>
+  </div>
+</section>
+
+<section>
+  <h2>7. Level settings and music</h2>
+  <div class="two">
+    <div>
+      <p>Click the level name in the top bar.</p>
+      <ul>
+        <li><b>Title</b> (and optional titles per game language), and the chapter it is installed as, if it is.</li>
+        <li><b>Music</b> and <b>Boss music</b>: any track of the game or your official DLC, or your own.</li>
+        <li><b>Enemies</b>: <b class="ui">Custom enemies…</b>, the level's own enemy types (section 4).</li>
+        <li><b>Parallax</b>: borrow any stage's far background, or upload a picture.</li>
+        <li><b>Size</b> of the level (at least 120 × 68 cells) and <b class="ui">Resize</b>. The 3 × 3 arrows say where the
+          level goes in the new size (the middle unless you pick another);
+          <b>Pause map</b> preview (click a room to make it the boss room).</li>
+        <li><b>Share</b>: share pack and level image; <b>Mod loader</b>: chapter package (section 9).</li>
+      </ul>
+    </div>
+    <div><img class="shot" src="shots/settings.jpg" alt=""></div>
+  </div>
+  <h3>Your own music</h3>
+  <ol>
+    <li><b class="ui">Import music…</b> in Level settings, choose a file (WAV, MIDI; mp3/ogg/flac with ffmpeg).</li>
+    <li>Set the loop if you like, pick a <b>Quality</b>, press Import, then use it as stage or boss music.</li>
+  </ol>
+  <div class="box">All game sound shares 16 MB, so long tracks need a lower quality: about 30 s at CD quality,
+    about 160 s at the lowest setting. Each quality choice shows the longest track it allows.</div>
+  <p>Music names must be unique in the game, so an imported track can be in one <b>installed</b> level at a time. For a
+    second installed level, import it again under another title. (Each installation adds its own short id to the names
+    of the tracks it imports, so two people's tracks with the same title never clash.)</p>
+</section>
+
+<section>
+  <h2>8. Check, install and play</h2>
+  <h3>Level check (<b class="ui">✓</b> or <kbd>K</kbd>)</h3>
+  <p>Lists problems with click-to-jump: starts without floor, enemies in walls or outside rooms, doors without a
+    switch, missing music, a level that is too small, and the game's limits. Errors must be fixed; warnings and notes are worth a look.
+    <b class="ui">Play</b> and <b class="ui">Install</b> ask before going ahead with a serious problem.</p>
+  <h3>Reach</h3>
+  <p>Shows where players can get to from the starts (approximate), and objects that look unreachable.</p>
+  <h3>Play, Test here and Install</h3>
+  <ul>
+    <li><b class="ui">Play</b> saves, puts a copy of the level in <b>chapter 32</b> (kept for the editor) and starts the game
+      straight into it, as the character and on the difficulty picked with <b class="ui">▾</b> next to
+      Play. Keep your hands off the game window until the stage loads; then play with your controller or keyboard.</li>
+    <li><b>Fast start</b>: the HoD proxy (a dxgi.dll Play puts next to the game) skips the logos, the title and the menus,
+      so the stage is up in about 11-13 seconds instead of about 26. It skips menus only on Play's own starts (on other
+      starts it only adds the enemies your installed levels need) and stays next to the game afterwards. To turn it off, make an empty file <b>fastplay.off</b> in the game's <b>hodmods</b> folder; if
+      the proxy can't be placed, Play simply goes the slow way.</li>
+    <li><b>Removing the tools</b>: uninstall your chapters in the Mod Loader and close the game. Then, next to
+      harmonyrecomp.exe: if there is a <b>dxgi.chain.dll</b> (another mod's dxgi.dll, such as ReShade, kept by the
+      proxy), delete <b>dxgi.dll</b> and rename dxgi.chain.dll to dxgi.dll; otherwise delete dxgi.dll only if you didn't
+      put one there yourself (ReShade and the like use that name too). Then delete the <b>hodmods</b> folder.</li>
+    <li><b class="ui">Test here</b>, then click the map: the same, with the players starting at that spot.</li>
+    <li><b class="ui">Install</b> puts the level in the game as a chapter of its own, to keep or to play from the chapter list.
+      It goes through the Mod Loader, which picks a free chapter and package number (an installed level keeps its
+      chapter when you install it again) and lists it with your other mods. Close the game first; Play and Test here
+      close it for you (without saving).</li>
+    <li>Chapter 32 and package 31 are kept for Play. Installed levels and Play's copy count towards the 32 chapters;
+      take one out with the Mod Loader (section 10). A level with custom enemies plays from a free one of the packages
+      9, 10 and 17-20 instead of 31.</li>
+    <li>All three need at least one official DLC installed in the game (section 1).</li>
+  </ul>
+  <h3 style="break-before: page">Why levels are at least 120 × 68 cells</h3>
+  <p>The game's camera always shows 1920 × 1080 level pixels (120 × 67.5 cells) and stays inside the level.
+    In a smaller level it cannot: the level then shows in a corner of the screen with empty space around it, much of
+    it under the player's HUD (portrait and bars, top left), and the picture jumps between the two edges <b>every
+    frame</b> while a player stands near the middle line (960 px from the left, or 540 px from the top).</p>
+  <p>The HUD covers about 540 × 180 level pixels at the top left of the picture. Where the camera rests against the
+    level's top-left corner, that corner (34 × 12 cells, drawn dashed on the map) is always under it: the check warns
+    about player starts, enemies and gimmicks placed there. The game's own stages keep it empty.</p>
+  <p>So the editor makes every new level at least 120 × 68 cells. A level from an older version that is smaller gets an
+    error in the check and a <b style="color:var(--warn)">red band</b> on the map where the camera jumps. Fix it with
+    <b class="ui">Resize</b> in Level settings: the added space can stay empty (the game shows the background there),
+    or fill it with walls. With the middle arrow picked, the level stays in the middle of the new size.</p>
+  <img class="shot" src="shots/check.jpg" alt="" style="width:88%;margin-left:auto;margin-right:auto">
+  <h3>Game limits the editor checks for you</h3>
+  <table class="tight">
+    <tr><th>What</th><th>Limit</th></tr>
+    <tr><td>Level size</td><td>at least 120 × 68 cells (the game's view), at most 512 a side, and not too big in area:
+      512 × 256 or 320 × 320 cells fit, 352 × 352 does not</td></tr>
+    <tr><td>Enemies</td><td>201 per difficulty, solo and co-op each (extra ones are dropped; a spawner counts as many as it
+      keeps at once), and object memory (about 18 MB: big enemies count more)</td></tr>
+    <tr><td>Player starts</td><td>needed for solo and co-op in every difficulty, or the game crashes</td></tr>
+    <tr><td>DLC bosses</td><td>Origins' Dracula, Beelzebub, Legion and Ryukotsu: only one of them per stage</td></tr>
+    <tr><td>Chapters</td><td>32 in all (1–6 base game, 7–11 official DLC, kept free even without that DLC; 32 kept for Play)</td></tr>
+    <tr><td>Packages</td><td>99 numbers for all DLC and mods together, 31 kept for Play (the Mod Loader lists them); above 63 a package shows no name of its own in the game, and online play sees up to 31</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>9. Sharing levels</h2>
+  <h3>With other editor users: share packs</h3>
+  <ul>
+    <li><b class="ui">Export share pack</b> (Level settings): one <b>.hodlevel.zip</b> with the level, its tilesets, picture and music
+      (and its cloned enemies' modules and repainted pages: importing one with modules asks first).</li>
+    <li><b class="ui">Import pack…</b> (top bar) opens one, or a <b>.hodchapter</b> (below); nothing of yours is overwritten.</li>
+    <li><b class="ui">Save level image</b>: the whole level as a PNG picture.</li>
+    <li>Exports are saved by your browser, normally into <b>Downloads</b>.</li>
+  </ul>
+  <h3>With players: chapter packages</h3>
+  <p><b class="ui">Export chapter package</b> (Level settings) saves a <b>.hodchapter</b> file: the finished chapter, ready to
+    play. Players install it with the <b>Mod Loader</b> (next page); they do not need the editor or your project files.
+    It also carries the level itself, so <b class="ui">Import pack…</b> in the editor opens it again.</p>
+  <p class="muted">The editor builds only on the game and its official DLC: chapters installed in your game (yours or
+    other people's) are never offered as tiles, rooms, enemies or music. To work on someone's chapter, open its
+    .hodchapter file.</p>
+  <div class="box">Give your level a clear title, test it in both difficulties, solo and co-op, and run the level check before you share it.</div>
+  <h3>Versions</h3>
+  <p>Levels, share packs, chapter packages and game mods say which tool and version made them (the Mod Loader shows it
+    in its lists). A level saved by an older editor opens normally; the status line says so, and <b class="ui">Check level</b>
+    lists what changed since (for example that chest loot is a chance out of 1000). A file from a newer version of the
+    tools asks you to update first. What changed in each version is in <b>CHANGELOG.txt</b>.</p>
+</section>
+
+<section>
+  <h2>10. The Mod Loader</h2>
+  <p>The Mod Loader installs chapters made with the level editor (<b>.hodchapter</b>) into the game as DLC packages, and
+    turns <b>game mods</b> (<b>.hodmod</b>) on and off. It is the first tab of
+    <b class="ui">HoD Tools.exe</b>, the one it opens on.
+    It finds the game by itself (if not, it asks where harmonyrecomp.exe is). The top bar shows whether the game is running:
+    <b>close the game before you change anything</b>.</p>
+  <div class="box"><b class="ui">▶ Start the game</b> (top bar) is the way to play with mods. It checks every chapter the
+    tools installed (package files, header, chapter data) and stops with a clear message if one is broken, keeps
+    Wrexxial's newer builds from deleting them (section 1), and starts the game with the game mods that are on. Once the
+    game reaches its main menu, the
+    loader reads the game's own chapter list and says in its status line whether all your chapters loaded, or which
+    did not.</div>
+  <img class="shot" src="shots/loader.jpg" alt="">
+  <ul>
+    <li><b>Packages</b> (left): the content package numbers (1–99) and what uses each: the game's DLC, levels installed
+      by older versions of the editor, your mods, or free (31 is kept for the editor's Play). Each mod row has a
+      <b>Chapter</b> box: the chapter it goes to. The game mods that are on head the list (◆, no number or chapter).
+      This list is a plan: nothing changes in the game until you press <b class="ui">Install</b>.</li>
+    <li><b>Mods</b> (right): the game mods (◆; one comes with the tools) and your <b>.hodchapter</b> files. Drop files onto
+      the window, or press <b class="ui">Add…</b>.</li>
+    <li><b>Chapters</b> (below, left): the 32 chapters as they will be after Install. 1–6 are the base game and 7–11
+      official DLC (kept free even without it); 32 is kept for the editor's Play; mods take 12–31.</li>
+    <li><b>Other DLC</b> (below, right): the official DLC without a chapter of its own (character and music packs),
+      and whether it is installed.</li>
+  </ul>
+  <table class="tight">
+    <tr><th>To…</th><th>Do this</th></tr>
+    <tr><td>Install a chapter</td><td>Select it under Mods and press <b class="ui">◀</b> (or drag it to the Packages list,
+      onto a free number if you like). It goes in the next free package number, and its Chapter box is filled with the
+      chapter it asks for or the first free one. Then press <b class="ui">Install</b>.</td></tr>
+    <tr><td>Choose its package number</td><td>Select its row and press <b class="ui">▲</b> / <b class="ui">▼</b> (or the arrow
+      keys), or drag it onto a free number. Onto another mod: the two swap.</td></tr>
+    <tr><td>Choose its chapter</td><td>Type it in its Chapter box.</td></tr>
+    <tr><td>Install the changes</td><td>Rows with a dot are new or moved; the list under Packages says what
+      <b class="ui">Install</b> will do. When two mods share a chapter or a package (or a chapter is taken), it says so in
+      red and Install waits until you fix it (chapters already installed that stay where they are never hold it up). <b class="ui">Undo changes</b> forgets the plan.</td></tr>
+    <tr><td>Take it out of the game</td><td>Select it and press <b class="ui">▶</b> (or drag it back to Mods, or
+      right-click it), then <b class="ui">Install</b>. It stays in the Mods list, ready to go back in.</td></tr>
+    <tr><td>Delete it</td><td>Right-click it: <b>Delete…</b>, then <b>Remove from the loader only</b> (the file is kept) or
+      <b>Delete the file too</b>. This happens at once: an installed one is taken out of the game first.</td></tr>
+    <tr><td>Remove a level installed from the editor</td><td>Levels put in with <b class="ui">Install</b> are in the Mods list:
+      take them out like any mod. Play's copy in chapter 32 and levels installed by older versions of the editor
+      (<b>editor level</b>), and chapters installed by the loader that are no longer in its Mods list: right-click
+      their row, <b>Take … out of the game now</b> (this one happens at once). The
+      level in the editor is not touched; Install or Play puts it back.</td></tr>
+    <tr><td>Reset a chapter's records</td><td><b class="ui">Clear chapter save data…</b>: pick the save and the chapters, then
+      <b>Clear selected chapters</b>. It resets high scores, best times and music choices (Normal and Hard), for example
+      after a new chapter takes a chapter another one used. A copy of the save is kept first. Tick <b>Also mark them as not
+      cleared</b> to lock the chapters after them again until they are cleared.</td></tr>
+    <tr><td>Point it at another game</td><td><b class="ui">Settings…</b>: choose the game's program (harmonyrecomp.exe); the loader
+      then finds its DLC and save folder. You can also pick that folder yourself.</td></tr>
+    <tr><td>Choose the game window</td><td><b class="ui">Settings…</b>, <b>Game window</b>: as the game is set, windowed, or
+      fullscreen. It is saved at once in the game's own settings file (harmonyrecomp.toml next to harmonyrecomp.exe), so it
+      holds however the game is started. Wrexxial's v0.6.0 and later also save the window as it was left (F11) when the game
+      closes, and that wins: change it here while the game is closed. The game's fullscreen is borderless (a window covering the screen); it has no
+      exclusive fullscreen.</td></tr>
+  </table>
+  <p class="muted">Installed chapters appear in the game's chapter list like DLC. Chapters you install never change the
+    game's own files, and the editor never uses them as building material.</p>
+
+  <h3>Game mods (.hodmod)</h3>
+  <p>A game mod changes the game while it runs: a few numbers in a game module, and for some a game file such as a
+    character's sprite. It takes no package or chapter. The loader makes every change itself (a mod only lists which of
+    the loader's functions it needs) and checks the mod against your game first. Its badge says how it fits:</p>
+  <ul>
+    <li>none: made for your game's build and files, and tried in the game (<b>on</b> once it is on);</li>
+    <li><b>not tested</b>: made for your game's build and files, but not yet tried in the game on it;</li>
+    <li><b>may not work</b>: a newer build of the game, or a game file that another mod above it (or another version of
+      the game) changed. Every check passes, but it was not tested that way;</li>
+    <li><b>can't be on</b>: something it needs is missing or different. The reason is shown under it.</li>
+  </ul>
+  <table class="tight">
+    <tr><th>To…</th><th>Do this</th></tr>
+    <tr><td>Turn a game mod on or off</td><td>Select it under Mods and press <b class="ui">◀</b> (or drag it to Packages), or select
+      its row and press <b class="ui">▶</b>; then <b class="ui">Install</b>. Its options (if it has any) are in its row.</td></tr>
+    <tr><td>Set their order</td><td><b class="ui">▲</b> / <b class="ui">▼</b> on its row, or drag it onto another game mod. Mods
+      that change the same game file change it in this order, top first: one that adds to a sprite builds on the mods above
+      it. A mod that replaces a whole file must come first; the loader says so.</td></tr>
+    <tr><td>Play with them</td><td>Start the game with <b class="ui">▶ Start the game</b>. The mods go in as the game starts and
+      each time a stage loads what they change; the status line says when they are in. <b>Keep HoD Tools open while you
+      play</b>: the Mod Loader puts them in at each stage start, so they stop once it is closed (it asks first). Started
+      any other way (the editor's Play, the game's own launcher), the game runs without them.</td></tr>
+    <tr><td>Delete one you added</td><td>Right-click it: <b>Delete…</b>. Those that come with the tools can only be turned off.</td></tr>
+  </table>
+  <div class="box">The game's own files are never changed: the Mod Loader's <b>Start</b> (and the level editor's <b>Play</b>)
+    hands the game the mods' versions of them through the HoD proxy while it runs. So game mods work only in a game
+    started from there; started from Steam or a shortcut, the game runs without them (up to 0.5.5, mods that only
+    replaced files were written into the game and worked from anywhere). Such a mod carries only how to change a file;
+    the loader makes its version from your own copy, in its own folder. Older Mod Loaders did write files into the
+    game: this one puts the game's own back by itself, from the copies they kept in the tools' folder (to update, unzip
+    over it; when you move or rename the game's folder, it finds its copies again by itself). If a game file is still a
+    mod's version with no copy of the game's own, a banner names the file: re-run Wrexxial's setup for that game folder
+    (or reinstall the game) to get the game's own files back. Mods that change that file can't be on until then. A mod that changes numbers in the game's program code is marked ⚠, and the loader
+    asks before turning it on; only the game mods that come with the tools may do that (one added from elsewhere shows
+    <b>can't be on</b>). A mod may also ask for your saves to be backed up each time it is turned on (in the tools'
+    folder, loader_data\save_backups), and may show a warning first. Everyone playing online together needs the same
+    game mods, set the same way.</div>
+
+  <h3>Looking inside a game mod: the HoD Mods tab</h3>
+  <p>Every game mod in the list has a <b class="ui">🔍</b> button next to its gear. It opens the <b>HoD Mods</b> page
+  (also the <b>HoD Mods</b> link at the top of the level editor, the Enemy Maker, the Music tab and the Mod Loader) with
+  that mod open, <b>read-only</b>, with an <b>Edit…</b> link that opens the same mod in the tab itself for changing a copy. Looking
+  never changes anything: not the mod, not the game, and nothing is installed.</p>
+  <ul>
+    <li><b>Pick a mod</b> from the list (the ones that come with the tools and the ones you added), or <b>Open file…</b>
+    for any .hodmod on your PC (it is only read, and held in memory).</li>
+    <li>The <b>header</b> shows the name, id, version, author, format, UUID, the loader functions it needs (kinds), and what
+    it changes (files, features, packages, items, scripts).</li>
+    <li>The <b>file tree</b> (left) shows every folder and file with sizes; folders fold, and the filter box narrows the list.</li>
+    <li><b>Code and text</b> open in a viewer with colours for Lua, JSON, the .hodmod markup and text files, C, WAT,
+    Python, JavaScript and XML/HTML. Long files show their first megabyte.</li>
+    <li><b>Pictures</b> (PNG, JPG, GIF, BMP, WebP and the game's DDS) are drawn; <b>sounds</b> (WAV, OGG, MP3) have a player,
+    and the game's own sound formats (XMA, XWB, WMA, MIDI…) are converted on the fly with ffmpeg when you press play
+    (the Music tab can set ffmpeg up). A game <b>sound bank</b> (.xwb) lists its tracks, each with its own play button.
+    <b>Sprite files</b> (.opd) are <b>drawn</b>: every frame as a thumbnail, a zoomable stage, and an animation picker with
+    Play. The sprite's pages (.csr) and palette (.col) are taken from beside it in the mod, or else from your game's own
+    sprite files; whatever is found nowhere is named.</li>
+    <li>Anything else opens as a <b>hex dump</b>, 4 KiB at a time (Previous / Next).</li>
+  </ul>
+  <h3>Files outside the mod (its folder)</h3>
+  <p>Under the mod's own files the tree has a second section, <b>Outside the mod (its folder)</b>: the files the Mod Loader
+  made for this mod on your PC, grouped as <b>Built resources</b> (taken from your own game files and ROMs, such as art made
+  from a ROM), <b>Feature data and behaviour</b> (what the Mod Loader writes at each Start) and <b>Package installed in
+  the game</b> (the mod's <code>HoDGameMod_NN</code> folder in your game copy). They open in the same viewers (code with
+  line numbers, pictures including the game's sprites, sounds including sound banks, hex) and are <b>always read-only</b>,
+  also in the editing tab: they are rebuilt from the mod and your game files. When nothing exists yet the section says
+  <i>Not built yet: press Start in the Mod Loader once</i>. The filter box narrows them too.</p>
+  <h3>Making and changing game mods in the tab</h3>
+  <p>Opened from the <b>HoD Mods</b> link at the top (not from the Mod Loader's 🔍), the tab <b>edits a copy</b>. Whatever
+  you open becomes a <i>draft</i> held in memory; the mod it came from is never changed. <b>● unsaved changes</b> shows
+  next to the buttons while the draft differs from what you last saved.</p>
+  <ul>
+    <li><b>New mod</b> starts from a starter (a Lua behaviour script with a settings file is the smallest mod the Mod Loader
+    can run). The starter already passes the Mod Loader's checks.</li>
+    <li><b>Code and text files</b> are edited right in the viewer (colours as you type; <kbd>Tab</kbd> indents).
+    <b>Keep changes</b> (or <kbd>Ctrl</kbd>+<kbd>S</kbd>) puts the text in the draft.</li>
+    <li>Above the file tree: <b>＋ File</b> makes an empty text file, <b>⬆ Add…</b> adds pictures, sounds, scripts or any
+    files from your PC, <b>✎ Rename</b> renames or moves a file or a whole folder, <b>🗑 Remove</b> takes one out.
+    Select a folder first to put new files in it. <code>hodmod.json</code> is the mod itself: it can be edited but not
+    removed or renamed.</li>
+    <li><b>Double-click the header</b> to change the name, id (lower-case letters, digits and dashes), version, author and
+    description. Everything else in <code>hodmod.json</code> you edit as text.</li>
+    <li><b>Check</b> runs the Mod Loader's own reader on the draft and says what it would refuse.</li>
+    <li><b>Save as…</b> writes a new <code>.hodmod</code> (a name alone goes in the tools' <code>work\my_hodmods</code> folder). It
+    checks first and does not save a mod the Mod Loader would refuse. The mods that come with the tools and the ones added in
+    the Mod Loader are <b>never written</b>: save a copy elsewhere. A file you save over is kept as
+    <code>name.hodmod.bak-&lt;date&gt;</code>. To play with the result: Mod Loader, Game mods, <b>Add…</b>.</li>
+  </ul>
+
+  <h3>Playing online together: mod lists (.hodlist)</h3>
+  <p>Online, everyone needs the same chapters at the same package and chapter numbers, and the same game mods, in the
+    same order, set the same way. The <b>set code</b> in the top bar (for example <b class="ui">set TXHJ-R95A</b>, as in the picture above) sums up
+    your setup: players with the same code have the same, so compare codes before you play. Click it to copy it.</p>
+  <table class="tight">
+    <tr><th>To…</th><th>Do this</th></tr>
+    <tr><td>Share your setup</td><td><b class="ui">Export list…</b>, then <b>Save…</b>. With <b>Include the files</b> ticked, the
+      list holds every chapter and game mod in it: one file to send, and the others need nothing else. Without it, the
+      list is a small file that only names them, each with a SHA-256 hash of its files.</td></tr>
+    <tr><td>Set up someone else's</td><td><b class="ui">Import list…</b>, or drop the .hodlist file on the window. It shows each
+      chapter and game mod: <b>in your game</b>, <b>you have it</b> (found among your mods by its hash), <b>in the list's
+      files</b>, or <b>missing</b>. <b class="ui">Install as in the list</b> adds the files the list holds, puts every chapter
+      at the list's numbers, turns the list's game mods on (with its options, in its order) and the others off, takes
+      out the chapters that are not in the list (they stay under Mods), and installs. <b>Only plan it</b> does the same
+      without installing or taking anything out, so you can look first.</td></tr>
+    <tr><td>Check it worked</td><td>After Install your set code is the list's, and the status line says so.</td></tr>
+  </table>
+  <div class="box">Files are found by their content, not their names: a chapter is the same when its files are the
+    same, byte for byte. What is missing stays out, and then the set codes differ: drop the missing files on the import
+    window and they are found by their hashes. Levels installed by older versions of the editor (or by another copy of
+    the tools) that are not in the list are taken out only when you tick that box: it starts unticked, and chapters the
+    list names are never offered. The editor's Play copy (chapter 32) is never part of a list, and neither
+    is official DLC: the game itself handles players with different DLC.</div>
+</section>
+
+<section>
+  <h2>11. Keyboard shortcuts</h2>
+  <table class="keys">
+    <tr><th>Key</th><th>Does</th><th>Key</th><th>Does</th></tr>
+    <tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>pick a layer</td><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd></td><td>collision type</td></tr>
+    <tr><td><kbd>V</kbd></td><td>select / move</td><td><kbd>B</kbd></td><td>brush</td></tr>
+    <tr><td><kbd>E</kbd></td><td>erase</td><td><kbd>R</kbd></td><td>rectangle fill</td></tr>
+    <tr><td><kbd>I</kbd></td><td>pick a tile from the map</td><td><kbd>Alt</kbd>-click</td><td>pick a tile while painting</td></tr>
+    <tr><td><kbd>A</kbd></td><td>place the chosen enemy or gimmick</td><td><kbd>L</kbd></td><td>link a switch to a door</td></tr>
+    <tr><td><kbd>M</kbd></td><td>select an area</td><td><kbd>O</kbd></td><td>objects in the level</td></tr>
+    <tr><td><kbd>S</kbd></td><td>slope line (Collision layer)</td><td></td><td></td></tr>
+    <tr><td><kbd>K</kbd></td><td>level check</td><td><kbd>G</kbd></td><td>screen grid</td></tr>
+    <tr><td><kbd>F</kbd></td><td>fit the level</td><td><kbd>Tab</kbd></td><td>hide the panels</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>undo / redo</td><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>save</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>copy / cut / paste area</td><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>duplicate</td></tr>
+    <tr><td><kbd>Del</kbd></td><td>delete</td><td><kbd>Esc</kbd></td><td>deselect / cancel</td></tr>
+    <tr><td>Arrows</td><td>nudge 1 px (<kbd>Shift</kbd>: 16 px)</td><td><kbd>Space</kbd>-drag</td><td>pan</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>search the catalog</td><td><kbd>H</kbd></td><td>the editor's own short guide</td></tr>
+    <tr><td><kbd>Shift</kbd>-click / -drag</td><td>select several objects</td><td><kbd>Shift</kbd>+<kbd>F</kbd></td><td>zoom to the selection</td></tr>
+    <tr><td><kbd>Alt</kbd> while placing</td><td>place exactly (no floor snap)</td><td><kbd>Alt</kbd>-click a stop</td><td>remove a moving floor's stop</td></tr>
+  </table>
+  <h3>Good habits</h3>
+  <ul>
+    <li>Save often; undo keeps the last 60 steps.</li>
+    <li>Run the level check (<kbd>K</kbd>) before playing.</li>
+    <li>Give every room at least one way in from a player start.</li>
+    <li>Test both difficulties, solo and co-op.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 style="break-before: page">12. Gimmick reference</h2>
+  <p><b>Placing any gimmick</b>: Gimmicks layer (<kbd>7</kbd>), search the catalog, click the type, click the map (the
+    picture follows the cursor first). Its settings are in the inspector under <b>Settings</b>; positions there have a
+    <b class="ui">Pick</b> button to click them on the map. Doors, lifts and other targets need a trigger: press
+    <kbd>L</kbd>, click the switch, then the target. The surest start is a working example: <b class="ui">Copy from
+    stage…</b> with <b>Gimmicks</b> ticked brings gimmicks with their settings and links. The map follows the settings:
+    candle glows, a cell grid's blocks, mirrored chests, spokes, and (faint until selected) warp destinations, mirror
+    pairs, prize spots, light beams, clutter boxes and trap zones.</p>
+  <table class="tight">
+    <tr><th>Gimmick</th><th>What it is</th><th>Placing and settings</th></tr>
+    <tr><th colspan="3">Doors and walls</th></tr>
+    <tr><td><b>shutterV</b></td><td>A door that slides up or down.</td><td>Put it in the doorway and link a switch or plate to it (<kbd>L</kbd>): on opens it, off closes it. Type (16 × 192, 112 or 96 px, or a picture only), how far and how fast it opens.</td></tr>
+    <tr><td><b>shutterH</b></td><td>A gate that slides sideways.</td><td>Link a trigger to it. How far and how fast it opens.</td></tr>
+    <tr><td><b>bossDoor</b></td><td>The gate of a boss room.</td><td>Anchored to the floor or the ceiling; usually driven by a floor plate at the room's entrance; can close again after a time.</td></tr>
+    <tr><td><b>eraseWall</b></td><td>A wall picture that disappears when triggered: a hidden way.</td><td>Link it under something that sends a trigger (a floor plate set to send a trigger, a breakable wall, a search zone, an enemy switch): a lever's on/off does not open it. Picture pack (0 = the base game, a number = that DLC's pictures) and Picture choose the look; <b>Own picture</b> gives it one of the level's own (painted from tiles in a small canvas, copied from an area of the map, or uploaded), which goes into the level's package.</td></tr>
+    <tr><td><b>attackBreakWall</b></td><td>A wall that breaks when hit.</td><td>Picture pack and Picture choose the look (or <b>Own picture</b>, as for eraseWall); it can drop an item, and breaking it sends a trigger to the gimmicks linked under it. Optional: a hit box of its own (drawn on the map), its layer and depth.</td></tr>
+    <tr><td><b>drawBridge</b></td><td>Chapter 1's drawbridge.</td><td>Built into the game at Chapter 1's place: where you put it does not matter. Link a trigger to it.</td></tr>
+    <tr><td><b>sluice, sluiceWater</b></td><td>Chapter 1's water gate and its two pools.</td><td>Fixed places built into the game; the chain is switch → sluice → sluiceWater. For water anywhere else, paint Water (0x08) collision.</td></tr>
+    <tr><th colspan="3">Switches and triggers</th></tr>
+    <tr><td><b>switch</b></td><td>A lever that sends on / off.</td><td>Lever with or without its handle, one use only, starts on, size of the spot that works it (0 = only its own trigger can flip it).</td></tr>
+    <tr><td><b>footSwitch</b></td><td>A floor plate.</td><td>Sends a trigger when stepped on, or on while held and off when left; can stay down.</td></tr>
+    <tr><td><b>attackSwitch</b></td><td>A switch you hit.</td><td>Size of its hit box. Hitting it sends a trigger to the gimmick it is linked under (the game's are under a hammer, which it winds back up). It is invisible in the game.</td></tr>
+    <tr><td><b>searchSwitch</b></td><td>An invisible zone.</td><td>Sends a trigger once when a player is in it: just there, or crouching, sliding, holding Up, double jumping, dive kicking or attacking. Can give an item at a spot. Zone size.</td></tr>
+    <tr><td><b>enemySwitch</b></td><td>Fires when an enemy dies.</td><td>Watches the nearest enemy in its room (the game puts it on bosses); sends a trigger, on or off. With no enemy there it fires after about 10 s.</td></tr>
+    <tr><td><b>menuSwitch</b></td><td>The gold stand with a floating book.</td><td>Players use it standing in its zone: half width and height.</td></tr>
+    <tr><td><b>light</b></td><td>A light beam that turns warp frames on and off.</td><td>One or two warp frames, beam angle, starts on or off (angle and start only with two). Link the warp frames under it; it places them on its beam and makes them usable.</td></tr>
+    <tr><td><b>cellController</b></td><td>A grid of blocks.</td><td>Cell size (32, 64 or 128 px, clear or solid), columns and rows.</td></tr>
+    <tr><th colspan="3">Warps</th></tr>
+    <tr><td><b>warpMirror</b></td><td>A mirror that warps to its partner.</td><td>Place two and set each one's Partner mirror (Pick on the map); one way or both ways.</td></tr>
+    <tr><td><b>warpFrame</b></td><td>A painting that warps players to a spot.</td><td>Link it under a light: only a light places a frame and makes it usable (a switch can drive the light). Destination (Pick on the map; the game's are about 80 px above a floor) and how close a player must stand; live while its light is on (or off).</td></tr>
+    <tr><th colspan="3">Platforms and moving parts</th></tr>
+    <tr><td><b>moveFloor</b></td><td>A moving platform.</td><td>Drag its stops on the map. Look, back and forth or loop, jump-through, speed (px/s), waits for a trigger. Works only in the room where its route starts. Give a moving one two or more different stops: a single stop or stops on one spot can freeze the game (the inspector warns).</td></tr>
+    <tr><td><b>moveFloor2</b></td><td>The same, across rooms.</td><td>Same settings as moveFloor.</td></tr>
+    <tr><td><b>elevator</b></td><td>A lift.</td><td>Two shafts built into the game (Chapter 1's or Chapter 5's): where you put it does not matter. On sends it down, off up; link a switch to it.</td></tr>
+    <tr><td><b>turnFloor</b></td><td>A floor that flips over.</td><td>Flips a set time after someone steps on it.</td></tr>
+    <tr><td><b>footBreakFloor</b></td><td>Rocks that crumble when stepped on.</td><td>Model: rock A, B or C.</td></tr>
+    <tr><td><b>fafniFloor</b></td><td>The beam floors of Chapter 1's boss tower (Gergoth).</td><td>Copy them from Chapter 1 with Copy from stage.</td></tr>
+    <tr><td><b>balance</b></td><td>A balance: two pans hanging from a beam.</td><td>Gear spacing and rope length (the pans move up to the rope length minus 32).</td></tr>
+    <tr><td><b>magnetHook</b></td><td>Shanoa's grab points (Magnes).</td><td>A list of points; keep the gimmick itself in the same room as its points.</td></tr>
+    <tr><td><b>PushBox</b></td><td>A box players can push.</td><td>Lands on the floor when placed.</td></tr>
+    <tr><td><b>Rock</b></td><td>Rolling boulders.</td><td>Rolls left or right, how often (in tenths of a second) and how many (0 = endless). Every rock speeds up to 400 px/s; a bigger direction number only makes it spin faster.</td></tr>
+    <tr><td><b>cloud</b></td><td>Drifting clouds over the stage (stage-wide).</td><td>Picture (the three look the same) and how many. Listed at the top left of the map.</td></tr>
+    <tr><td><b>gear0, gearobj</b></td><td>A big gear and the toothed bars of Chapter 1's clockwork room.</td><td>gear0: which gear (solid ones can be stood on) and seconds per turn (negative turns the other way). gearobj: picture (0–25) and mirrored.</td></tr>
+    <tr><td><b>diffusionFloor</b></td><td>Clutter on the floors of an area: papers, gems, breads or candies.</td><td>Add a box per area (Pick two corners on the map); each box has its own clutter. Its own x/y are not used.</td></tr>
+    <tr><th colspan="3">Hazards</th></tr>
+    <tr><td><b>firePillar</b></td><td>A jet of fire.</td><td>Direction, length (0 = to the next wall), and a mode: burns on a cycle, a trigger puts it out (it flashes again every off time), a trigger lights it (it blinks off every burn time), or it follows its trigger; burn and off times.</td></tr>
+    <tr><td><b>guillotine</b></td><td>A blade swinging on a chain.</td><td>Chain length, swing angle, start phase, period (negative swings the other way first).</td></tr>
+    <tr><td><b>ceilingEgypt, ceilingGuillotine, ceilingPocky</b></td><td>Falling ceiling traps: a slab, a blade, spikes.</td><td>Drop when triggered, on a timer (with 1 s more after each rise), or when a player enters a zone (a box you Pick on the map).</td></tr>
+    <tr><td><b>hammer</b></td><td>A swinging hammer.</td><td>Crank hits: how many hits on its attackSwitch wind it back up.</td></tr>
+    <tr><td><b>ironMaiden</b></td><td>An iron maiden.</td><td>A trap that grabs players, or no trap (kind 1 also shows a stand; it is not a platform). Boss uses it marks the ones Chapter 2's boss picks.</td></tr>
+    <tr><td><b>rotateNeedle</b></td><td>Spinning blades.</td><td>Start angle, seconds per turn (negative turns the other way) and up to four blades (an empty slot leaves a gap).</td></tr>
+    <tr><td><b>SearchLight, viscera</b></td><td>A sweeping searchlight; the swirling background of a later chapter.</td><td>SearchLight: which way it turns; it turns only while a linked switch keeps it on. viscera: radii, slices, ripples, two colours, scroll and spin times.</td></tr>
+    <tr><td><b>lightningWeather, snow</b></td><td>Lightning over the whole stage; snow (stage-wide).</td><td>snow: over the whole screen or in a box from its spot, and how many flakes. Listed at the top left of the map.</td></tr>
+    <tr><th colspan="3">Items and scenery</th></tr>
+    <tr><td><b>treasureBox</b></td><td>A chest.</td><td>Style (style 4 is the boss chest, which appears when the boss is defeated; 6 is a mimic), mirrored, two drop pools (the game's, listed with their items), and items each with a chance out of 1000, all in the inspector; a level pool fills those items for every chest linked to it. Lands on the floor.</td></tr>
+    <tr><td><b>setItem</b></td><td>Items lying in the level (stage-wide).</td><td>The inspector's Placed items lists each item and its spot; the map shows them as small diamonds.</td></tr>
+    <tr><td><b>candle, candleDlc</b></td><td>Candles and lamps that break when hit.</td><td>candle: mount (free, ceiling, floor), style (free 0–13, ceiling 0–4, floor 0–31) and drop flags. candleDlc: a DLC's picture file, animation, broken frame, glow, sound, layer, depth and flags.</td></tr>
+    <tr><td><b>chandelier</b></td><td>A chandelier.</td><td>Look (two).</td></tr>
+    <tr><td><b>bell, furiko, clockHand, piano</b></td><td>Bells, pendulums, a clock hand, a piano.</td><td>furiko: look, arm length, swing, period and start phase. piano: the prize for playing its tune (Chapter 2's piano, a fixed place). bell and clockHand have no settings (the clock shows the real time).</td></tr>
+    <tr><td><b>opdObject</b></td><td>An animated decoration from a DLC's picture files.</td><td>DLC, file and object, then layer, depth, start time, flip, scale and rotation. That DLC must be installed.</td></tr>
+  </table>
+  <p class="muted">Gimmicks drawn as a coloured badge have no picture in the editor; they still work in the game.</p>
+</section>
+
+<section>
+  <h2 style="break-before: page">13. Words used in the editor</h2>
+  <table class="tight">
+    <tr><th>Word</th><th>Meaning</th></tr>
+    <tr><td><b>Level (project)</b></td><td>The file you edit, in <b>HoD Editor Files\projects</b>.</td></tr>
+    <tr><td><b>Chapter</b></td><td>An entry in the game's chapter list. 1–6 are the base game, 7–11 the official DLC, 32 is kept for Play; installed levels get free ones.</td></tr>
+    <tr><td><b>Package</b></td><td>A DLC package folder in the game's DLC folder. Every installed level is one (numbers 1–99; 31 is kept for Play).</td></tr>
+    <tr><td><b>Official DLC</b></td><td>The map, character and music packs sold for the game.</td></tr>
+    <tr><td><b>Difficulty</b></td><td>Normal and Hard each have their own objects; tiles, collision and rooms are shared.</td></tr>
+    <tr><td><b>Cell, screen</b></td><td>A cell is 16 × 16 px; a screen is 16 × 12 cells (the grid, <kbd>G</kbd>).</td></tr>
+    <tr><td><b>Tile, tileset</b></td><td>A 16 px picture square; a tileset is a chapter's set of them, or a picture you imported.</td></tr>
+    <tr><td><b>Foreground, background</b></td><td>The tile layers in front of and behind the players.</td></tr>
+    <tr><td><b>Collision</b></td><td>What each cell is to the players: empty, solid, platform (jump through from below), slope, hazard (spikes) or water.</td></tr>
+    <tr><td><b>Tile physics</b></td><td>The collision a tile brings along when you paint it (<b class="ui">Paint tile physics</b>).</td></tr>
+    <tr><td><b>Room</b></td><td>An area the camera and enemies treat as one. Enemies notice players only in their own room.</td></tr>
+    <tr><td><b>Brush</b></td><td>What you paint with: tiles from the palette, a copied area, a prefab.</td></tr>
+    <tr><td><b>Prefab</b></td><td>A named group of tiles of one tileset, placed and moved as one piece.</td></tr>
+    <tr><td><b>Saved area</b></td><td>A piece of a level kept for reuse: tiles of any tileset, collision and objects.</td></tr>
+    <tr><td><b>Copy from stage</b></td><td>Takes a rectangle of any of the game's stages as a brush.</td></tr>
+    <tr><td><b>Enemy</b></td><td>A placed monster. Its common name comes from the Castlevania Wiki, its internal name from the game.</td></tr>
+    <tr><td><b>Spawner area</b></td><td>A rectangle that keeps sending an enemy type.</td></tr>
+    <tr><td><b>Gimmick</b></td><td>Any other object: doors, switches, chests, platforms, traps, decoration (section 12).</td></tr>
+    <tr><td><b>Layer (draw layer)</b></td><td>Where the game draws a picture, back to front: <b>far</b> (with the far picture; it does not scroll, so a gimmick
+      there stays at one place on the screen),
+      <b>background</b> (the background tiles), the characters (players and enemies), <b>front</b> (the foreground tiles).
+      Some gimmicks (opdObject, candleDlc, attackBreakWall) pick one; their <b>Depth</b> orders them within it (background
+      tiles 10000, foreground tiles about 15066; higher is in front).</td></tr>
+    <tr><td><b>Trigger and target (link)</b></td><td>A switch-like gimmick sends a signal to the gimmicks linked under it. Link with <kbd>L</kbd>; the Gimmicks palette's <b class="ui">Script</b> view shows the tree.</td></tr>
+    <tr><td><b>"a trigger" and "on / off"</b></td><td>The two kinds of signal: a trigger toggles its target; on / off sets it.</td></tr>
+    <tr><td><b>Stage-wide gimmick</b></td><td>A gimmick kept at position 0,0: it works on the whole stage (clouds, weather, items spread over the level) or at a place built into the game. Those with nowhere to draw them are listed at the top left of the map.</td></tr>
+    <tr><td><b>Fixed-place gimmick</b></td><td>drawBridge, sluice, sluiceWater and elevator act at places built into the game: their own position does not matter.</td></tr>
+    <tr><td><b>Settings, raw words</b></td><td>A gimmick's parameters. The inspector shows readable fields where they are known, and the raw 32-bit words under <b class="ui">Raw parameters</b>.</td></tr>
+    <tr><td><b>Co-op, Solo</b></td><td>An object can spawn always, only in co-op games, or only when playing alone (spawner areas always).</td></tr>
+    <tr><td><b>Player start</b></td><td>Where players appear (P1–P6), per difficulty, for solo and co-op.</td></tr>
+    <tr><td><b>Boss room</b></td><td>The room whose entry starts the boss music and fight.</td></tr>
+    <tr><td><b>Level check, Reach</b></td><td>The list of problems in the level (<kbd>K</kbd>), and a preview of where players can get to.</td></tr>
+    <tr><td><b>Play, Test here, Install</b></td><td>Try the level in the game (chapter 32), the same from a clicked spot, or add it to the game as a chapter of its own.</td></tr>
+    <tr><td><b>Mod Loader</b></td><td>The second tool: it puts .hodchapter chapters into the game and takes them out, and turns game mods on and off.</td></tr>
+    <tr><td><b>.hodmod, game mod</b></td><td>A change to the game while it runs (and to a game file, while it is on), applied by the Mod Loader when it starts the game.</td></tr>
+    <tr><td><b>.hodchapter, share pack</b></td><td>An installable chapter file, and a <b>.hodlevel.zip</b> level for another editor user.</td></tr>
+    <tr><td><b>Draft</b></td><td>The copy of your unsaved level the editor keeps in the browser every minute.</td></tr>
+    <tr><td><b>HarmonyRecomp</b></td><td>The PC version of the game the tools work with: Dojutsu's or Wrexxial's build.</td></tr>
+    <tr><td><b>dlc_packages.txt</b></td><td>Wrexxial's list of the DLC packages it keeps (v0.3.2 and later); the tools add their levels to it.</td></tr>
+  </table>
+</section>
+
+<!-- annex:ai-reference (filled from docs/research/ai_reference/annex_ai_reference.html by tools/make_guide.py) -->
+<!-- Annex: Enemy AI script reference: made by tools/docs_ai_reference.py from tools/hodlib/enemyai.py; edit that script, not this file -->
+<section>
+  <h2 style="break-before: page">Annex: Enemy AI script reference</h2>
+  <p>This annex lists everything the Enemy Maker's AI language (HoD Script) has, to look things up while you write. The <b>Rules</b> and <b>State machine</b> tabs are turned into the same script ("Edit as script" shows it), so it also says what they do. Where an enemy behaves differently, the Enemy Maker's AI check under the editor says so for that enemy: read its warnings.</p>
+  <h3>A.1 How a script is built</h3>
+  <ul>
+    <li>A script is a list of <b>states</b>. Each starts with <code>state NAME:</code> at the left edge; the lines that belong to it are indented under it. The first state is where the enemy starts.</li>
+    <li><b>Each frame</b> (60 a second) the current state runs from where it left off: from its top, or from the line after a <code>wait</code> that has ended. When it reaches its end it starts over from its top on the next frame. So lines at a state's top level run every frame unless a <code>wait</code> holds them.</li>
+    <li><b>Indentation</b> makes blocks: a line ending in <code>:</code> (<code>state</code>, <code>if</code>, <code>elif</code>, <code>else</code>, <code>while</code>, <code>every</code>) is followed by lines indented deeper. Any depth works as long as a block's lines line up; a tab counts as 4 spaces.</li>
+    <li><b>Comments</b> start with <code>#</code> and run to the end of the line (so <code>#</code> can't be used inside a text).</li>
+    <li><b>Movement settings</b> (<code>move</code>, <code>gravity</code>, <code>walls</code>, <code>leash</code>) stay in force until changed, across <code>wait</code> and <code>goto</code>. <b>One-off actions</b> (<code>turn</code>, <code>jump</code>, <code>anim</code>, <code>attack</code>, <code>shoot</code>) happen each time they run: put them under an <code>every</code>, after a condition that changes, or in a state you enter once, never bare at a state's top level (they would run every frame).</li>
+    <li>A state that does something once on entering and then loops is written as two states: <code>state charge:</code> with the one-off actions and <code>goto charge_loop</code>, then <code>state charge_loop:</code>. The state machine tab does this for "on entering" actions (its second state is called NAME__loop).</li>
+    <li><b>Variables</b> are shared by all the states of one enemy (each enemy has its own), start at 0 and keep their value across <code>goto</code>.</li>
+  </ul>
+  <pre style="font: 8.5pt/1.35 Consolas, monospace; background: var(--soft); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 1mm 0 3mm; white-space: pre-wrap; break-inside: avoid;"># comments start with #
+state idle:                      # the first state: it starts here
+    move stop
+    face player
+    if distance(player) &lt; 200:
+        goto chase
+    wait 0.5                     # seconds; then the state starts over
+
+state chase:
+    move toward player 1.5       # kept every frame until another move
+    every 3:                     # at most once per 3 s in this state
+        if chance(40):
+            shoot "axe" speed 3
+    if distance(player) &gt; 400 or distance(home) &gt; 300:
+        goto idle</pre>
+  <h3>A.2 Statements</h3>
+  <table class="tight">
+    <tr><th>Statement</th><th>What it does</th></tr>
+    <tr><td style="white-space: nowrap"><code>state NAME:</code></td><td>Starts a state, at the left edge only. The first state is where the enemy starts. Names: letters, digits and _, not starting with a digit.</td></tr>
+    <tr><td style="white-space: nowrap"><code>if C: / elif C: / else:</code></td><td>Runs the indented lines below when C is true (not 0). <code>elif</code> and <code>else</code> must line up with their <code>if</code>.</td></tr>
+    <tr><td style="white-space: nowrap"><code>while C:</code></td><td>Repeats the indented lines while C is true. Put a <code>wait</code> inside, or it spins: after 2000 steps in one frame the state is stopped for that frame and goes on next frame.</td></tr>
+    <tr><td style="white-space: nowrap"><code>every T:</code></td><td>Runs the indented lines at most once every T seconds while in this state. Due at once when the state is entered; <code>every 0:</code> is every frame. T is worked out each time it is reached.</td></tr>
+    <tr><td style="white-space: nowrap"><code>goto NAME</code></td><td>Enters state NAME: it starts from its top on the next frame (the lines after <code>goto</code> do not run). <code>time_in_state</code> and the <code>every</code> timers start again, also for a <code>goto</code> to the same state.</td></tr>
+    <tr><td style="white-space: nowrap"><code>wait T</code></td><td>Pauses this state for T seconds (0 or less: until the next frame); then it goes on with the next line. Movement settings keep acting meanwhile.</td></tr>
+    <tr><td style="white-space: nowrap"><code>stop</code></td><td>Ends this run of the state; it starts again from its top next frame. (<code>move stop</code> is the movement.)</td></tr>
+    <tr><td style="white-space: nowrap"><code>NAME = EXPR</code></td><td>Sets a variable. To add: <code>count = count + 1</code>.</td></tr>
+    <tr><td style="white-space: nowrap"><code>ACTION ...</code></td><td>One of the actions below (move, face, shoot...).</td></tr>
+  </table>
+  <h3>A.3 Values: numbers, units, operators, functions</h3>
+  <ul>
+    <li><b>Numbers</b> are written plainly: <code>3</code>, <code>1.5</code>, <code>.25</code> (no exponents). <code>true</code> is 1 and <code>false</code> is 0. A minus sign in front makes a negative number. All values are numbers; conditions are true when not 0.</li>
+    <li><b>Units</b>: positions and distances in <b>px</b> (y grows downward: positive <code>dy</code> is below); <b>speeds</b> of <code>move</code> and <code>shoot</code> in <b>px a frame</b> (1 = 60 px/s; the game moves an enemy at most about 8 px a frame); times (<code>wait</code>, <code>every</code>, <code>time_in_state</code>) in <b>seconds</b>; <code>chance</code> and <code>hp_percent</code> in <b>percent</b>; <code>shoot</code> angles in <b>degrees</b> above straight ahead.</li>
+    <li><b>Variables</b>: any name that is not a built-in word (letters, digits, _). Set one with <code>name = value</code>; add with <code>name = name + 1</code>. Using one before it is set gives 0.</li>
+    <li><b>Texts</b> (projectile names, <code>say</code>) are in double quotes.</li>
+  </ul>
+  <p>Operators, from the loosest to the tightest:</p>
+  <table class="tight">
+    <tr><th>Operator</th><th>Meaning</th></tr>
+    <tr><td><code>or</code></td><td>True when either is; the right side is not worked out when the left is true.</td></tr>
+    <tr><td><code>and</code></td><td>True when both are; the right side is not worked out when the left is false (so a <code>chance</code> there is not rolled).</td></tr>
+    <tr><td><code>not</code></td><td>1 when its value is 0, else 0.</td></tr>
+    <tr><td><code>&lt;  &lt;=  &gt;  &gt;=  ==  !=</code></td><td>Comparisons: 1 when true, 0 when false. One per expression level: write <code>a &lt; b and b &lt; c</code>, not <code>a &lt; b &lt; c</code>.</td></tr>
+    <tr><td><code>+  -</code></td><td>Plus, minus.</td></tr>
+    <tr><td><code>*  /  %</code></td><td>Times, divided by, remainder. Dividing by 0 gives 0; <code>%</code> takes the divisor's sign (<code>-1 % 4</code> is 3).</td></tr>
+    <tr><td><code>-X</code></td><td>Minus (unary).</td></tr>
+    <tr><td><code>( )</code></td><td>Grouping.</td></tr>
+  </table>
+  <p>Functions:</p>
+  <table class="tight">
+    <tr><th>Function</th><th>Gives</th></tr>
+    <tr><td style="white-space: nowrap"><code>chance(P)</code></td><td>1 with P % odds, else 0 (rolled each time it is reached: <code>chance(25)</code> is true one time in four).</td></tr>
+    <tr><td style="white-space: nowrap"><code>random(A, B)</code></td><td>A random number from A up to (not quite) B. Not a whole number: <code>random(1, 3)</code> can give 2.37.</td></tr>
+    <tr><td style="white-space: nowrap"><code>abs(X)</code></td><td>X without its sign: <code>abs(dx(player)) &lt; 64</code> is "within 64 px sideways".</td></tr>
+    <tr><td style="white-space: nowrap"><code>min(A, B)</code></td><td>The smaller of A and B.</td></tr>
+    <tr><td style="white-space: nowrap"><code>max(A, B)</code></td><td>The larger of A and B.</td></tr>
+  </table>
+  <h3>A.4 Sensors (what an enemy can sense)</h3>
+  <p>Sensors are values: use them in conditions and expressions. <code>distance</code>, <code>dx</code> and <code>dy</code> take <code>(player)</code> or <code>(home)</code>; the others take nothing. In the Rules and State machine tabs they appear as conditions (A.11).</p>
+  <table class="tight">
+    <tr><th>Sensor</th><th>Unit</th><th>Meaning and notes</th></tr>
+    <tr><td style="white-space: nowrap"><code>distance(player)</code></td><td style="white-space: nowrap">px</td><td>Distance to the nearest living player (the centre of the player's body box). 1000000 when the game gives the enemy no player to aim at.</td></tr>
+    <tr><td style="white-space: nowrap"><code>distance(home)</code></td><td style="white-space: nowrap">px</td><td>Distance to its home: where it stood on its first frame.</td></tr>
+    <tr><td style="white-space: nowrap"><code>dx(player)</code></td><td style="white-space: nowrap">px</td><td>Horizontal offset to the player: positive when the player is to the right, negative to the left. 0 when there is no player.</td></tr>
+    <tr><td style="white-space: nowrap"><code>dx(home)</code></td><td style="white-space: nowrap">px</td><td>Horizontal offset to its home (positive: home is to the right).</td></tr>
+    <tr><td style="white-space: nowrap"><code>dy(player)</code></td><td style="white-space: nowrap">px</td><td>Vertical offset to the player: positive when the player is <b>below</b>, negative above. 0 when there is no player.</td></tr>
+    <tr><td style="white-space: nowrap"><code>dy(home)</code></td><td style="white-space: nowrap">px</td><td>Vertical offset to its home (positive: home is below).</td></tr>
+    <tr><td style="white-space: nowrap"><code>facing_player</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when it faces the side the player is on (0 with no player).</td></tr>
+    <tr><td style="white-space: nowrap"><code>on_ground</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when it stands on something. On a base-game enemy with <code>walls off</code> it is 0 while it moves up or down, and 0 on the frame after its own jump.</td></tr>
+    <tr><td style="white-space: nowrap"><code>wall_ahead</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when a wall is just ahead on the side it faces (2 px past its body's wall points). On Lerajie and the Skeleton Gunman (feet only, no wall points): a probe 10 px ahead.</td></tr>
+    <tr><td style="white-space: nowrap"><code>ledge_ahead</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when the floor ends ahead (12 px ahead of its feet; a step down of less than 16 px is not a ledge). In the Enemy Maker's preview it works in the rooms with a pit or a ledge; on flat floor it is always 0.</td></tr>
+    <tr><td style="white-space: nowrap"><code>hp</code></td><td style="white-space: nowrap">HP</td><td>Its current HP.</td></tr>
+    <tr><td style="white-space: nowrap"><code>hp_percent</code></td><td style="white-space: nowrap">%</td><td>Its HP as a percent of its maximum (0 to 100).</td></tr>
+    <tr><td style="white-space: nowrap"><code>time_in_state</code></td><td style="white-space: nowrap">s</td><td>Seconds since the current state was entered. A <code>goto</code> (also to the same state) sets it back to 0; a <code>wait</code> or the state starting over does not.</td></tr>
+    <tr><td style="white-space: nowrap"><code>anim_done</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when the animation playing has ended: a one-shot from its end on, a looped one at each cycle end.</td></tr>
+    <tr><td style="white-space: nowrap"><code>players</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when the game gives the enemy a player to aim at, else 0. The game gives an enemy only its nearest player, so in the game this is never more than 1 (the preview always says 1).</td></tr>
+  </table>
+  <h3>A.5 Actions</h3>
+  <p>An action is a line of its own. "DLC clones" are enemies made from a DLC enemy (they run in their own module); "base-game enemies" are made from one of the base game's enemies (the HoD proxy runs them).</p>
+  <table class="tight">
+    <tr><th>Syntax</th><th>What it does</th><th>DLC clones / base-game enemies</th></tr>
+    <tr><td style="white-space: nowrap"><code>move stop</code><br><code>move toward player SPEED</code><br><code>move away player SPEED</code><br><code>move forward SPEED</code><br><code>move home SPEED</code><br><code>move patrol SPEED</code><br><code>move fly toward player SPEED</code><br><code>move hover SPEED</code></td><td>A movement setting: it is kept and applied every frame until another <code>move</code> (also during a <code>wait</code> and after a <code>goto</code>). SPEED is in px a frame (1 = 60 px/s); its sign is ignored. See "Moves" below.</td><td>Both kinds. The game moves an enemy at most about 8 px a frame, so speeds above 8 are cut there (the Creature, <code>frank</code>, has no such cap). With "plus mine" the enemy's own code moves it until your AI's first <code>move</code>; from then on your movement setting wins.</td></tr>
+    <tr><td style="white-space: nowrap"><code>gravity on</code><br><code>gravity off</code></td><td>Off: it floats, and <code>move</code> goes up and down too (fly toward, home). On: it falls and lands.</td><td>DLC clones: a walker falls by default with "only my AI"; a flyer (no body box of its own) gets gravity only once <code>walls on</code> has given it a box (said before, it applies then). Base-game enemies: only on enemies with collision of their own; on the others it does nothing (the AI check says so).</td></tr>
+    <tr><td style="white-space: nowrap"><code>walls on</code><br><code>walls off</code></td><td>Off: it passes through walls, floors and ceilings. On: they stop it.</td><td>DLC clones: a flyer (bat, ghost, Medusa head...) gets a body box after a short check of the space around it, then walls, floors and ceilings stop it; turn walls on in the open. Base-game enemies: only on enemies with collision of their own. Beside its own AI, <code>walls off</code> makes some base-game enemies sink or get stuck (warned).</td></tr>
+    <tr><td style="white-space: nowrap"><code>leash RANGE</code></td><td>It never moves sideways farther than RANGE px from its home (a move that would take it farther is stopped). 0: no limit.</td><td>Both kinds. Horizontal only.</td></tr>
+    <tr><td style="white-space: nowrap"><code>face player</code><br><code>face left</code><br><code>face right</code><br><code>face away</code></td><td>Turns it to that side (<code>away</code>: away from the player). With no player, <code>face player</code> / <code>face away</code> do nothing.</td><td>On six DLC bases whose own code never turns their body (Legion, Beelzebub, R. Phantom Bat, R. Queen Medusa, the Fire Pillar, Peepilliary) and on the Spittle Bone and the Treant, the picture does not turn: only the side it moves, shoots and probes toward (warned). Beside its own AI, the Merman, the Axe Knight, Malachi and Buer are not turned back toward a wall or ledge their own AI just turned away from.</td></tr>
+    <tr><td style="white-space: nowrap"><code>turn</code></td><td>Turns it around (a one-off: do it once, not every frame).</td><td>As <code>face</code>.</td></tr>
+    <tr><td style="white-space: nowrap"><code>jump HEIGHT</code></td><td>Jumps HEIGHT px high, only when it stands on the ground (else nothing). Gravity comes on for the jump unless the AI said <code>gravity off</code>. At most 1700 px (higher is cut, warned).</td><td>DLC clones: a flyer jumps only with a body box (<code>walls on</code>; a jump said while the box is being checked is done when it comes, within 0.5 s). Base-game enemies: only with collision of their own, not while its own attack holds it, and with "plus mine" not while its own code has turned gravity off.</td></tr>
+    <tr><td style="white-space: nowrap"><code>anim N</code></td><td>Plays animation N of its sprite (numbers differ per base: see the Enemy Maker's Look preview).</td><td>DLC clones: the animation starts over each time it is said, so never say it every frame (it would stay on its first picture): play it once on entering a state. Base-game enemies: the animation it is already playing is not started over (a finished one-shot plays again); beside its own AI it is ignored while its own AI waits on one of its animations (warned).</td></tr>
+    <tr><td style="white-space: nowrap"><code>attack N</code><br><code>attack own</code><br><code>attack own N</code></td><td><code>attack N</code>: plays animation N with its attack boxes hurting players. <code>attack own [N]</code>: a base-game enemy's own attack N (1 when left out, 1 to 4), with its real projectile: see "attack own" below.</td><td>DLC clones: <code>attack N</code> plays N and turns its touch box on for 0.6 s. Base-game enemies: N plays as a one-shot, always from its start, and the frames' own hit boxes hurt. <code>attack own</code> works on base-game enemies only, and only on the ones listed below; it is refused on the others.</td></tr>
+    <tr><td style="white-space: nowrap"><code>shoot "NAME"</code><br><code>shoot "NAME" speed SPEED</code><br><code>shoot "NAME" angle DEGREES</code></td><td>Fires a projectile from the front of its body toward the side it faces. SPEED in px a frame (1 = 60 px/s; 0 when left out, so give one); DEGREES above (positive) or below (negative) straight ahead. Give both with <code>speed 3 angle 20</code>. NAME from the projectile list below.</td><td>Both kinds. The players need the DLC the projectile comes from; without it nothing is fired. At most 3 shots a frame and 8 a second per enemy: a shoot over a cap is dropped and the AI goes on.</td></tr>
+    <tr><td style="white-space: nowrap"><code>spawn "NAME" [at DX, DY]</code></td><td>Not in the game: refused by the compiler. Enemies can't create other enemies; for minions shoot "fly swarm" or "legion body".</td><td>Kept only so an old script says why it is refused.</td></tr>
+    <tr><td style="white-space: nowrap"><code>say "TEXT"</code></td><td>Writes a line, for testing. At most 63 characters (letters, digits, plain punctuation; no <code>#</code>).</td><td>The Enemy Maker's preview shows it as a speech bubble. Base-game enemies: written to hodmods/hodproxy.log (the first 200). DLC clones: nothing in the game.</td></tr>
+  </table>
+  <div class="box warn"><b>Animations restart.</b> On DLC clones <code>anim N</code> and <code>attack N</code> start the animation over each time they run, and <code>attack N</code> always does on both kinds. A state that says them on every frame keeps the enemy on the animation's first picture: play them once (on entering a state, or under an <code>every</code>), then wait for <code>anim_done</code> or a time.</div>
+  <h3>A.6 Moves</h3>
+  <table class="tight">
+    <tr><th>Script</th><th>In the Rules / State machine tabs</th><th>What it does</th></tr>
+    <tr><td style="white-space: nowrap"><code>move stop</code></td><td>stop</td><td>Stands still (sideways; a flying enemy also stops rising or sinking).</td></tr>
+    <tr><td style="white-space: nowrap"><code>move toward player SPEED</code></td><td>walk toward player</td><td>Walks sideways toward the nearest player and faces them; stops when within about SPEED + 1 px sideways. Horizontal only.</td></tr>
+    <tr><td style="white-space: nowrap"><code>move away player SPEED</code></td><td>walk away from player</td><td>Walks sideways away from the nearest player.</td></tr>
+    <tr><td style="white-space: nowrap"><code>move forward SPEED</code></td><td>walk forward</td><td>Goes the way it faces. A vertical speed set before is kept, so a flyer keeps drifting up or down.</td></tr>
+    <tr><td style="white-space: nowrap"><code>move home SPEED</code></td><td>go back to its start</td><td>Goes back to its home (where it started); a flying enemy goes there in a straight line, up or down too.</td></tr>
+    <tr><td style="white-space: nowrap"><code>move patrol SPEED</code></td><td>patrol (turns at walls)</td><td>Goes the way it faces and turns around at walls (and, when it walks, at ledges).</td></tr>
+    <tr><td style="white-space: nowrap"><code>move fly toward player SPEED</code></td><td>fly toward player</td><td>Heads straight for the player, up or down too, when it flies (gravity off, or a flyer). A walker with gravity on goes only sideways.</td></tr>
+    <tr><td style="white-space: nowrap"><code>move hover SPEED</code></td><td>hover in place</td><td>Holds it in place, in the air too (sets both speeds to 0 every frame; the speed is needed but not used): use it with gravity off.</td></tr>
+  </table>
+  <ul>
+    <li>Only one movement setting is in force at a time: the latest <code>move</code>.</li>
+    <li><code>move</code> turns the enemy toward where it goes (toward, away, home, fly toward), and patrol turns it at walls.</li>
+    <li><code>leash R</code> limits every move sideways to R px from home.</li>
+    <li>Flying or walking: a walker with gravity on moves sideways only; <code>gravity off</code> (or a flyer) lets <code>home</code> and <code>fly toward player</code> move it up and down too.</li>
+  </ul>
+  <h3>A.7 Projectiles (shoot)</h3>
+  <p>The names <code>shoot</code> takes. Each comes from a DLC's shot code, so <b>the players need that DLC installed</b>; without it nothing is fired. They work on DLC clones and on base-game enemies alike.</p>
+  <table class="tight">
+    <tr><th>Name</th><th>Needs the DLC</th></tr>
+    <tr><td><code>"axe"</code></td><td>Origins</td></tr>
+    <tr><td><code>"fireball"</code></td><td>Origins</td></tr>
+    <tr><td><code>"bone"</code></td><td>Origins</td></tr>
+    <tr><td><code>"dracula fire"</code></td><td>Origins</td></tr>
+    <tr><td><code>"dracula wave"</code></td><td>Origins</td></tr>
+    <tr><td><code>"legion fire"</code></td><td>The One Who is Many</td></tr>
+    <tr><td><code>"legion body"</code></td><td>The One Who is Many</td></tr>
+    <tr><td><code>"legion laser"</code></td><td>The One Who is Many</td></tr>
+    <tr><td><code>"fly swarm"</code></td><td>Lord of Flies</td></tr>
+  </table>
+  <h3>A.8 AI modes</h3>
+  <table class="tight">
+    <tr><th>Mode (in the Enemy Maker)</th><th>What runs</th><th>Which enemies</th></tr>
+    <tr><td>Its base's own AI</td><td>The enemy acts exactly like its base: no script runs.</td><td>Every enemy.</td></tr>
+    <tr><td>Its base's AI plus mine</td><td>The base's own AI runs first each frame, then yours. Good for extra attacks on a timer. Once your AI says <code>move</code>, your movement setting wins over its own; its own attacks still happen.</td><td>Every enemy.</td></tr>
+    <tr><td>Only my AI</td><td>Only your AI runs. The base's code still draws it, takes hits and dies (its death runs as its own), and it still hurts players by touch.</td><td>Every DLC clone; of the base-game enemies only Zombie, Skeleton, Axe Knight, Bat (the others show it greyed out).</td></tr>
+  </table>
+  <ul>
+    <li>Base-game enemies without collision of their own ignore <code>walls</code>, <code>gravity</code> and <code>jump</code>: Witch, Specter, Ghost, Imp, Aliorumnas, Fire Demon, Thunder Demon, Sea Demon, Spittle Bone, Frozen Shade, White Dragon, Amalaric Sniper, Bat, Ectoplasm, Harpy.</li>
+    <li>DLC bases whose own code never turns their body (face / turn change only the AI's direction): R. Phantom Bat, R. Queen Medusa, the Fire Pillar, Peepilliary, Beelzebub, Legion; on Legion <code>anim</code> and an attack's animation show nothing either.</li>
+    <li>Base-game enemies whose picture never turns: the Spittle Bone, the Treant.</li>
+    <li>With the Creature (base game) there is no 8 px a frame cap on speed.</li>
+  </ul>
+  <h3>A.9 attack own (base-game enemies only)</h3>
+  <p><code>attack own</code> starts the base-game enemy's <b>own</b> attack N (1 when left out), so the game's own code makes its real projectile with its own timing. Only these enemies have one; the AI check refuses it on every other enemy, and on DLC clones. "Both modes" is plus mine and only my AI; where the table says "plus mine only", the attack needs its own AI running (it is refused with "only my AI"). The engine also refuses it, without stopping the AI, while the enemy is dying or not there yet, while that attack is already under way, and over the shot caps (it counts as a shot).</p>
+  <table class="tight">
+    <tr><th>Enemy</th><th>Script</th><th>Works with</th><th>What it does</th></tr>
+    <tr><td>Skeleton</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">both modes</td><td>Throws its own bone: the game's bone, made by the Skeleton's own code at frame 31 of its throw (animation 1). Beside its own AI it starts only while it walks (not while it rises, throws, is hurt or in the air); it turns to the player first and stands while it throws (the engine stands it at once; its own throw stops it at frame 19).</td></tr>
+    <tr><td>Axe Knight</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">both modes</td><td>Throws its own axe, its first throw: animation 1 (once) and the axe made by the Axe Knight's own code at frame 43, flying straight ahead at 150 px/s from lower down than its second throw's. Beside its own AI it starts only while it patrols or approaches (not while it attacks, is hurt or in the air); it turns to the player first and stands while it throws, then goes back to approaching, as after its own throw.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">both modes</td><td>Throws its own axe straight, its second throw: animation 2 (once) and the axe made by the Axe Knight's own code at frame 20, flying straight ahead at 150 px/s. Beside its own AI it starts only while it patrols or approaches (not while it attacks, is hurt or in the air); it turns to the player first and stands while it throws, then goes back to approaching, as after its own throw.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 3</code></td><td style="white-space: nowrap">both modes</td><td>Lobs its own axe, its third throw: animation 2 (once) and the axe made by the Axe Knight's own code at frame 20, thrown up in an arc (70 px/s ahead, 200 px/s up). Beside its own AI it starts only while it patrols or approaches (not while it attacks, is hurt or in the air); it turns to the player first and stands while it throws, then goes back to approaching, as after its own throw.</td></tr>
+    <tr><td>Skeleton Gunman</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Fires its own bullet at once (its animation stays the one its own AI plays).</td></tr>
+    <tr><td>Merman</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own spit: it stops for its own wind-up (animation 1, about 1.85 s), spits at its end and backs off for 0.8 s, then recovers (animation 2). Beside its own AI it starts only while it wanders or walks (not while it attacks; it has no hurt state).</td></tr>
+    <tr><td>Malachi</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own spell: its own attack (state 3, its animations 2 and 3), the spell on its own timer about 0.9 s in. Beside its own AI it starts only while it waits between its hops; it stands while it casts.</td></tr>
+    <tr><td>Nova Skeleton</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Fires its own beam at once (its animation stays the one its own AI plays).</td></tr>
+    <tr><td>Man-eating Plant</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Spits one of its own seeds at once (its animation stays its own; the seed counts toward its own volley of three).</td></tr>
+    <tr><td>Frozen Shade</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own ice shot: it stops (the engine stands it at once, where its own code slows it to a stop) and fires a few frames later (no animation of its own), then rests about 5 s; your moves come back after 5 s, the engine's limit, before its rest is quite over. Beside its own AI it starts only while it floats (not while it turns or attacks; it has no hurt state).</td></tr>
+    <tr><td>Harpy</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own feather volley: its own approach and wind-up, then three feathers (2 to 4 s in). Beside its own AI it starts only while it flies about the player (not while it wanders before it has noticed one, nor while it attacks; it has no hurt state).</td></tr>
+    <tr><td>Amalaric Sniper</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own aimed shot: animation 2, the bullet at frame 53. Beside its own AI it starts only while it stands aiming (not while it attacks or moves; it has no hurt state).</td></tr>
+    <tr><td>Moldy Corpse</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own gas breath: animation 7, the gas at frame 11. Beside its own AI it starts only while it walks (not while it attacks or is in the air; it has no hurt state).</td></tr>
+    <tr><td>Imp</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own shot: it turns, waits, then fires about half a second in, as its own attack does (it keeps moving until the shot, then stops). Beside its own AI it starts only while it flies about (not while it attacks; it has no hurt state).</td></tr>
+  </table>
+  <p>No own attack the AI can start (they hurt by touch or by their frames' hit boxes): Zombie, Bat, Dead Warrior, Fleaman, Ghost, Une, Persephone, Succubus, Treant, Peeping Eye, Ectoplasm, Buer, Gurkha Master, Mimic, White Dragon, Specter. Use <code>attack N</code> or <code>shoot</code> on them.</p>
+  <h3>A.10 Limits</h3>
+  <table class="tight">
+    <tr><th>What</th><th>Limit</th></tr>
+    <tr><td>States</td><td>32</td></tr>
+    <tr><td>Variables</td><td>32 per enemy</td></tr>
+    <tr><td><code>every</code> blocks</td><td>255 per script</td></tr>
+    <tr><td>Texts and projectile names</td><td>255 different ones; each at most 63 characters</td></tr>
+    <tr><td>Script length</td><td>20000 characters; 61440 bytes of compiled code</td></tr>
+    <tr><td>Expression depth</td><td>the engine's stack holds 64 values; a very nested expression is refused: split it with variables</td></tr>
+    <tr><td>Steps a frame</td><td>2000 (a loop without <code>wait</code> goes on next frame)</td></tr>
+    <tr><td>Shots</td><td>3 a frame and 8 in any second per enemy (<code>attack own</code> counts too); over a cap they are dropped</td></tr>
+    <tr><td>Speed</td><td>about 8 px a frame (the game's own cap; not on the Creature)</td></tr>
+    <tr><td>Jump</td><td>1700 px high</td></tr>
+    <tr><td><code>attack own N</code></td><td>N from 1 to 4 (and only what the enemy has)</td></tr>
+  </table>
+  <h3>A.11 The Rules and State machine tabs</h3>
+  <p>Both tabs are another way to write a script; "Edit as script" switches to the script they make (the tabs keep their own copy). How they turn into HoD Script:</p>
+  <ul>
+    <li><b>Rules</b>: "At the start" actions go in a first state (<code>state start:</code> ... <code>goto main</code>); each rule becomes <code>if CONDITION:</code> in <code>state main:</code>, checked top to bottom every frame. A rule's "every N s" (not 0) adds <code>every N:</code> inside the <code>if</code>, and a chance below 100 % adds <code>if chance(P):</code>. Rules have no <code>go to state</code>.</li>
+    <li><b>State machine</b>: each state becomes <code>state NAME:</code>. "On entering" actions run once (an extra state NAME__loop holds the rest), "each frame" actions run every frame, "timed actions" become <code>every N:</code> (with <code>if chance(P):</code> below 100 %), and each arrow becomes <code>if CONDITION: goto OTHER</code>. The first state is the start ("start here" changes it).</li>
+    <li>The <code>wait</code> action pauses the whole state it is in, rules included.</li>
+  </ul>
+  <table class="tight">
+    <tr><th>Condition in the tabs</th><th>Script</th></tr>
+    <tr><td>always</td><td><code>1</code> (always true)</td></tr>
+    <tr><td>distance to the nearest player</td><td><code>distance(player)</code></td></tr>
+    <tr><td>distance from its start</td><td><code>distance(home)</code></td></tr>
+    <tr><td>player is to the right by</td><td><code>dx(player)</code></td></tr>
+    <tr><td>player is below by</td><td><code>dy(player)</code></td></tr>
+    <tr><td>its HP (%)</td><td><code>hp_percent</code></td></tr>
+    <tr><td>seconds in this state</td><td><code>time_in_state</code></td></tr>
+    <tr><td>on the ground (1/0)</td><td><code>on_ground</code></td></tr>
+    <tr><td>wall ahead (1/0)</td><td><code>wall_ahead</code></td></tr>
+    <tr><td>ledge ahead (1/0)</td><td><code>ledge_ahead</code></td></tr>
+    <tr><td>animation ended (1/0)</td><td><code>anim_done</code></td></tr>
+    <tr><td>faces a player (1/0)</td><td><code>facing_player</code></td></tr>
+    <tr><td>players alive</td><td><code>players</code></td></tr>
+  </table>
+  <p>A condition is the sensor, a comparison and a number: "distance to the nearest player &lt; 250" is <code>distance(player) &lt; 250</code>. "players alive" is the <code>players</code> sensor, 1 or 0 in the game (A.4).</p>
+  <table class="tight">
+    <tr><th>Action in the tabs</th><th>Script (example values)</th></tr>
+    <tr><td>move</td><td><code>move toward player 1.5</code></td></tr>
+    <tr><td>face</td><td><code>face player</code></td></tr>
+    <tr><td>turn around</td><td><code>turn</code></td></tr>
+    <tr><td>jump (height px)</td><td><code>jump 48</code></td></tr>
+    <tr><td>gravity</td><td><code>gravity off</code></td></tr>
+    <tr><td>walls</td><td><code>walls on</code></td></tr>
+    <tr><td>stay within (px of its start)</td><td><code>leash 200</code></td></tr>
+    <tr><td>attack (animation)</td><td><code>attack 2</code></td></tr>
+    <tr><td>play animation</td><td><code>anim 1</code></td></tr>
+    <tr><td>shoot</td><td><code>shoot "axe" speed 3 angle 20</code></td></tr>
+    <tr><td>wait (s)</td><td><code>wait 1</code></td></tr>
+    <tr><td>go to state (state machine only)</td><td><code>goto NAME</code></td></tr>
+    <tr><td>its own attack (number), base-game enemies only</td><td><code>attack own 1</code></td></tr>
+  </table>
+  <h3>A.12 Ready-made AIs (Start from...)</h3>
+  <p><b>Start from...</b> copies one of these into the enemy's AI, as rules or a state machine you can then change. The "like official" ones imitate official enemies with this language only (the game's own enemies are never touched); they hurt by touch, and play no animations (numbers differ per base): add <code>attack N</code> with your base's attack animation.</p>
+  <table class="tight">
+    <tr><th>Name</th><th>Group</th><th>Form</th><th>What it does</th></tr>
+    <tr><td>Walker</td><td>Basic</td><td>Rules</td><td>Walks back and forth, turns at walls</td></tr>
+    <tr><td>Chaser</td><td>Basic</td><td>State machine</td><td>Walks toward the nearest player when near, goes home when far</td></tr>
+    <tr><td>Flyer</td><td>Basic</td><td>Rules</td><td>Flies toward the nearest player (no gravity, through walls)</td></tr>
+    <tr><td>Floater</td><td>Basic</td><td>Rules</td><td>Floats in place and turns to face players</td></tr>
+    <tr><td>Turret</td><td>Basic</td><td>Rules</td><td>Stands still and shoots fireballs at players in range (needs Origins installed; any projectile will do)</td></tr>
+    <tr><td>Summoner</td><td>Basic</td><td>Rules</td><td>Sends a swarm of flies at players who come near, now and then (needs Lord of Flies installed)</td></tr>
+    <tr><td>Brute</td><td>Basic</td><td>State machine</td><td>Chases, attacks up close, jumps over walls</td></tr>
+    <tr><td>Two-phase boss</td><td>Basic</td><td>State machine</td><td>Two phases: walks and shoots fireballs, then faster below half HP (needs Origins installed; any projectile will do)</td></tr>
+    <tr><td>Zombie (best on R. Zombie)</td><td>Like official enemies</td><td>Rules</td><td>Wanders, then shuffles toward a player who comes within 128 px</td></tr>
+    <tr><td>Skeleton (best on R. Skeleton)</td><td>Like official enemies</td><td>Rules</td><td>Paces near its spot and lobs bones at players within 256 px (needs Origins installed)</td></tr>
+    <tr><td>Axe Armor (best on R. Axe-Man)</td><td>Like official enemies</td><td>Rules</td><td>Wakes within 256 px, keeps about 100-140 px away and throws an axe in an arc every 2.5 s (needs Origins installed)</td></tr>
+    <tr><td>Spear Guard (best on R. Black Knight)</td><td>Like official enemies</td><td>Rules</td><td>Paces slowly and charges a player who comes within 128 px</td></tr>
+    <tr><td>Bat (best on R. Vampire Bat)</td><td>Like official enemies</td><td>State machine</td><td>Hangs still until a player comes within 160 px, then swoops at them and flutters about; goes back when they leave</td></tr>
+    <tr><td>Medusa Head (best on R. Medusa)</td><td>Like official enemies</td><td>State machine</td><td>Flies across the room through walls, weaving up and down between its own height and the player's</td></tr>
+    <tr><td>Ghost (best on R. Ghost)</td><td>Like official enemies</td><td>Rules</td><td>Drifts slowly toward a player within 300 px, through walls</td></tr>
+    <tr><td>Fleaman (best on R. Hunchback)</td><td>Like official enemies</td><td>State machine</td><td>Hops at the player in quick low jumps, with a high leap now and then</td></tr>
+    <tr><td>Panther (best on R. Black Leopard)</td><td>Like official enemies</td><td>State machine</td><td>Crouches until a player comes within 150 px, then leaps at them and dashes off</td></tr>
+    <tr><td>Raven (best on R. Raven)</td><td>Like official enemies</td><td>State machine</td><td>Perches until a player comes within 160 px, dives at them, then flies back up</td></tr>
+    <tr><td>Eagle (best on R. Eagle)</td><td>Like official enemies</td><td>State machine</td><td>Flies back and forth high up on the player's side of the room, through walls</td></tr>
+    <tr><td>Bone Pillar (best on R. Dragon Cannon)</td><td>Like official enemies</td><td>Rules</td><td>Stays put and spits two fireballs at a player within 192 px (needs Origins installed)</td></tr>
+    <tr><td>Bone Dragon (best on R. Skele-Dragon)</td><td>Like official enemies</td><td>Rules</td><td>Hangs in place facing the player and breathes fireballs at them within 208 px (needs Origins installed)</td></tr>
+    <tr><td>Merman (best on R. Fish Man)</td><td>Like official enemies</td><td>State machine</td><td>Leaps up high, then walks at the player and spits fireballs (needs Origins installed)</td></tr>
+    <tr><td>Warg (best on Warg)</td><td>Like official enemies</td><td>State machine</td><td>Prowls, then charges at a player within 256 px and pounces when close</td></tr>
+    <tr><td>Slogra (best on Slogra)</td><td>Like official enemies</td><td>State machine</td><td>Stalks the player, lunges with its spear, then hops back</td></tr>
+    <tr><td>Gaibon (best on Gaibon)</td><td>Like official enemies</td><td>State machine</td><td>Flies after the player, spits fireballs down at them, then dives and flies back up (needs Origins installed)</td></tr>
+    <tr><td>Ukoback (best on Ukoback)</td><td>Like official enemies</td><td>Rules</td><td>Floats after the player and tosses fireballs down at them (needs Origins installed)</td></tr>
+    <tr><td>Giant Bat (best on R. Phantom Bat)</td><td>Like official bosses</td><td>State machine</td><td>Flutters after the player, spits fireballs and swoops at them; faster, with two fireballs, below half HP (needs Origins installed)</td></tr>
+    <tr><td>Count Dracula (best on R. The Count)</td><td>Like official bosses</td><td>State machine</td><td>Stands his ground and fires three fireballs at once; below half HP he leaps about and adds a wave of flame (needs Origins installed)</td></tr>
+    <tr><td>Grim Reaper (best on R. Grim Reaper)</td><td>Like official bosses</td><td>State machine</td><td>Floats after the player through walls and dashes at them; faster below half HP</td></tr>
+    <tr><td>The Creature (best on R. The Creature)</td><td>Like official bosses</td><td>State machine</td><td>Lumbers toward the player, leaps at them when close or at a wall, and stomps</td></tr>
+    <tr><td>Legion (best on Legion)</td><td>Like official bosses</td><td>State machine</td><td>Hovers and sends bodies, fire and lasers at players, more often below half HP (needs The One Who is Many installed)</td></tr>
+    <tr><td>Beelzebub (best on Beelzebub)</td><td>Like official bosses</td><td>State machine</td><td>Hangs in the air facing the player and keeps sending fly swarms, two at a time below half HP (needs Lord of Flies installed)</td></tr>
+  </table>
+  <h3>A.13 Warnings and refusals</h3>
+  <p>The AI check runs as you type. A <b>refusal</b> names the line, and the AI does not compile until it is fixed. A <b>warning</b> does not stop anything: the AI runs, but the game will do something other than the script seems to say.</p>
+  <table class="tight">
+    <tr><th>Warning</th><th>What it means</th></tr>
+    <tr><td>A <code>shoot</code> in a <code>while</code> loop with no <code>wait</code>.</td><td>The game fires at most 3 shots a frame and 8 a second per enemy and drops the rest. Put a <code>wait</code> in the loop.</td></tr>
+    <tr><td>A <code>shoot</code> that runs every frame (a rule or timed actions with every 0, or each-frame actions).</td><td>Only 8 a second get out. Give it an <code>every</code> of 1 s or more (the rule editor gives a new shoot rule every 1 s).</td></tr>
+    <tr><td><code>move ... SPEED</code> with a number above 8.</td><td>The game moves an enemy at most about 8 px a frame: it goes no faster.</td></tr>
+    <tr><td><code>jump</code> higher than 1700 px.</td><td>The engines rise no higher than that (with a strong gravity less: next row).</td></tr>
+    <tr><td><code>jump</code> higher than its fastest jump rises under its gravity (Gravity × above 1).</td><td>It rises only that high: the warning says how high.</td></tr>
+    <tr><td><code>face</code> / <code>turn</code> on a DLC base whose own code never turns its body.</td><td>Its art is not flipped; only the side it moves, shoots and looks for walls toward changes.</td></tr>
+    <tr><td><code>face</code>, <code>turn</code>, <code>anim</code> or <code>attack</code> on Legion.</td><td>Legion has no body parts the engine can turn or animate: nothing shows.</td></tr>
+    <tr><td><code>face</code> / <code>turn</code> on the Spittle Bone or the Treant.</td><td>Their picture never turns; only the AI's direction does (the Treant can visibly walk backwards).</td></tr>
+    <tr><td><code>walls</code>, <code>gravity</code> or <code>jump</code> on a base-game enemy without collision of its own.</td><td>They do nothing on it: it flies through walls as its own code moves it.</td></tr>
+    <tr><td>"Plus mine" on the Merman, the Axe Knight or Buer, with <code>face player</code>, <code>face away</code> or a move toward / away / home.</td><td>Its own AI turns it at walls and ledges, and yours does not turn it back there, so it does not follow a player down off a ledge it turned at.</td></tr>
+    <tr><td>The same on Malachi.</td><td>Its own AI turns it at walls only (no ledges), and yours does not turn it back there.</td></tr>
+    <tr><td>Moves or jumps on Lerajie or the Skeleton Gunman.</td><td>They have no wall points: a probe 10 px ahead stops your moves; its own walk or a jump can still carry it into a wall. On Lerajie turn it yourself (<code>if wall_ahead: turn</code>).</td></tr>
+    <tr><td>"Plus mine" with <code>anim</code> / <code>attack N</code> on an enemy whose own AI moves on only at the end of its animations in some states.</td><td>Your animations are ignored there; switching animations there, or <code>attack N</code> again and again, would keep it in that state for good.</td></tr>
+    <tr><td>"Plus mine" with <code>walls off</code> on the Axe Knight, the Minotaur, Yorick, the Mimic or the Dead Warrior.</td><td>Its own AI pulls it down whenever it finds no floor, and with walls off it never finds one: it sinks through the floor. Keep walls on (or use "only my AI" where it exists).</td></tr>
+    <tr><td>"Plus mine" with <code>walls off</code> on the Skeleton.</td><td>It stays in its fall state on solid ground: no walk or throw of its own, <code>attack own</code> refused. Keep walls on.</td></tr>
+    <tr><td>"Plus mine" with <code>walls off</code> on Glasya Labolas, the Fleaman, the Cave Troll, Malachi or the Merman.</td><td>Some of its own states wait for a floor under it, which walls off never gives: it can get stuck there. Keep walls on.</td></tr>
+    <tr><td><code>attack own</code> on an enemy that has it.</td><td>Says what its own attack does, when it may start beside its own AI, and that the engine refuses it while the enemy is dying or not there yet, while that attack is under way, and over the shot caps (it counts as a shot).</td></tr>
+  </table>
+  <table class="tight">
+    <tr><th>Refusal</th><th>What to do</th></tr>
+    <tr><td><code>attack own</code> on an enemy made from a DLC base.</td><td>Only base-game enemies have an own attack the AI can start: use <code>shoot</code> or <code>attack N</code>.</td></tr>
+    <tr><td><code>attack own</code> on a base-game enemy not in the list.</td><td>It has no attack of its own the AI can start (some hurt by touch only).</td></tr>
+    <tr><td><code>attack own N</code> with N above its number of attacks.</td><td>Use a number it has (see the list).</td></tr>
+    <tr><td><code>attack own</code> with "only my AI" on an attack that works beside its own AI only.</td><td>Pick "Its base's AI plus mine".</td></tr>
+    <tr><td><code>spawn</code>.</td><td>Enemies can't create enemies in the game: shoot "fly swarm" or "legion body" for minions.</td></tr>
+    <tr><td>"there is no projectile ..."</td><td>A <code>shoot</code> name not in the projectile list (the message lists them).</td></tr>
+    <tr><td>"expected 'state NAME:' here"</td><td>A command outside a state, or a state line indented.</td></tr>
+    <tr><td>"this line is indented more than the lines above it"</td><td>Indent only after a line ending in <code>:</code>.</td></tr>
+    <tr><td>"the block after ':' is empty"</td><td>Indent the lines that belong to the <code>if</code> / <code>while</code> / <code>every</code> / state.</td></tr>
+    <tr><td>"there is no state ..."</td><td>A <code>goto</code> to a state name the script does not have.</td></tr>
+    <tr><td>"... is a built-in name"</td><td>A variable named like a sensor, function or action.</td></tr>
+    <tr><td>"this expression is nested too deeply"</td><td>Split it over several lines with variables.</td></tr>
+  </table>
+  <h3>A.14 Examples</h3>
+  <p><b>A walker.</b> Walks back and forth between walls and ledges, and turns to a player who comes close.</p>
+  <pre style="font: 8.5pt/1.35 Consolas, monospace; background: var(--soft); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 1mm 0 3mm; white-space: pre-wrap; break-inside: avoid;">state walk:
+    move patrol 1
+    if distance(player) &lt; 120 and not facing_player:
+        turn
+        wait 0.5</pre>
+  <p><b>A chaser.</b> Waits, chases a player who comes within 250 px, gives up when they are far or it is far from home.</p>
+  <pre style="font: 8.5pt/1.35 Consolas, monospace; background: var(--soft); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 1mm 0 3mm; white-space: pre-wrap; break-inside: avoid;">state idle:
+    move stop
+    if distance(player) &lt; 250:
+        goto chase
+
+state chase:
+    move toward player 1.5
+    if wall_ahead and on_ground:
+        jump 48
+    if distance(player) &gt; 400 or distance(home) &gt; 300:
+        goto back
+
+state back:
+    move home 1
+    if distance(home) &lt; 4:
+        goto idle
+    if distance(player) &lt; 200:
+        goto chase</pre>
+  <p><b>A shooter.</b> Stands still and fires fireballs at a player in range, two at a time below half HP (needs Origins installed for the fireball).</p>
+  <pre style="font: 8.5pt/1.35 Consolas, monospace; background: var(--soft); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 1mm 0 3mm; white-space: pre-wrap; break-inside: avoid;">state guard:
+    move stop
+    if distance(player) &lt; 350:
+        face player
+        every 2:
+            shoot "fireball" speed 3
+            if hp_percent &lt; 50:
+                shoot "fireball" speed 3 angle 20</pre>
+  <p><b>A base-game "plus mine" add-on.</b> For an enemy made from the base game's Skeleton, with "Its base's AI plus mine": its own AI walks and throws as usual, and this adds an extra bone throw (its own attack) now and then when a player is near. It says no <code>move</code>, so its own walk stays in charge.</p>
+  <pre style="font: 8.5pt/1.35 Consolas, monospace; background: var(--soft); border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 1mm 0 3mm; white-space: pre-wrap; break-inside: avoid;">state extra:
+    every 4:
+        if distance(player) &lt; 200 and chance(50):
+            attack own</pre>
+</section>
+<!-- /annex:ai-reference -->
+
+</body>
+</html>

@@ -1,0 +1,140 @@
+{
+ "rom": "SLUS_00067",
+ "rate": 44100,
+ "channels": 2,
+ "trim": false,
+ "fade": false,
+ "sounds": {
+  "s62f": {
+   "format": "sotn-sound",
+   "id": "0x62F"
+  },
+  "s634": {
+   "format": "sotn-sound",
+   "id": "0x634"
+  },
+  "s636": {
+   "format": "sotn-sound",
+   "id": "0x636"
+  },
+  "s63c": {
+   "format": "sotn-sound",
+   "id": "0x63C"
+  },
+  "s641": {
+   "format": "sotn-sound",
+   "id": "0x641"
+  },
+  "s64b": {
+   "format": "sotn-sound",
+   "id": "0x64B"
+  },
+  "s660": {
+   "format": "sotn-sound",
+   "id": "0x660"
+  },
+  "s668": {
+   "format": "sotn-sound",
+   "id": "0x668"
+  },
+  "s669": {
+   "format": "sotn-sound",
+   "id": "0x669"
+  },
+  "s66a": {
+   "format": "sotn-sound",
+   "id": "0x66A"
+  },
+  "s689": {
+   "format": "sotn-sound",
+   "id": "0x689"
+  },
+  "s69d": {
+   "format": "sotn-sound",
+   "id": "0x69D"
+  },
+  "s6b0": {
+   "format": "sotn-sound",
+   "id": "0x6B0"
+  },
+  "s6b1": {
+   "format": "sotn-sound",
+   "id": "0x6B1"
+  },
+  "s6b2": {
+   "format": "sotn-sound",
+   "id": "0x6B2"
+  }
+ },
+ "banks": [
+  {
+   "name": "SE_SHIELDROD",
+   "to": "file:data/sound/",
+   "layout": "cvhd",
+   "category": 9,
+   "volume": 68,
+   "cues": [
+    {
+     "name": "SE_SR_062F",
+     "sound": "s62f"
+    },
+    {
+     "name": "SE_SR_0634",
+     "sound": "s634"
+    },
+    {
+     "name": "SE_SR_0636",
+     "sound": "s636"
+    },
+    {
+     "name": "SE_SR_063C",
+     "sound": "s63c"
+    },
+    {
+     "name": "SE_SR_0641",
+     "sound": "s641"
+    },
+    {
+     "name": "SE_SR_064B",
+     "sound": "s64b"
+    },
+    {
+     "name": "SE_SR_0660",
+     "sound": "s660"
+    },
+    {
+     "name": "SE_SR_0668",
+     "sound": "s668"
+    },
+    {
+     "name": "SE_SR_0669",
+     "sound": "s669"
+    },
+    {
+     "name": "SE_SR_066A",
+     "sound": "s66a"
+    },
+    {
+     "name": "SE_SR_0689",
+     "sound": "s689"
+    },
+    {
+     "name": "SE_SR_069D",
+     "sound": "s69d"
+    },
+    {
+     "name": "SE_SR_06B0",
+     "sound": "s6b0"
+    },
+    {
+     "name": "SE_SR_06B1",
+     "sound": "s6b1"
+    },
+    {
+     "name": "SE_SR_06B2",
+     "sound": "s6b2"
+    }
+   ]
+  }
+ ]
+}

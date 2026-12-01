@@ -1,0 +1,50 @@
+{
+  "base": "DLL_PSkillerf",
+  "kind": "dlc",
+  "title": "Killer Fish",
+  "summary": [
+    "Swims back and forth along its own line; it never chases the player and is not pulled down.",
+    "Rests 2 seconds (1 s on Hard), then swims 2-3 seconds the way it faces, speeding up to 60 px/s (90 px/s on Hard).",
+    "At the end of a swim it brakes 2.5 times as fast as it sped up, then rests again.",
+    "A wall ahead stops it: it plays its turning animation, turns round and swims on (or rests, when less than 2 s of the swim was left).",
+    "When it sees a solid thing ahead at speed it starts braking early."
+  ],
+  "states": [
+    {
+      "name": "rest",
+      "what": "still for 2 s (1 s on Hard)"
+    },
+    {
+      "name": "swim start",
+      "what": "a swim time of 2-3 s, animation 1"
+    },
+    {
+      "name": "speed up",
+      "what": "speed += 71.9 px/s each second (107.8 on Hard) up to 59.9 px/s (89.9), the way it faces; a wall ahead: stop, animation 2, turn; above half speed a line test from 32 px ahead finding a solid within 16 px: brake"
+    },
+    {
+      "name": "slow down",
+      "what": "speed -= 2.5 x the acceleration each second; at 0 or a wall: turn when the swim time is not over, else animation 0 and rest"
+    },
+    {
+      "name": "turn",
+      "what": "animation 2; at its end it turns round and plays animation 1; with under 2 s of the swim left it rests"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "when killed: its own death sequence and sound"
+    }
+  ],
+  "script": "# Killer Fish (DLL_PSkillerf): its own AI, written down (docs/research/ai_copies/DLL_PSkillerf.md). Think 0x88711848,\n# state +17600: 1 rest (in the think), 2 swim 0x88711948 (sub-states +17604: 0 start, 1 speed up, 2 turn, 3 slow\n# down), 3 dying 0x88711CC0. It swims back and forth on its own line, never after the player; its death is its own.\nstate start:\n    gravity off                 # (its setup's own: it floats; its wall probes stay its own)\n    top = 59.94                 # its top speed, px/s, and its acceleration, px/s each second\n    acc = 71.856\n    rest = 2\n    if hard_mode:\n        top = 89.91\n        acc = 107.784\n        rest = 1\n    side = 1                    # (it starts facing as placed)\n    if dx(player) < 0 and facing_player == 1:\n        side = -1\n    if dx(player) > 0 and facing_player == 0:\n        side = -1\n    goto resting\n\nstate resting:                  # state 1: still for 2 s (1 s on Hard)\n    velocity 0, 0\n    if time_in_state >= rest:\n        goto swim\n\nstate swim:                     # sub 0: a swim of 2-3 s\n    d = random(0, 1) + 2\n    swum = 0\n    spd = 0\n    anim 1\n    goto speedup\n\nstate speedup:                  # sub 1: speeds up to its top speed; a wall ahead stops it and it turns\n    if wall_ahead == 1:\n        spd = 0\n        velocity 0, 0\n        anim 2\n        goto turning\n    spd = min(spd + acc * frame_time, top)\n    velocity side * spd / 60, 0\n    swum = swum + frame_time\n    if swum >= d:\n        goto slowdown\n\nstate slowdown:                 # sub 3: brakes at 2.5 x its acceleration; turns if its swim is not over\n    spd = spd - acc * 2.5 * frame_time\n    if spd <= 0 or wall_ahead == 1:\n        spd = 0\n        velocity 0, 0\n        if swum < d:\n            anim 2\n            goto turning\n        anim 0\n        goto resting\n    velocity side * spd / 60, 0\n\nstate turning:                  # sub 2: its turning animation, then it turns round\n    velocity 0, 0\n    if anim_done == 1:\n        turn\n        side = -side\n        anim 1\n        if d - swum < 2:\n            anim 0\n            goto resting\n        goto speedup\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its early braking when it sees a solid thing a little ahead at speed: the copy only reacts when a wall is right in front of it, so it then stops at once instead."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PSkillerf.md (decoded 2026-11-29)",
+    "0x88711848 think: +17637 (OnDied s32) -> 3; 0 -> 1; 1 waits +17612 to +17628, then 2; 2 returns -> 1",
+    "0x88711948 state 2: sub 0 duration RandFloat(0, 1) + 2 in +17632, anim 1; sub 1 wall probe +608 / +612 by side -> stop, anim 2, sub 2; speed +17616 > 0.5 * max: line test service +17564 from (x + side * 32, y + 16) dir (side, 0), result <= 16 -> sub 3; else speed += accel * dt up to max, vx = side * speed, timer +17612 to +17632 -> sub 3; sub 2 anim done: turn (s186), anim 1, if duration - timer < 2: anim 0, end; sub 3 speed -= accel * 2.5 * dt, at 0 or a wall: timer < duration -> turn, else anim 0, end",
+    "0x88711638 setup: s163(0) gravity off, wall probes +-32 px, 16 px down; +17628 = 2.0, +17620 = 59.94, +17624 = 71.856 (s16 / +560 = Hard: 1.0, 89.91, 0.03 * 3592.8)",
+    "0x887117D8 activation: faces as placed (+188, side +17608)"
+  ]
+}

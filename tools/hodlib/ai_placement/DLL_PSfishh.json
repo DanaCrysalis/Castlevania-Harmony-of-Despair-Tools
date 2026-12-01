@@ -1,0 +1,13 @@
+{
+  "base": "DLL_PSfishh",
+  "settings": [
+    {
+      "label": "Stack",
+      "expr": "field(17630, u8)",
+      "what": "1 = the bottom head of a stack (s4 0x886919F8 -> +17630): its setup adds a sprite part; the AI does not read it"
+    }
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PSfishh.md"
+  ]
+}

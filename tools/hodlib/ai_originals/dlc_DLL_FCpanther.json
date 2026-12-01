@@ -1,0 +1,44 @@
+{
+  "base": "DLL_FCpanther",
+  "kind": "dlc",
+  "title": "R. Black Leopard",
+  "summary": [
+    "Crouches still until a player in its room comes within 80 px across and 128 px up or down, or until it is hit.",
+    "Then it runs fast (150 px/s) the way it faces; it never turns toward the player.",
+    "It turns around at walls, and when it runs out of its home room (then it doesn't check the room again for a second).",
+    "At a ledge it makes a small hop (about 12 px high) and runs on off the edge; after its very first hop it turns around once.",
+    "On Hard it also leaps high (about 52 px) at a player in its room 40-80 px above it and within 60 px across.",
+    "When it dies its body is swapped for its death picture, which plays once before it is removed."
+  ],
+  "states": [
+    {
+      "name": "crouch",
+      "what": "state 0: animation 0, still; its home room is set to the room it is in; wakes for a player in its room within 80 px across and 128 px up or down, or when hit"
+    },
+    {
+      "name": "run",
+      "what": "state 1: animation 2, 150 px/s the way it faces; turns at a wall, or when out of its home room (then 1 s before it checks again); a ledge starts a hop; on Hard a player 40-80 px above and within 60 px across starts a high leap; entered from its first hop it turns around once"
+    },
+    {
+      "name": "hop / high leap",
+      "what": "states 2 / 3: animation 1 once, upward speed 120 / 250 px/s, sideways speed kept (16 px/s once a wall stops it); its own ceiling test stops the rise; back to run when it lands"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4: stops, gravity and its wall and floor tests off, its body hidden and its death picture shown; removed when that animation ends"
+    }
+  ],
+  "script": "# R. Black Leopard (DLL_FCpanther): its own AI, written down (docs/research/ai_copies/DLL_FCpanther.md). Think\n# 0x88291960, state +17600: 0 crouch 0x88291AB8, 1 run 0x88291BA0, 2 hop 0x88291DC0, 3 high leap 0x88291EA8,\n# 4 dying (its own code). It never turns toward the player.\nstate crouch:                   # state 0, on entering: stands, animation 0; its home room = the room it is in\n    move stop\n    anim 0\n    goto crouch_wait\n\nstate crouch_wait:\n    if hit:                     # hurt while crouching: it runs (its OnDamaged)\n        goto run\n    if room(player) == room and abs(dx(player)) < 80 and abs(dy(player)) < 128:\n        goto run\n\nstate run:                      # state 1, on entering: after its very first hop it turns around, once in its life\n    if from_hop == 1 and turned_once == 0:\n        turned_once = 1\n        turn\n    from_hop = 0\n    anim 2\n    move forward 2.5            # 150 px/s the way it faces\n    goto run_loop\n\nstate run_loop:\n    if wall_ahead:\n        turn\n    else:\n        out = 0\n        if room_wait > 0:       # (after a room turn it does not look again for 1 s)\n            room_wait = room_wait - frame_time\n        elif room != room(home):\n            room_wait = 1\n            out = 1\n        if out:                 # out of its home room: turns back\n            turn\n        elif ledge_ahead:\n            goto hop\n        elif hard_mode and room(player) == room and abs(dx(player)) < 60 and dy(player) < -40 and dy(player) > -80:\n            goto leap           # Hard only: a high leap at a player 40-80 px above it\n\nstate hop:                      # state 2: vy -120 px/s (about 12 px high), animation 1 once, off the ledge\n    anim 1\n    jump 12\n    slow = 0\n    goto hop_air\n\nstate hop_air:\n    if wall_ahead:              # against a wall its sideways speed drops to 16 px/s for the rest of the jump\n        slow = 1\n    if slow:\n        move forward 0.267\n    else:\n        move forward 2.5\n    if vy >= 0 and on_ground:\n        from_hop = 1\n        goto run\n\nstate leap:                     # state 3: vy -250 px/s (about 52 px high), otherwise as the hop\n    anim 1\n    jump 52\n    slow = 0\n    goto leap_air\n\nstate leap_air:\n    if wall_ahead:\n        slow = 1\n    if slow:\n        move forward 0.267\n    else:\n        move forward 2.5\n    if vy >= 0 and on_ground:\n        from_hop = 0\n        goto run\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its code plays its crouch and run animations looped and its jump animation once; our animation command keeps the play mode its picture already has, so in a long fall the copy's jump animation may repeat."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCpanther.md (decoded 2026-11-29: think, states 0-4, the turn function, init, hooks)",
+    "0x88291960 think: state +17600, previous state +17604; +17619 (OnDamaged 0x88292000) moves state 0 to 1; +17620 (OnDied) -> 4",
+    "0x88291AB8 state 0: anim 0 (loop), home room s41(+545), wake +545 == +544, |dx| < 80, |dy| < 128",
+    "0x88291BA0 state 1: speed 150, anim 2 (loop); from state 2 the first time (+17621) it turns; wall probes +608 / +612 turn; +545 != +543 turns, room timer +17624 = 1.0; floor probe +600 == 0 -> state 2; s16 (+560) and same room, |dx| < 60, -80 < dy < -40 -> state 3",
+    "0x88291DC0 / 0x88291EA8 states 2 / 3: vy -120 / -250, anim 1 (once), vx side*16 at a wall, ceiling probe +604 zeroes vy, lands (vy > -1e-5 and +67 == 0) -> state 1",
+    "0x88291F90 turn function (side +17612, flip part +48, floor probe at side*18, 6); 0x88291580 Init: gravity on, probes"
+  ]
+}

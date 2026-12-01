@@ -1,0 +1,62 @@
+{
+  "base": "YA_SK7",
+  "kind": "basegame",
+  "title": "Nova Skeleton",
+  "summary": [
+    "Stands (its standing animation) until a player in its own room is within 250 px to the side and 100 px up or down; once it has been hit it wakes wherever the player is. It looks only at the end of each standing cycle.",
+    "Then it walks at 60 px/s, always facing the player: closer than 70 px it backs away, farther than 130 px it comes closer, and in between it keeps going the way it was. It turns and changes direction only at the end of each walk cycle.",
+    "Once 3.5 s have passed since its last shot and the player is within 130 px across, level with it or up to 60 px above, it stops at the end of that walk cycle and charges.",
+    "Its charge ends in its beam (its own code fires it), then two more animations, and it walks again at once.",
+    "With no player left it stands until one comes into range again. When it dies it fades out over 2 s."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "state 0: its standing animation (4, looped), then the wait"
+    },
+    {
+      "name": "wait",
+      "what": "state 1: at each cycle end, a player in its room within 250 px across and 100 px up or down (or it has been hit) starts the walk, its shot timer at 3.5 s"
+    },
+    {
+      "name": "lost",
+      "what": "state 2: no player: standing until one is in its box again (no room test), its shot timer at 0"
+    },
+    {
+      "name": "walk",
+      "what": "state 3: animation 0 (looped) at 60 px/s; its shot timer runs; at each cycle end it charges when armed, else faces the player and backs away inside 70 px or closes in beyond 130 px"
+    },
+    {
+      "name": "charge",
+      "what": "state 4: stops, animation 1 once (replayed from 1.33 s until its charge object reports); its charge object (made as it stops) reports either the beam or a charge without one"
+    },
+    {
+      "name": "after the beam",
+      "what": "states 5-6: animation 2 (its beam fired by its own code as it starts) then animation 3; after a charge without a beam only animation 3, and it never charges again"
+    },
+    {
+      "name": "rest",
+      "what": "state 7: meant as a 1 s rest, but it compares its shot timer (still over 3.5 s) with 1 s, so it walks again on its first frame, the shot timer back at 0"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "states 8-9: removes its charge object, fades out over 2 s, then hides"
+    }
+  ],
+  "script": "# Nova Skeleton (YA_SK7): its own AI, written down (docs/research/ai_copies/YA_SK7.md). Its think 0x822EA9C0 runs\n# states 0-8 on +0xF444; it decides only at the end of each animation cycle, walks at 60 px/s (+0xF450) in a direction\n# it changes only when the player leaves its 70-130 px band, and backs away still facing the player. Its beam is its\n# own (attack own 1: the request its vt+0x6C fires). Its death is always its own (a fade over 2 s).\nstate start:                       # state 0: standing animation 4 (looped), then the wait\n    move stop\n    anim 4\n    dir = 0                        # its walk direction (+0xF448): none until the player first leaves the band\n    ready = 0                      # its shot timer (+0xF454)\n    armed = 0                      # (+0xF459)\n    spent = 0                      # (+0xF467: set when its charge ends without a beam; it never fires again)\n    woke = 0                       # (+0xF460: set when it is hit; then it wakes without the room test)\n    goto wait\n\nstate wait:                        # state 1: at each cycle end, a player in its room within 250 px across, 100 up or down\n    if hit:\n        woke = 1                   # (once hit it wakes at the next cycle end, wherever the player is)\n    if anim_done and players:\n        if woke or (room(player) == room(home) and abs(dx(player)) < 250 and abs(dy(player)) < 100):\n            ready = 3.5            # (it may fire on its first walk cycle)\n            goto walk_start\n\nstate lost:                        # state 2: no player: standing (animation 4) until one is in its box again\n    if anim_done and players and abs(dx(player)) < 250 and abs(dy(player)) < 100:\n        ready = 0                  # (no room test here)\n        goto walk_start\n\nstate walk_start:                  # entering state 3 (from 1, 2 and 7): faces, picks its direction, walks\n    face player\n    if abs(dx(player)) <= 70:      # too close: backs away, still facing the player\n        dir = -sign(dx(player))\n    elif abs(dx(player)) >= 130:   # too far: comes closer\n        dir = sign(dx(player))\n    velocity dir, 0                # 60 px/s; in between it keeps its last direction\n    anim 0\n    goto walk\n\nstate walk:                        # state 3: walking (animation 0, looped)\n    ready = ready + frame_time\n    if armed == 0 and ready >= 3.5 and abs(dx(player)) < 130 and dy(player) > -60 and dy(player) < 1:\n        armed = 1                  # 3.5 s since its last shot, the player within 130 px across, level or up to 60 above\n    if anim_done:                  # its decisions, at each cycle end only\n        if armed and spent == 0:\n            goto charge\n        if not players:\n            move stop\n            anim 4\n            goto lost\n        face player\n        if abs(dx(player)) <= 70:\n            dir = -sign(dx(player))\n            velocity dir, 0\n        elif abs(dx(player)) >= 130:\n            dir = sign(dx(player))\n            velocity dir, 0\n\nstate charge:                      # state 4: stops and charges (animation 1, once; its own charge object is made here)\n    move stop\n    armed = 0\n    anim 1\n    goto charge_on\n\nstate charge_on:                   # (its charge object's report starts the beam; the copy fires at animation 1's end)\n    if anim_done:\n        anim 2\n        attack own 1               # state 5's entry: its beam, fired by its own code\n        goto after_beam\n\nstate after_beam:                  # state 5: animation 2 to its end, then animation 3\n    if anim_done:\n        anim 3\n        goto after3\n\nstate after3:                      # state 6: animation 3 to its end\n    if anim_done:\n        goto rest\n\nstate rest:                        # state 7: its rest compares its shot timer (still over 3.5) with 1 s: it walks at once\n    ready = 0\n    if not players:\n        move stop\n        anim 4\n        goto lost\n    goto walk_start\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its beam is left to its own code (attack own 1). How long its charge lasts is decided by its charge object; the copy fires at the end of the charging animation.",
+    "Its charge can also end without a beam, after which it never fires again (the charge object reaches a player its code picks; what makes that player qualify was not decoded). The copy always fires.",
+    "Its range checks are measured from its picture's position to the player's, a few px off what the language measures.",
+    "Online play: the copy's choices (when it wakes, when it fires) send nothing to the other players' games, as the original's do; our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/YA_SK7.md (decoded 2026-11-29: the constructor, think states 0-8, the box, the band, the shot timer, the charge object, the hit and death entries)",
+    "0x822EA9C0 think (state +0xF444, a mtctr/bdzf switch: 0 0x822EAA1C, 1 0x822EAA4C, 2 0x822EABE8, 3 0x822EACF4, 4 0x822EAFE4, 5 0x822EB380, 6 0x822EB3BC, 7 0x822EB3D4, 8 0x822EB4DC)",
+    "0x822EA160 constructor: walk speed +0xF450 = 60.0, direction +0xF448 = 0",
+    "0x822EBB20 box (-f1 < dx < f2, -f3 < dy < f4): 250/250/100/100 and 130/130/60/1; 0x822EBD18 shot ready (+0xF454 >= 3.5); 0x822EBDD8 face; 0x822EBEF0 band 70 / 130",
+    "0x822EC610 the charge object (0x690 bytes, class 0x82230150, handle +0xF45C); 0x822EA730 vt+0x6C: the beam on the request +0xF494 (factory sub_8250C098)",
+    "0x822EB638 vt+0x84 (hit: +0xF460 = 1); 0x822EB650 vt+0x88 (death: state 8)"
+  ]
+}

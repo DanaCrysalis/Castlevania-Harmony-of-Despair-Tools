@@ -1,0 +1,68 @@
+{
+  "base": "dula00",
+  "kind": "basegame",
+  "title": "Dullahan",
+  "summary": [
+    "Waits until its own wake check sees a player, then fights.",
+    "After every action it stands for half a second and decides again.",
+    "If the player is behind it, it turns around first.",
+    "It keeps about 140 px from the player: closer, it steps back; farther, it walks toward them (if the way is clear).",
+    "Near that distance it picks: a sword attack (40%), a leaping attack (30%) or standing (30%), each only with room to do it.",
+    "Its body is a jointed model, so most of what it does is that model's animation."
+  ],
+  "states": [
+    {
+      "name": "wake",
+      "what": "waits for its own wake check (not decoded), then starts with an entrance (command 2)"
+    },
+    {
+      "name": "pause",
+      "what": "command 12: stands (model animation 18 or 19), no speed, 0.5 s, then decides"
+    },
+    {
+      "name": "decide",
+      "what": "turn if the player is on its other side; near 140 px (plus or minus a random 0-100 px picked after each walk): kind by weights 40/30/30: sword attack (needs 80 px clear ahead and 140 behind), leap attack (needs 170 px clear ahead), stand; when the room is missing, half the time a step back (if 140 px clear behind), else stand; closer than 140 px: step back (or walk if no room behind); farther: walk toward (or step back if blocked)"
+    },
+    {
+      "name": "turn",
+      "what": "command 5: its turn (sprite animation 6 and its turn states, the picture flipped at the animation's midpoint)"
+    },
+    {
+      "name": "walk / step back",
+      "what": "commands 3 / 4: one walk cycle of its model toward / away from the player, with footstep sounds; then the pause"
+    },
+    {
+      "name": "sword attack",
+      "what": "commands 6 / 7: two sword attacks of its model (distances 230 and 120 px in their code), chosen by a flag it updates from the player's position every 0.3 s"
+    },
+    {
+      "name": "leap attack",
+      "what": "command 8: jumps (about 104.65 px/s forward, 348.84 px/s up) and attacks on landing"
+    },
+    {
+      "name": "stand",
+      "what": "command 10: a standing action of its model, then the pause"
+    }
+  ],
+  "script": "# Dullahan (dula00): a command in +0xF3AC (switch at 0x82302658) with a step in +0xF3B4; its jointed model\n# (+0xF4C0) plays the body's actions. Rough: walk speed / durations come from that model and were not read.\nstate wake:\n    # 0x823087D8 its own wake check (not decoded); the script starts when a player is alive\n    move stop\n    while players == 0:\n        wait 0.2\n    goto pause\n\nstate pause:\n    # command 12 (0x82305580): stands, no speed, 0.5 s, then 0x82302B70 decides\n    move stop\n    wait 0.5\n    goto decide\n\nstate decide:\n    # 0x82302B70: turn first if the player is on its other side (command 5)\n    if facing_player == 0:\n        goto turn\n    adx = abs(dx(player))\n    tol = random(0, 100)\n    if adx >= 140 - tol and adx <= 140 + tol:\n        # 0x82307620: kind by weights 40 / 30 / 30\n        r = random(0, 100)\n        if r < 40:\n            if wall_ahead == 0:\n                goto attack\n        elif r < 70:\n            if wall_ahead == 0:\n                goto leap_attack\n        else:\n            goto stand\n        if chance(50):\n            goto step_back\n        goto stand\n    elif adx < 140:\n        goto step_back\n    else:\n        goto walk\n\nstate turn:\n    # command 5 (0x823037A0): its turn (sprite animation 6, flipped at its midpoint)\n    move stop\n    anim 6\n    face player\n    wait 0.5\n    goto pause\n\nstate walk:\n    # command 3 (0x82303360): one walk cycle of its model toward the player (speed not read: 1 is a stand-in)\n    move forward 1\n    wait 1.0\n    move stop\n    goto pause\n\nstate step_back:\n    # command 4 (0x82303550): one step cycle backwards (speed not read: 1 is a stand-in)\n    move forward -1\n    wait 1.0\n    move stop\n    goto pause\n\nstate attack:\n    # commands 6 / 7 (0x82303BA0 / 0x82304028): a sword attack of its model (which one by a flag it samples every 0.3 s)\n    move stop\n    wait 1.0\n    goto pause\n\nstate leap_attack:\n    # command 8 (0x823044B0): a jump at about 104.65 px/s forward and 348.84 px/s up, then its landing\n    move forward 1.74\n    jump 100\n    wait 0.2\n    while on_ground == 0 and time_in_state < 3:\n        wait 0.05\n    move stop\n    wait 0.5\n    goto pause\n\nstate stand:\n    # command 10 (0x82304E80): a standing action of its model, then the pause\n    move stop\n    wait 1.0\n    goto pause\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Its body is a jointed 3D model: every walk, step and attack is the model's own animation (its moves, their lengths and where they hurt come from the model), which our AI language can't play; the copy only waits as long as each move about lasts.",
+    "Its walk and step speeds come from the model's animation; the script's speeds and times are stand-ins.",
+    "Its own wake check and its entrance were not decoded: the copy wakes when a player is alive.",
+    "Its own clear-path checks look 80, 140 and 170 px ahead or behind; the copy checks only just ahead and can't look behind.",
+    "Which sword attack it uses (chosen from where the player stood a moment ago) and the attacks' reach; it also avoids repeating the same kind too often.",
+    "The leap attack's real arc and its landing strike: the copy jumps about 100 px forward.",
+    "Online play: it sends each decision to the other players' games; the copy's choices send nothing, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/dula00.md (2026-11-29: its sounds, why it stays rough)",
+    "0x823023F8 think: command switch on +0xF3AC (table 0x821DF460), target sampled every 0.3 s (+0xF3E8)",
+    "0x82303040 set command (+0xF3B0 previous, +0xF3B4 step)",
+    "0x82302B70 decision (140 px, tolerance +0xF3D0 = random 0-100, kinds from 0x82307620 weights 40/30/30, clear checks 0x82308F38 80 / 140 / 170 px)",
+    "0x82305580 command 12 (0.5 s), 0x82303360 / 0x82303550 walk and step back, 0x823037A0 turn",
+    "0x82303BA0 / 0x82304028 sword attacks (230 / 120), 0x823044B0 leap attack (104.65, 348.84), 0x82304E80 stand",
+    "0x82305A40 its action layer (sprite animations 1, 4, 5, 6, 16, 22, 24)",
+    "docs/research/ENEMY_AI.md 4.5 (dula00 turn states 9 / 10, animation 6; own check 0x82308F38)"
+  ]
+}

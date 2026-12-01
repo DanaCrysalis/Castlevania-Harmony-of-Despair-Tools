@@ -1,0 +1,51 @@
+{
+  "base": "ya_skl",
+  "kind": "basegame",
+  "title": "Skeleton",
+  "summary": [
+    "Stands idle until a player comes within 160 px, or until it is hit.",
+    "Then walks along the line toward the player at 45 px/s while they are more than 128 px away (sideways).",
+    "Between 64 and 128 px it throws its own bone: when the player is closer than its throwing distance (a random 64-128 px), or after 2 s (1 s on Hard) without a throw.",
+    "After each throw it backs away from the player for 0.5-1.5 s; if the player gets within 64 px it backs away for 2-3 s.",
+    "It gives up and goes idle when the player is more than 256 px away.",
+    "When it dies its bones fly off (its own code)."
+  ],
+  "states": [
+    {
+      "name": "idle (0)",
+      "what": "animation 2 looped, still; a player within 160 px (straight line) or a hit wakes it"
+    },
+    {
+      "name": "wake (1)",
+      "what": "animation 0 looped (walk), faces the way it moves"
+    },
+    {
+      "name": "approach (2)",
+      "what": "beyond 256 px: idle. Over 128 px across: walks toward. 64-128 px: backs away while its back-off flag is set, else throws when the player is closer than its throw distance - 2 or after 2 s (1 s on Hard). Within 64 px: backs away for 2-3 s. Speed 45 px/s along the line to the player"
+    },
+    {
+      "name": "throw (3)",
+      "what": "faces the player, animation 1, its own bone at frame 31; then walks again, backs away 0.5-1.5 s, a new throw distance 96 +- 32 px"
+    },
+    {
+      "name": "airborne (4)",
+      "what": "falling: its sprite swaps to the airborne one; on landing animation 2 and idle"
+    },
+    {
+      "name": "dying (5, 6)",
+      "what": "its death (pieces fly off), its own code"
+    }
+  ],
+  "script": "# Skeleton (ya_skl): its own AI, written down (docs/research/ai_copies/ya_skl.md). Its think's states 0 (idle),\n# 1 (wake), 2 (approach, with its back-off flag and its throw timer) and 3 (throw: its own bone, attack own 1).\n# Its death is always its own (its pieces fly off).\nstate idle:                     # state 0: animation 2 looped, still; its throw timer starts over\n    move stop\n    anim 2\n    t = 0\n    goto idle_wait\n\nstate idle_wait:                # a player within 160 px (straight line), or a hit, wakes it\n    if distance(player) < 160 or hit:\n        goto wake\n\nstate wake:                     # state 1: animation 0 (walk) looped\n    anim 0\n    if throw_at == 0:\n        throw_at = 96 + random(-32, 32)\n    goto approach\n\nstate approach:                 # state 2: walks along the line to the player at 45 px/s, backs off while its flag is set\n    if distance(player) > 256:  # gives up\n        goto idle\n    t = t + frame_time          # its throw timer (it runs while it backs off too)\n    if backing == 1:            # its back-off flag, cleared when its time is up\n        back_t = back_t + frame_time\n        if back_t > back_for:\n            backing = 0\n    ax = abs(dx(player))\n    toward = 1\n    if ax > 128:                # far: walks toward, even while backing off\n        toward = 1\n    elif ax > 64:\n        if backing == 1:\n            toward = 0\n        else:\n            limit = 2           # 2 s (1 s on Hard) without a throw: it throws anyway\n            if hard_mode:\n                limit = 1\n            if ax < throw_at - 2 or t > limit:\n                goto throw\n    else:                       # within 64 px: backs off for 2-3 s\n        if backing == 1:\n            toward = 0\n        else:\n            backing = 1\n            back_t = 0\n            back_for = random(2, 3)\n    sp = 0.75 * ax / max(distance(player), 1)   # (its 45 px/s along the line to the player: the sideways part)\n    if toward == 1:\n        move toward player sp\n    else:\n        move away player sp\n\nstate throw:                    # state 3: turns to the player and throws its own bone (animation 1, the bone at frame 31)\n    move stop\n    face player\n    t = 0\n    attack own\n    goto throwing\n\nstate throwing:                 # when animation 1 ends: walk again, a new throw distance, backs off 0.5-1.5 s\n    if anim_done:\n        anim 0\n        throw_at = 96 + random(-32, 32)\n        backing = 1\n        back_t = 0\n        back_for = random(0.5, 1.5)\n        goto approach\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "When it starts a throw the copy stands still at once; the original slides on for a moment and stops partway into its throw.",
+    "Its falling picture (and going idle when it lands) is not in the script.",
+    "A 2 s timer of its own that it sets when a player comes very close (and when it is hit) was not followed; what it changes is unknown."
+  ],
+  "sources": [
+    "docs/research/ai_copies/ya_skl.md (decoded 2026-11-29: think states 0-3, the back-off flag, the throw timer, Hard)",
+    "0x8236D278 think, state +0xF3A4; 0x8236D944 idle; 0x8236D7DC wake; 0x8236E140 approach; 0x8236D69C throw; 0x8236DA48 hit handler; 0x8236D030 vt+108 bone",
+    "docs/research/ENEMY_AI.md 4.5 (the only-my-AI classes), 4.6 (its bone)"
+  ]
+}

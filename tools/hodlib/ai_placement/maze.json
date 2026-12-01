@@ -1,0 +1,12 @@
+{
+  "base": "maze",
+  "settings": [
+    {"label": "Special 1", "expr": "field(0xF4B6, u8)",
+     "what": "it has its first part to send out once (vt+0x4C 0x82331350, nibble 0: 0 clears +0xF4B6, 1 sets it)"},
+    {"label": "Special 2", "expr": "field(0xF4B7, u8)",
+     "what": "its second part (nibble 1 -> +0xF4B7)"},
+    {"label": "Special 3", "expr": "field(0xF4B8, u8)",
+     "what": "its third part (nibble 2 -> +0xF4B8)"}
+  ],
+  "sources": ["docs/research/ai_copies/maze.md"]
+}

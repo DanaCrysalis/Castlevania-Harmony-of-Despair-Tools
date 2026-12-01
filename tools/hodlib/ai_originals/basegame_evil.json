@@ -1,0 +1,54 @@
+{
+  "base": "evil",
+  "kind": "basegame",
+  "title": "Malachi",
+  "summary": [
+    "Stands still and looks for a player once a second; it needs a player within 480 px with no wall between them.",
+    "When it sees one it turns to face them, then picks a move by distance.",
+    "Very close (under 32 px): it floats (the hop-and-drift below, forward, which is toward the player it just faced). Close (32-70 px): a melee attack.",
+    "Farther: it either floats or casts a spell, casting more often the nearer the player is (float about 45% far away, 27% at middle range, 20% near).",
+    "Float: a small hop forward, then it hangs in the air drifting forward for 1.5-2.2 s (bouncing off walls), then drops and lands.",
+    "Cast: conjures a magic object in front of itself, holds the pose about 2.5 s, then dismisses it."
+  ],
+  "states": [
+    {
+      "name": "idle (0)",
+      "what": "stands (animation 1, looped); every 1.0 s: if a player is within 480 px with a clear line of sight, faces them and picks float / attack / cast"
+    },
+    {
+      "name": "float (1)",
+      "what": "animation 5; hops up and forward (28.5 px/s forward, 85.4 px/s up), at the top of the hop gravity off, animation 4 looped, drifts forward at 28.5 px/s for 1.5-2.2 s (+0.75 s at each wall bounce, its own wall check at its box edge), sparkle effect every 0.2 s; then gravity on, falls; on landing animation 6, stops, back to idle when it ends"
+    },
+    {
+      "name": "attack (2)",
+      "what": "animation 0 once (a sound at its frame 14); back to idle when it ends"
+    },
+    {
+      "name": "cast (3)",
+      "what": "creates its magic object 32 px in front, animation 2 once; then animation 3 looped for 0.5 s; then sets its release flag and waits 2.0 s; then dismisses the object, animation 2 again; back to idle when it ends"
+    },
+    {
+      "name": "dying (4) / gone (5)",
+      "what": "entered when its HP runs out: stops, a sound, its death animation; then removed"
+    }
+  ],
+  "script": "# Malachi (evil): its think 0x822DD1A0 (state +0xF3A4, next state +0xF3A8 set up by 0x822DD280)\nstate idle:\n    # state 0: stands, animation 1 looped, velocity 0\n    gravity on\n    move stop\n    anim 1\n    goto look\n\nstate look:\n    # every 1.0 s (+0xF3DC): a player within 480 px with a clear line of sight (0x822DE6D0)\n    wait 1\n    if distance(player) < 480 and sees_player:\n        face player\n        d = distance(player)\n        if d < 32:\n            goto float\n        if d < 70:\n            goto attack\n        # a random whole number: 0x825C08C8 gives lo .. hi-1; above 0: float, else: cast\n        if d >= 336:\n            r = random(-10, 10)\n        elif d >= 144:\n            r = random(-10, 5)\n        else:\n            r = random(-15, 5)\n        if r >= 1:\n            goto float\n        goto cast\n\nstate float:\n    # state 1: velocity = 90 x normalise(+-1, -3) = 28.5 px/s forward, 85.4 px/s up (gravity on): about a 6 px hop\n    anim 5\n    move forward 0.47\n    jump 6\n    wait 0.14\n    gravity off\n    anim 4\n    t = random(1.5, 2.2)\n    goto drift\n\nstate drift:\n    # substate 1: hangs (gravity off), drifts forward; a wall bounce adds 0.75 s (0x822DD730 with its check 0x822DEA40)\n    move forward 0.47\n    every 0.2:                  # its sound 145 every 0.2 s while it hangs (0x822DD928)\n        sound 145   # SE_EN_EVIL_WING\n    if wall_ahead:\n        turn\n        t = t + 0.75\n    if time_in_state >= t:\n        goto drop\n\nstate drop:\n    # substate 2: gravity on, falls; lands -> animation 6, velocity 0\n    gravity on\n    if on_ground:\n        move stop\n        anim 6\n        goto landed\n\nstate landed:\n    # substate 3: back to idle when animation 6 ends\n    wait 0.1\n    if anim_done:\n        goto idle\n\nstate attack:\n    # state 2: animation 0 once (its melee hit), back to idle when it ends (0x822DDCC8)\n    move stop\n    attack 0\n    wait 14 / 60                # (its sound 152 at the animation's frame 14: about 14 frames in, inferred)\n    sound 152   # SE_EN_EVIL_TSUME\n    while not anim_done:\n        wait 0.05\n    goto idle\n\nstate cast:\n    # state 3 (0x822DDDB0): its magic object 32 px in front; attack own asks for its own state 3 (+0xF3A8 = 3), which\n    # plays its animations 2 and 3 itself and releases the spell on its timer (+0xF408, about 0.9 s in), holds 2.0 s,\n    # then animation 2 again (about 3.2 s in all). Nothing here plays an animation meanwhile (the engine plays no\n    # `anim` / `attack N` while its own attack runs); it stands meanwhile\n    move stop\n    attack own\n    wait 3.2\n    goto idle\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its spell is left to its own code (attack own): its own cast makes the magic object, holds it about 2.5 s and dismisses it.",
+    "Its own wall check at its body's edge while it hangs in the air; the copy's wall check looks just ahead.",
+    "The hop is the game's jump of about 6 px; its own sets its velocity (28.5 px/s forward, 85.4 px/s up) and hangs once it stops rising, which comes to the same height.",
+    "Its sparkles while it hangs and its animations: the copy runs beside its own AI, which plays them."
+  ],
+  "sources": [
+    "docs/research/ai_copies/evil.md (2026-11-29: the sight test, its sounds 145 / 152 / 149)",
+    "0x822DD1A0 think: state switch on +0xF3A4, idle timer +0xF3DC",
+    "0x822DD280 state entry: animations 1 / 5 / 0 / 2, hop velocity (90.0, -3.0, 0x82454930), hover time 1.5 + random 0..0.7",
+    "0x822DD9F0 idle check: face the target, 70 / 32 px, random ranges by 336 / 144 px",
+    "0x822DE6D0 target: line of sight through cells (0x823C31D8), 480 px",
+    "0x822DD730 float substates: apex, hover timer +0xF3E0, 0.75 s per wall bounce, landing animation 6",
+    "0x822DDCC8 attack (animation 0, sound at frame 14); 0x822DDDB0 cast substates (0.5 s, 2.0 s)",
+    "0x822DCCC0 constructor: +0xF3C8 = -1.0, +0xF3D8 = 90.0",
+    "docs/research/ENEMY_AI.md 4.5 (evil's turn and own wall check)"
+  ]
+}

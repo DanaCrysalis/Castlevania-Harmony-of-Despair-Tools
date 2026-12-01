@@ -1,0 +1,74 @@
+{
+  "base": "amala",
+  "kind": "basegame",
+  "title": "Amalaric Sniper",
+  "summary": [
+    "A floating sniper: walls and gravity don't stop it.",
+    "With the level editor's \"Hidden\" box clear (the default) it appears at once; with it set it stays unseen until a player in its room comes within 400 px.",
+    "It appears by dropping 50 px into place with a sound, then fades in (animation 3).",
+    "Before it has seen a player it drifts at 25 px/s near its start, never more than 150 px away nor out of its room, turning over when it changes direction.",
+    "Once it sees a player it holds a spot 100 px to its side of the player and 80 px above, gliding there (at most 36 px/s, slower near the spot), and turns over when the player passes it.",
+    "When it has stood still for a random 0.5-2 s it aims and shoots; at an animation's end now and then (1 in 15) it dashes to a spot above a player more than 96 px above it, and rarely (1 in 60) uses its special: a burst of 16 shots."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "state 1, only with the \"Hidden\" box: unseen until a player is within 400 px across and up or down"
+    },
+    {
+      "name": "drop",
+      "what": "state 2: shown 50 px up, drops back to its place (8 px a frame, slowing), its appearing sound"
+    },
+    {
+      "name": "appear",
+      "what": "state 3: animation 3 and a fade-in over 20 frames, flickering; after 50 frames and its animation's end, animation 0 and drift (or aim after the Hidden wait)"
+    },
+    {
+      "name": "drift",
+      "what": "state 4: 25 px/s in a direction nudged at random toward its start; heads back past 150 px or out of its room; a player within 400 px -> aim"
+    },
+    {
+      "name": "aim",
+      "what": "state 5: glides to 100 px beside the player (its own side) and 80 px above; still for a random 0.5-2 s -> shoot; at an animation's end 1/15 rise (player >96 px above), 1/60 special (player within 300 px), player on its other side -> turn"
+    },
+    {
+      "name": "turn",
+      "what": "state 6: its picture tips 5 degrees a frame, flips at frame 9 and tips back, 20 frames; then drift or aim"
+    },
+    {
+      "name": "rise",
+      "what": "state 7: animation 1, the turn-over, then from frame 30 dashes at 3.5 px a frame toward 100 px beside / 80 px above where the player was; after 1 s brakes (x 0.9 a frame) until its animation ends; aim"
+    },
+    {
+      "name": "shoot (its own code)",
+      "what": "state 8: animation 2, sound 90 after frame 30, its bullet at frame 53, animation 1 for 1 s, then aim"
+    },
+    {
+      "name": "special (its own code)",
+      "what": "state 9: tips for 5 frames, animation 5, 16 shots of its own placed around it, fading out; 60 frames later aim"
+    },
+    {
+      "name": "death (its own code)",
+      "what": "states 11-12: fades out (alpha from 255) and removes itself"
+    }
+  ],
+  "script": "# Amalaric Sniper (amala): its own AI, written down (docs/research/ai_copies/amala.md). Its think's states 1-9 below;\n# its aimed shot is its own code (attack own 1: animation 2, its sound, the bullet at frame 53, then its rest; attack own 2: its special).\n# It floats: no walls, no gravity. Its death is always its own (it fades out).\nstate start:                    # its placement: \"Hidden\" waits unseen; else it appears at once\n    side = 1                    # the side it faces (1 right, -1 left)\n    dirx = -1                   # its drift direction (a unit vector; its appearance leaves it pointing left)\n    diry = 0\n    still = 0\n    flipped = 0\n    hidden = placement(1)\n    if hidden == 1:\n        hide\n        goto wait\n    goto drop\n\nstate wait:                     # state 1: unseen until a player in its room is within 400 px across and up or down\n    velocity 0, 0\n    if players and abs(dx(player)) < 400 and abs(dy(player)) < 400 and room(player) == room:\n        goto drop\n\nstate drop:                     # state 2: shown 50 px up, it drops back (8 px a frame, 0.3 less each frame)\n    show\n    teleport 0, -50\n    goto drop_fall\n\nstate drop_fall:\n    f = time_in_state * 60\n    velocity 0, max(8 - 0.3 * f, 1)\n    if time_in_state > 0 and dy(home) <= 0:\n        velocity 0, 0\n        sound 89   # SE_EN_AMALA_SHUTUGEN; its appearing sound\n        goto appear\n\nstate appear:                   # state 3: animation 3 and a fade-in (5 % a frame), 50 frames and the animation's end\n    anim 3\n    goto appear_fade\n\nstate appear_fade:\n    f = time_in_state * 60\n    opacity min(100, 5 * f)\n    if f > 50 and anim_done:\n        anim 0\n        opacity 100\n        if hidden == 1:\n            goto aim            # (after the Hidden wait it starts aiming at once)\n        goto drift\n\nstate drift:                    # state 4: 25 px/s, its direction nudged at random toward its start each frame\n    kx = random(0, 0.03)\n    ky = random(0, 0.03)\n    if dx(home) < 0:\n        kx = -kx\n    elif dx(home) == 0:\n        kx = 0\n    if dy(home) < 0:\n        ky = -ky\n    elif dy(home) == 0:\n        ky = 0\n    dirx = dirx + kx * frame_time * 60\n    diry = diry + ky * frame_time * 60\n    if distance(home) > 150 or room != room(home):\n        dirx = dx(home)         # too far from its start (150 px) or out of its room: heads straight back\n        diry = dy(home)\n    n = sqrt(dirx * dirx + diry * diry)\n    if n > 0:\n        dirx = dirx / n\n        diry = diry / n\n    velocity dirx * 25 / 60, diry * 25 / 60\n    if players and abs(dx(player)) < 400 and abs(dy(player)) < 400 and room(player) == room:\n        hidden = 1              # (it has seen a player: from now on it comes back to aiming)\n        velocity 0, 0\n        goto aim\n    if anim_done and dirx * side < 0:\n        goto turn               # moving the other way: turns over\n\nstate aim:                      # state 5: keeps 100 px on its side of the player and 80 px above, shoots when still\n    gx = dx(player) - 100 * side\n    gy = dy(player) - 80\n    d = sqrt(gx * gx + gy * gy)\n    if d > 1:\n        sp = 0.6                # 0.6 px a frame, slower within 100 px of its spot (d x 0.006)\n        if d < 100:\n            sp = d * 0.006\n        velocity gx / d * sp, gy / d * sp\n        still = 0\n    else:\n        velocity 0, 0\n        still = still + frame_time\n    if still > random(0.5, 2):  # still longer than a fresh random 0.5-2 s (rolled each frame): its aimed shot\n        still = 0\n        attack own 1\n        goto shoot\n    if anim_done and randint(0, 15) == 0 and dy(player) < -96:\n        goto rise               # 1 in 15 at an animation's end, the player more than 96 px above it\n    if anim_done and randint(0, 60) == 0 and abs(dx(player)) < 300 and abs(dy(player)) < 300 and room(player) == room:\n        attack own 2            # its special: 16 shots of its own, then 1 s\n        goto special            # 1 in 60 at an animation's end, the player within 300 px\n    if anim_done and dx(player) * side < 0:\n        goto turn               # the player on its other side: turns over\n\nstate turn:                     # state 6: turns over in 20 frames (its picture tips 5 degrees a frame, flips at 9)\n    f = floor(time_in_state * 60)\n    if f <= 9:\n        rotate 5 * f * side\n    elif f <= 20:\n        if not flipped:\n            flipped = 1\n            side = -side\n            if side > 0:\n                face right\n            else:\n                face left\n        rotate (5 * f - 93) * -side\n    else:\n        flipped = 0\n        rotate 0\n        if hidden == 1:\n            goto aim\n        goto drift\n\nstate rise:                     # state 7: its turn-over, then a dash at 3.5 px a frame to 100 px beside / 80 above\n    anim 1\n    tx = dx(player) - dx(home) - 100   # (its goal, fixed now, from its start: beside the player on its side)\n    if dx(player) < 0:\n        tx = dx(player) - dx(home) + 100\n    ty = dy(player) - dy(home) - 80\n    sp = 3.5\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    face player\n    goto rise_dash\n\nstate rise_dash:\n    f = floor(time_in_state * 60)\n    if f <= 9:\n        rotate 5 * f * side\n    elif f <= 20:\n        rotate (5 * f - 93) * -side\n    else:\n        rotate 0\n    gx = tx + dx(home)\n    gy = ty + dy(home)\n    d = sqrt(gx * gx + gy * gy)\n    if f > 60:\n        sp = sp * 0.9           # after 1 s it brakes (x 0.9 a frame) until its animation ends\n    if d > 0 and (f > 30):\n        velocity gx / d * sp, gy / d * sp\n    else:\n        velocity 0, 0\n    if f > 61 and anim_done:\n        velocity 0, 0\n        anim 0\n        goto aim\n\nstate shoot:                    # state 8: its own code: animation 2, sound 90, the bullet at frame 53, animation 1 for 1 s\n    velocity 0, 0\n    if time_in_state > 141 / 60:\n        anim 0\n        goto aim\n\nstate special:                  # state 9: its own code (tips 5 frames, animation 5, its 16 shots, 60 frames)\n    velocity 0, 0\n    if time_in_state > 216 / 60:\n        anim 0\n        goto aim\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its aimed shot is its own code (attack own 1), exactly as the original: animation, sound and bullet.",
+    "Its special attack's 16 shots are left to its own code (attack own 2), which works only beside its own AI.",
+    "Its colour flicker while it appears is not in the script (the language has no colour tint); the glide it makes while fading in is left out.",
+    "Its drop into place follows its own path only roughly (the copy drops straight to its start).",
+    "It never shoots from inside a wall in the original; the copy has no wall test at its own spot (it rarely matters: it floats in the open)."
+  ],
+  "sources": [
+    "docs/research/ai_copies/amala.md",
+    "0x822EE1F8 think (state +0xF3A4, sub +0xF7E4, jump table 0x821DF470, 13 states)",
+    "0x822ED0B0 vt+0x4C: Hidden byte 0 -> +0xF824 = 1 (appears at once), else 0",
+    "0x822EE354 state 1 (vt+0xB0 box 400), 0x822EE3C4 state 2 (drop, sound 0x59), 0x822EE94C state 3 (fade, -> 4 + (+0xF824 == 0))",
+    "0x822EED48 state 4 (random 0..0.03 nudges, speed 25, 22500 = 150^2, room vs +0xE4, clears +0xF824 on sight)",
+    "0x822EF51C state 5 (spot P + (-100 side, -80), speed 0.6 / d x 0.006, still timer +0xF7F0 vs random(0.5, 2), randint 60 / 15, -96)",
+    "0x822EFB50 state 6 turn, 0x822EFF50 state 7 rise (3.5, x 0.9), 0x822F0538 state 8 (sound 90), 0x822F0690 state 9",
+    "0x822ED590 vt+0x6C: the bullet in state 8 (frame > 52, class 0x1A8 0x82497A20), the 16 shots in state 9 sub 1 (0x822F0FC0)"
+  ]
+}

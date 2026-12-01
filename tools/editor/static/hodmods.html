@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HoD Mods</title>
+<link rel="stylesheet" href="/hodmods.css">
+</head>
+<body class="hv">
+<header class="hv-top">
+  <b class="hv-title">HoD Mods</b>
+  <span class="muted small">A read-only look inside a game mod (.hodmod): nothing is changed</span>
+  <span class="grow"></span>
+  <select id="hv-pick" title="A game mod that comes with the tools or was added in the Mod Loader"><option value="">Pick a game mod…</option></select>
+  <label class="btn-like" title="Open a .hodmod file from anywhere on this PC (a copy is opened: the file itself is only changed if you save over it)">Open file…<input type="file" id="hv-file" accept=".hodmod,.zip" hidden></label>
+  <span id="hv-edit-tools" class="hv-tools">
+    <select id="hv-tpl" title="A starter for a new mod"></select><button id="hv-new" type="button">New mod</button>
+    <button id="hv-check" type="button" title="Check the mod with the Mod Loader's own reader">Check</button>
+    <button id="hv-save" type="button" title="Write a new .hodmod file (the Mod Loader's own mods are never overwritten; a file you replace is backed up)">Save as…</button>
+    <span id="hv-dirty" class="muted small"></span>
+  </span>
+  <a id="hv-editlink" class="small hidden" href="/hodmods" title="Open this mod in the HoD Mods tab to change it">Edit…</a>
+  <a href="/" class="small" id="hv-home">Home</a>
+</header>
+<section id="hv-meta" class="hv-meta hidden"></section>
+<form id="hv-details" class="hv-details hidden" autocomplete="off">
+  <label>Name <input id="d-title"></label><label>Id <input id="d-id" placeholder="lower-case-and-dashes"></label>
+  <label>Version <input id="d-version" type="number" min="1" style="width:6em"></label><label>Author <input id="d-author"></label>
+  <label class="wide">Description <textarea id="d-summary" rows="2"></textarea></label>
+  <span><button type="submit">Apply</button> <button type="button" id="d-cancel">Close</button></span>
+</form>
+<div id="hv-msg" class="hv-msg hidden" role="status"></div>
+<main class="hv-main">
+  <aside class="hv-side">
+    <input id="hv-filter" type="search" placeholder="Filter files…" aria-label="Filter files">
+    <div id="hv-treetools" class="hv-tools hv-treetools">
+      <button id="t-file" type="button" title="A new empty text file (in the selected folder)">＋ File</button>
+      <label class="btn-like" title="Add pictures, sounds, scripts or any files from this PC (into the selected folder)">⬆ Add…<input type="file" id="t-add" multiple hidden></label>
+      <button id="t-rename" type="button" title="Rename or move the selected file or folder">✎ Rename</button>
+      <button id="t-del" type="button" title="Remove the selected file or folder from the draft">🗑 Remove</button>
+    </div>
+    <div id="hv-tree" class="hv-tree" role="tree"></div>
+    <div id="hv-ext" class="hv-tree hv-ext" role="tree" aria-label="Outside the mod"></div>
+  </aside>
+  <section class="hv-view">
+    <div id="hv-bar" class="hv-bar muted small">Pick a game mod, then a file.</div>
+    <div id="hv-body" class="hv-body"></div>
+  </section>
+</main>
+<script src="/hodmods.js"></script>
+</body>
+</html>

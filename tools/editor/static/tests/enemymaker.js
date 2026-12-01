@@ -1,0 +1,137 @@
+// The Enemy Maker's server side (tools/editor/enemymaker.py, hodlib/enemylib.py, hodlib/spritepages.py): making,
+// checking and saving enemies, colours, a repainted page's round trip, the preview, export/import and the test room.
+// Building modules is not run (about 40 s and a recomp build tree): the Enemy Maker's Build button and an in-game test
+// cover it. Run on an editor page (needs the Origins DLC):
+//   await (await fetch('/static/tests/enemymaker.js', { cache: 'no-store' })).text().then((t) => (0, eval)(t))
+// It makes enemies in the library and deletes them at the end.
+(async () => {
+  const out = [];
+  const ok = (step, cond, detail = '') => out.push([step, !!cond, typeof detail === 'string' ? detail : JSON.stringify(detail)]);
+  const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b) });
+  const fails = async (p, b, re) => { try { await post(p, b); return false; } catch (e) { return re.test(e.message) ? true : e.message; } };
+  const made = [];
+  try {
+    const st = await api('/api/enemylib');
+    ok('state: bases, elements, recomp profiles', st.bases.length === 40 && st.elements.length === 11 && st.profiles.dojutsu && st.profiles.wrexxial, Object.keys(st));
+
+    // a variant
+    const nv = (await post('/api/enemylib/new', { base: 'DLL_FCzombi', kind: 'variant' })).enemy;
+    ok('new variant: the base\'s values, no clone, not saved yet', nv.kind === 'variant' && !nv.clone && nv.hp >= 1 && nv.resist.length === 11 &&
+       !(await api('/api/enemylib')).enemies.some((e) => e.id === nv.id), nv);
+    const sv = (await post('/api/enemylib/save', { enemy: Object.assign(nv, { name: 'T Variant', hp: 321, art: { hue: 90, colors: { '0:3': '#ff0000' } } }) })).enemy;
+    made.push(sv.id);
+    ok('save: version 1, values kept', sv.version === 1 && sv.hp === 321 && sv.art.hue === 90 && sv.art.colors['0:3'] === '#ff0000', sv);
+    const sv2 = (await post('/api/enemylib/save', { enemy: Object.assign({}, sv, { hp: 322 }) })).enemy;
+    ok('save again: version 2', sv2.version === 2 && sv2.hp === 322);
+    ok('bad HP is refused', await fails('/api/enemylib/save', { enemy: Object.assign({}, sv, { hp: 0 }) }, /hp must be/));
+    ok('a resistance past 100 is refused', await fails('/api/enemylib/save', { enemy: Object.assign({}, sv, { resist: [500, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }) }, /resistances/));
+    ok('an item the game lacks is refused', await fails('/api/enemylib/save', { enemy: Object.assign({}, sv, { common: 0x7F0001 }) }, /not an item/));
+    ok('a page path outside the assets is refused', await fails('/api/enemylib/save', { enemy: Object.assign({}, sv, { art: { pages: { 'f_FCzombi.csr': '../x.png' } } }) }, /bad repainted page/));
+    ok('a bad id is refused', await fails('/api/enemylib/save', { enemy: Object.assign({}, sv, { id: '../evil' }) }, /no id|bad enemy id/));
+
+    // a clone
+    const nc = (await post('/api/enemylib/new', { base: 'DLL_FCbat', kind: 'clone' })).enemy;
+    ok('new clone: game name from its id within the base\'s limit, a free guest address', nc.kind === 'clone' && nc.clone.name === 'DLL_' + nc.id.toUpperCase() &&
+       nc.clone.name.length <= st.name_limit.DLL_FCbat && /^0x8[67][0-9A-F]00000$/.test(nc.clone.image_base), nc.clone);
+    const sc = (await post('/api/enemylib/save', { enemy: Object.assign(nc, { name: 'T Clone' }) })).enemy;
+    made.push(sc.id);
+    ok('another clone gets another address', (await post('/api/enemylib/new', { base: 'DLL_FCbat', kind: 'clone' })).enemy.clone.image_base !== sc.clone.image_base);
+    ok('a clone keeps its base', await fails('/api/enemylib/save', { enemy: Object.assign({}, sc, { base: 'DLL_FCzombi' }) }, /keeps its base/));
+    ok('a clone keeps its game name', await fails('/api/enemylib/save', { enemy: Object.assign({}, sc, { clone: { name: 'DLL_ZZZZZ', image_base: sc.clone.image_base } }) }, /follows its id/));
+    ok('a clone has no modules yet', ((await api('/api/enemylib')).enemies.find((e) => e.id === sc.id).modules || []).length === 0);
+
+    // art: palette rows, pages, animations; the preview
+    const art = await post('/api/enemylib/art', { base: 'DLL_FCzombi' });
+    ok('art: palette rows, one page as an indexed PNG, animations', Object.keys(art.rows).length > 0 && art.pages.length >= 1 &&
+       /^data:image\/png;base64,/.test(art.pages[0].image) && art.pages[0].w > 0 && Array.isArray(art.anims), { rows: Object.keys(art.rows), pages: art.pages.map((p) => p.file) });
+    const pv = await post('/api/enemylib/sprite', { base: 'DLL_FCzombi', art: { hue: 120 }, anim: -1 });
+    ok('preview: every frame, durations and hitboxes per frame', pv.frames >= 2 && pv.durations.length === pv.frames && pv.hitboxes.length === pv.frames && pv.w > 0, [pv.frames, pv.w, pv.h]);
+
+    // a repainted page: the same picture back is taken; changed indices show in the preview; wrong pictures are refused
+    const page = art.pages[0];
+    const png = await (await fetch(page.image)).blob();
+    const asData = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+    const same = await post('/api/enemylib/page', { base: 'DLL_FCzombi', csr: page.file, image: await asData(png) });
+    ok('the downloaded page uploads back as it is', /^page_.*\.png$/.test(same.name), same);
+    const cv = document.createElement('canvas'); cv.width = page.w; cv.height = page.h;
+    const im = new Image(); im.src = page.image; await im.decode();
+    cv.getContext('2d').drawImage(im, 0, 0);
+    const rgb = await new Promise((res) => cv.toBlob(res, 'image/png'));   // (a canvas PNG is RGBA: not indexed any more)
+    ok('a page saved as full colour is refused (indices lost)', await fails('/api/enemylib/page', { base: 'DLL_FCzombi', csr: page.file, image: await asData(rgb) }, /not indexed/));
+    const small = document.createElement('canvas'); small.width = 8; small.height = 8;
+    ok('a page of another size is refused', await fails('/api/enemylib/page', { base: 'DLL_FCzombi', csr: page.file, image: small.toDataURL() }, /not indexed|this page is/));
+    ok('a page the base does not have is refused', await fails('/api/enemylib/page', { base: 'DLL_FCzombi', csr: 'f_nothere.csr', image: await asData(png) }, /has no page/));
+    const pv2 = await post('/api/enemylib/sprite', { base: 'DLL_FCzombi', art: { pages: { [page.file]: same.name } }, anim: -1 });
+    const pv0 = await post('/api/enemylib/sprite', { base: 'DLL_FCzombi', art: {}, anim: -1 });
+    ok('the preview with the same page back looks the same', pv2.image_data === pv0.image_data);
+
+    // export and import
+    const ex = await post('/api/enemylib/export', { id: sv.id });
+    const blob = await (await fetch(ex.url)).blob();
+    ok('export: a .hodenemy download', /\.hodenemy$/.test(decodeURIComponent(ex.url)) && blob.size > 100, ex);
+    const im1 = await post('/api/enemylib/import', { data: await asData(blob) });
+    made.push(im1.id);
+    ok('import of a variant whose id is taken: a new id, same values', im1.id !== sv.id && im1.notes.some((n) => /new id/.test(n)) &&
+       (await api('/api/enemylib')).enemies.find((e) => e.id === im1.id).hp === 322, im1);
+    ok('a damaged file is refused', await fails('/api/enemylib/import', { data: 'data:application/zip;base64,' + btoa('not a zip') }, /not an enemy file/));
+    const exc = await post('/api/enemylib/export', { id: sc.id });
+    const imc = await post('/api/enemylib/import', { data: await asData(await (await fetch(exc.url)).blob()) });
+    ok('importing the same clone again keeps the library copy (same content: nothing written)', imc.id === sc.id && imc.notes.some((n) => /already in your library \(same content\)/.test(n)), imc);
+
+    // the test room
+    const ar = (await post('/api/enemylib/arena', { id: sv.id })).project;
+    ok('test room: Play\'s copy, bigger than a zoomed-out screen, the enemy twice on the floor near the players',
+       ar.id === '__playtest__' && ar.width >= 100 && ar.height >= 50 && ar.normal.enemies.length === 2 && ar.normal.enemies.every((e) => e.name === '@e1') &&
+       ar.custom_enemies[0].library.id === sv.id && ar.enemy_art.DLL_FCzombi.hue === 90 && ar.normal.players.length === 6 &&
+       ar.normal.enemies[0].x - ar.normal.players[0][0] < 1000, { w: ar.width, h: ar.height, en: ar.normal.enemies });
+    const arc = (await post('/api/enemylib/arena', { id: sc.id })).project;
+    ok('test room of a clone: its own name and address, no folder colours', arc.custom_enemies[0].clone.name === sc.clone.name && !arc.enemy_art);
+
+    // AI: presets, checking, the simulation, saving with a clone, refused on a variant
+    const pr = await post('/api/enemylib/ai_presets', {});
+    ok('AI presets and the reference lists', pr.presets.length >= 6 && pr.sensors.includes('distance(player)') && pr.actions.move, pr.presets.map((p) => p.id));
+    const chaser = pr.presets.find((p) => p.id === 'chaser').ai;
+    const ck = await post('/api/enemylib/ai', { ai: Object.assign({ mode: 'replace' }, chaser), player_x: 400, seconds: 4 });
+    ok('a preset compiles and runs in the simulation (it walks toward the player)', !ck.error_text && ck.bytes > 0 && ck.trace.length > 10 &&
+       Math.abs(ck.trace[ck.trace.length - 1][1] - 400) < Math.abs(ck.trace[0][1] - 400), [ck.error_text, ck.trace && ck.trace.slice(-1)]);
+    const bad = await post('/api/enemylib/ai', { ai: { mode: 'replace', level: 'script', script: 'state a:\n    move sideways 2\n' } });
+    ok('a script error comes back with its line', bad.error_text && bad.line === 2, bad);
+    const rules = { mode: 'extend', level: 'rules', rules: { setup: [], rules: [{ when: { what: 'player_distance', op: '<', value: 300 }, every: 2, chance: 50, do: [{ do: 'shoot', name: 'fly swarm', speed: 3, angle: 0 }] }] } };
+    const rk = await post('/api/enemylib/ai', { ai: rules });
+    ok('rules become a script', !rk.error_text && /every 2:/.test(rk.script) && /shoot "fly swarm" speed 3 angle 0/.test(rk.script), rk.script);
+    const rsp = await post('/api/enemylib/ai', { ai: { mode: 'extend', level: 'rules', rules: { setup: [], rules: [{ when: { what: 'always' }, do: [{ do: 'spawn', name: 'DLL_FCbat', dx: 0, dy: 0 }] }] } } });
+    ok('spawn is refused: minions are shots', /fly swarm/.test(rsp.error_text || ''), rsp.error_text);
+    const pre = await post('/api/enemylib/ai_presets', {});
+    ok('the page gets no spawn action; the summoner preset shoots flies', !('spawn' in pre.actions) && pre.presets.some((x) => x.id === 'summoner' && /fly swarm/.test(JSON.stringify(x.ai))), Object.keys(pre.actions));
+    const sca = (await post('/api/enemylib/save', { enemy: Object.assign({}, sc, { ai: rules }) })).enemy;
+    ok('a clone saves its AI', sca.ai && sca.ai.mode === 'extend' && sca.ai.rules.rules.length === 1 && !sca.ai_error, sca.ai);
+    const scd = (await post('/api/enemylib/save', { enemy: Object.assign({}, sca, { ai: { mode: 'replace', level: 'script', script: 'state a:\n    goto nowhere\n' } }) })).enemy;
+    ok('a draft AI with a problem is kept, with its error', scd.ai.script.includes('nowhere') && /no state/.test(scd.ai_error || ''), scd.ai_error);
+    ok('a variant cannot have AI of its own', await fails('/api/enemylib/save', { enemy: Object.assign({}, sv2, { ai: rules }) }, /only enemies with their own module/));
+    const arai = (await post('/api/enemylib/arena', { id: sc.id })).project;
+    ok('a draft AI stays in the library: the test room uses the base\'s AI', !arai.custom_enemies[0].ai, arai.custom_enemies[0].ai);
+    await post('/api/enemylib/save', { enemy: Object.assign({}, scd, { ai: { mode: 'replace', level: 'script', script: 'state a:\n    move toward player 1\n' } }) });
+    const arai2 = (await post('/api/enemylib/arena', { id: sc.id })).project;
+    ok('the test room carries the clone\'s working AI', arai2.custom_enemies[0].ai && arai2.custom_enemies[0].ai.mode === 'replace', arai2.custom_enemies[0].ai);
+
+    const bs = await (await fetch('/api/enemylib/build_status')).json();   // (raw: api() throws on the error of an earlier failed build)
+    ok('build status answers', typeof bs.running === 'boolean' && Array.isArray(bs.log));
+    ok('only clones build modules', await fails('/api/enemylib/build', { id: sv.id }, /only cloned enemies/));
+
+    // leftover builds (Clean up builds; nothing real is removed: only names that are not there)
+    const lo = await post('/api/enemylib/leftovers', {});
+    ok('leftovers: a list and the addresses in use', Array.isArray(lo.builds) && lo.slots_used >= 1 && lo.slots_used <= 32, lo);
+    const rb = await post('/api/enemylib/remove_builds', { names: ['DLL_NOPE1'] });
+    ok('remove_builds: a name that is not there is kept, said why', !rb.removed.length && rb.kept.DLL_NOPE1 === 'no such build', rb);
+    ok('remove_builds: names must be a list', await fails('/api/enemylib/remove_builds', { names: 'DLL_NOPE1' }, /must be a list/));
+    const scDel = await post('/api/enemylib/delete', { id: sc.id });
+    made.splice(made.indexOf(sc.id), 1);
+    ok('deleting a clone without a build offers nothing to remove', scDel.ok && !scDel.build, scDel);
+  } catch (e) {
+    ok('no exception', false, e.stack || String(e));
+  } finally {
+    for (const id of made) await post('/api/enemylib/delete', { id }).catch(() => {});
+  }
+  ok('cleaned up', !(await api('/api/enemylib')).enemies.some((e) => made.includes(e.id)));
+  return out;
+})();

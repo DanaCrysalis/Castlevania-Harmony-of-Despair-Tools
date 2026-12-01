@@ -1,0 +1,3323 @@
+// features.h: the game features the hub (hub.h) can run, and their hooks (builds with -DHOD_FEATURE_HUB=1: every
+// release from 0.5.0). Each feature's hooks: guest address, the host function's size and FNV-1a 64 for Wrexxial v0.6.0
+// (read from its exe and map: work/proxy_spike/static/phase0c.py prints them for the functions the CVHDmods ports hook),
+// chain order and handler. Only features named in HOD_FEATURES run, and the proxy's implied collision-guard
+// (hodproxy.cpp). The ports (Shield Rod, Familiars, ...) come in after each one's design review (CVHDmods plan: the
+// proxy only where data, .hodmod patches or the game's own functions can't do it).
+#pragma once
+
+#include "hubcore.h"   // (handlers features share: the collision lock, the request guard; the SEH guest helpers)
+// K7 (the compiled ports' retirements, each after its side-by-side game check; PROXY_GENERIC_AUDIT C1-C4): Glyphs,
+// Shield Rod and Familiars are retired (C1-C3, 2026-12-01: their built-in mods are behaviour mods now). Nathan's port
+// (nathan.h, nathan-dss) and the legacy card-icon feature (cardicon.h's card-icon.txt, his last user) are left out by
+// -DHOD_RETIRED_NATHAN: the release proxy (build.cmd) from the release after 0.5.5, whose nathan.hodmod is the
+// host-only Nathan in Lua (user, 2026-12-01: no compiled Dana mods, nothing mod-specific in the proxy; checked by
+// work/behaviour_dev/check_release_proxy.ps1 and tools/hodlib/proxyrelease.py). Dev builds keep them for now.
+#include "gamecore.h"   // (the engine's own includes: never through a port, which K7 deletes)
+#include "behaviour/bh_gamefacts.h"
+#include "behaviour/bh_art.h"
+#ifndef HOD_RETIRED_NATHAN
+#include "nathan.h"   // (nathan-dss: the Nathan port)
+#endif
+#include "cardicon.h"   // (menu-icons / card-icon: the Enchanted row's icon per character: the engine kind menu_icons)
+#include "hiddenwarp.h"   // (gimmick-tags / hidden-warp: warpMirror options by tag: the engine kind gimmick_tags)
+#include "behaviour/bh_boxes.h"   // (Familiars G3/G11: the enemy hurt-box table, filled at 823C4C40)
+
+namespace features {
+
+// hubtest: a no-op feature to try the hub in game. The player update passes through unchanged; the first call and
+// every 3600th are logged, with the feature's data folder (HOD_FEATURE_DATA\hubtest) and whether hubtest.txt is there.
+static volatile LONG g_hubtest_calls;
+static void hubtest_player_update(const hub::Next& next, void* c, uint8_t* b) {
+  LONG n = InterlockedIncrement(&g_hubtest_calls);
+  if (n == 1) {
+    std::wstring d = hub::data_path("hubtest");
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    bool have = !d.empty() && GetFileAttributesExW((d + L"\\hubtest.txt").c_str(), GetFileExInfoStandard, &a);
+    logf("hubtest: player update #1 passed through the hub (data folder %s; hubtest.txt %s)",
+         d.empty() ? "not given" : "given", have ? "found" : "not found");
+  } else if (n % 3600 == 0) {
+    logf("hubtest: player update #%ld passed through the hub", (long)n);
+  }
+  next(c, b);
+}
+
+// hubtestcell: the same on the cell read sub_823C31D8, one of the functions Extended collision runs: without it the
+// chain ends in a trampoline of the game's function, with it (HOD_COLLSHAPES=1) in the collision port
+static volatile LONG g_hubtestcell_calls;
+static void hubtestcell_cell_read(const hub::Next& next, void* c, uint8_t* b) {
+  LONG n = InterlockedIncrement(&g_hubtestcell_calls);
+  if (n == 1 || n == 100000) logf("hubtestcell: cell read #%ld passed through the hub", (long)n);
+  next(c, b);
+}
+
+// a thunk for hubtest (made at boot, never called by the game: it checks the runtime's AllocateThunk path)
+static void hubtest_thunk(void*, uint8_t*) {}
+
+#ifdef HOD_THREAD_CENSUS
+// Thread census (dev builds with -DHOD_THREAD_CENSUS=1 only; behaviour-API research, 2026-11-25): a pass-through on
+// each listed game function, outermost (order 1), that logs every distinct thread calling it (up to 4 per function),
+// next to the thread the hub booted on (the module registration's). Feature id "census" in HOD_FEATURES.
+namespace census {
+static volatile DWORD g_boot_thread;
+static bool when_boot() {
+  g_boot_thread = GetCurrentThreadId();
+  return true;
+}
+template <uint32_t G>
+static void at(const hub::Next& next, void* ctx, uint8_t* b) {
+  static volatile LONG seen[4], n, calls;
+  InterlockedIncrement(&calls);
+  const LONG t = (LONG)GetCurrentThreadId();
+  bool known = false;
+  for (LONG i = 0; i < n && i < 4; i++) known = known || seen[i] == t;
+  if (!known) {
+    const LONG i = InterlockedIncrement(&n) - 1;
+    if (i < 4) {
+      seen[i] = t;
+      logf("census: sub_%08X on thread %ld (%s; call %ld; distinct thread #%ld)", (unsigned)G, (long)t,
+           (DWORD)t == g_boot_thread ? "the boot/registration thread" : "not the boot thread", (long)calls, (long)i + 1);
+    }
+  }
+  next(ctx, b);
+}
+}  // namespace census
+#endif
+
+#ifdef HOD_FEATURE_BEHAVIOUR
+// The behaviour engine's game bridge (behaviour/bh_game.h): its fixed list of game functions (hub::call, with a copy of
+// the scope's context) and player fields (glyphs.h's SEH reads). Set before any hook can run (a static constructor:
+// two pointer stores, nothing else at DLL load).
+// hod.equip (DSS G2, Card Swap's write): what the equip menu's commit 823EBCC8 does with p's own seat. Item 0 is the
+// slot's default item (822248A8(character, slot): the menu's "remove", set unchecked as the menu does); any other item
+// first passes 8245A000(character, item, slot) (owned in
+// the save, the slot takes that item type, the character may use it: 823C98B0); then the setter 8245A400(equipment, item,
+// slot) (the slot word, the skill preload, this machine's save-model loadout through 82224948, 8245ABE8's refresh; the
+// stage-start loadout 82459E30 pairs the same two calls). character: the id the setter itself reads (player +0x924's
+// vtable entry 144, bh PF_CHARACTER). r3: 1 equipped, 0 refused. This machine's player only (the setter writes this
+// machine's save model).
+static bool behaviour_equip(void* c, uint8_t* b, uint32_t p, uint32_t character, uint32_t slot, uint32_t item,
+                            uint64_t* r3) {
+  if (r3) *r3 = 0;
+  if (!p || !(gc::rd(b, p + 8) & 2) || !gc::local(b, p) || character < 1 || character > 15 || slot > 14 || item > 0x208A)
+    return false;
+  uint32_t eq = gc::rd(b, p + 0x9C8);
+  if (!eq) return false;
+  uint64_t got = 0;
+  bool removing = !item;
+  if (removing) {   // (the menu's remove: the default (172 for slots 0-1, else 0), set without the check, as the menu)
+    uint64_t a[2] = {character, slot};
+    if (!hub::call(c, b, 0x822248A8, a, 2, &got)) return false;
+    item = (uint32_t)got;
+    if (item > 0x208A) return false;
+  } else {
+    uint64_t q[3] = {character, item, slot};
+    if (!hub::call(c, b, 0x8245A000, q, 3, &got)) return false;
+    if (!(got & 0xFF)) return true;   // (refused: r3 0)
+  }
+  uint64_t s[3] = {eq, item, slot};
+  got = 0;
+  if (!hub::call(c, b, 0x8245A400, s, 3, &got)) return false;
+  if (r3) *r3 = got & 0xFF;
+  return true;
+}
+static bool behaviour_game_call(void* c, uint8_t* b, bh::GameFn fn, const uint64_t* args, int n, const double* f1_in,
+                                uint64_t* r3, double* f1_out) {
+  static const uint32_t kFns[bh::GF_COUNT] = {gc::kFnRecover,      gc::kFnAddMastery,  gc::kFnSpellPower,
+                                              gc::kFnIntTotal,  gc::kFnHearts,   gc::kFnFloorPush,
+                                              gc::kFnWallLeft,  gc::kFnWallRight,
+                                              gc::kFnSpawnEvent, 0x823C29C8 /* GF_CEILING_PUSH */,
+                                              0x823C8BE8 /* GF_ITEM_ROW */, 0x824519C8 /* GF_WEAPON_ATK */,
+                                              0 /* GF_HAS_STATUS: below */, 0x8244DCA0 /* GF_CURE_STATUS */,
+                                              0 /* GF_EQUIP: below */, 0 /* GF_WEAPON_BASE_ATK: below */,
+                                              0 /* GF_DRAIN_HP: below */, 0 /* GF_CLEAR_SHOTS: below */};
+  static_assert(bh::GF_CURE_STATUS == 13 && bh::GF_EQUIP == 14 && bh::GF_CLEAR_SHOTS == 17 && bh::GF_COUNT == 18,
+                "kFns follows GameFn");
+  if (fn >= bh::GF_COUNT) return false;
+  if (fn == bh::GF_WEAPON_BASE_ATK) {   // (8245D178 takes the player's +0x92C, as nathan_uranus_guest.h WhipAttack)
+    uint32_t p = n >= 2 ? (uint32_t)args[0] : 0;
+    if (!p || !(gc::rd(b, p + 8) & 2)) return false;
+    uint32_t coll = gc::rd(b, p + 0x92C);
+    if (!coll) return false;
+    uint64_t a[2] = {coll, args[1]};
+    return hub::call(c, b, 0x8245D178, a, 2, r3, nullptr, f1_out);
+  }
+  if (fn == bh::GF_DRAIN_HP) {   // (stats +4 down, at least 1: the compiled Jupiter + Black Dog's own write)
+    uint32_t p = n >= 1 ? (uint32_t)args[0] : 0;
+    uint32_t s = p && (gc::rd(b, p + 8) & 2) ? gc::stats_of(b, p) : 0;
+    if (!s || !f1_in || !(*f1_in > 0)) return false;
+    float hp = gc::rdf(b, s + 4);
+    if (!(hp > 1) || !std::isfinite(hp)) return true;
+    gc::wrf(b, s + 4, (float)(std::max)(1.0, (double)hp - *f1_in));
+    return true;
+  }
+  if (fn == bh::GF_CLEAR_SHOTS) {   // (the compiled HolyBarrier: the manager's active list, 16-byte rows {key, entity})
+    uint32_t p = n >= 4 ? (uint32_t)args[0] : 0;
+    if (!p || !(gc::rd(b, p + 8) & 2)) return false;
+    uint32_t m = gc::rd(b, gc::kEntityManager), first = m ? gc::rd(b, m + 0xAC) : 0, end = m ? gc::rd(b, m + 0xB0) : 0;
+    // (both ends of the table probed, not block_ok: a stage's table is far over its 4096 bytes; an unreadable row
+    //  would still be a swallowed fault, which the game's crash logger records)
+    if (!first || end < first + 16 || end - first > 65536 * 16 || hubcore::off_limits(first, end - first) ||
+        !hubcore::readable4(b, first) || !hubcore::readable4(b, end - 4))
+      return false;
+    double r = (double)(int32_t)args[1], x = gc::rdf(b, p + 0x8D4) + (double)(int32_t)args[2],
+           y = gc::rdf(b, p + 0x8D8) + (double)(int32_t)args[3];
+    if (!std::isfinite(x) || !std::isfinite(y) || !(r > 0)) return false;
+    uint32_t cleared = 0;
+    for (uint32_t at = first; at + 16 <= end; at += 16) {
+      uint32_t e = gc::rd(b, at + 4);
+      if (!e || !hubcore::block_ok(b, e, 0x34)) continue;
+      uint32_t f = gc::rd(b, e + 8);
+      if (!(f & 0x10) || (f & 6) || hubcore::rd8(b, e + 0x17)) continue;
+      double dx = gc::rdf(b, e + 0x2C) - x, dy = gc::rdf(b, e + 0x30) - y;
+      if (std::isfinite(dx) && std::isfinite(dy) && dx * dx + dy * dy <= r * r) hubcore::wr8(b, e + 0x17, 1), cleared++;
+    }
+    if (r3) *r3 = cleared;
+    return true;
+  }
+  if (fn == bh::GF_EQUIP)
+    return n >= 4 && behaviour_equip(c, b, (uint32_t)args[0], (uint32_t)args[1], (uint32_t)args[2], (uint32_t)args[3], r3);
+  if (fn == bh::GF_HAS_STATUS) {   // (the player component's own query, vtable +328, as familiars.h's status_active)
+    uint32_t p = n >= 2 ? (uint32_t)args[0] : 0;
+    if (!p || !(gc::rd(b, p + 8) & 2)) return false;
+    uint32_t comp = gc::rd(b, p + 0x924), vt = comp ? gc::rd(b, comp) : 0, method = vt ? gc::rd(b, vt + 328) : 0;
+    if (method < 0x82000000 || method >= 0x90000000) return false;
+    uint64_t a[2] = {comp, args[1]};
+    return hub::call(c, b, method, a, 2, r3);
+  }
+  if (fn == bh::GF_CURE_STATUS && (n < 1 || !(gc::rd(b, (uint32_t)args[0] + 8) & 2))) return false;
+  if ((fn == bh::GF_FLOOR_PUSH || fn == bh::GF_WALL_LEFT || fn == bh::GF_WALL_RIGHT || fn == bh::GF_CEILING_PUSH) &&
+      !gc::rd(b, gc::kStageManager))
+    return false;   // (the stage collision probes need a stage, as shieldrod.h's probe)
+  return hub::call(c, b, kFns[fn], args, n, r3, f1_in, f1_out);
+}
+static bool behaviour_game_field(uint8_t* b, uint32_t p, int field, double* out) {
+  if (!(gc::rd(b, p + 8) & 2)) return false;   // (not a player object any more)
+  uint32_t s = gc::stats_of(b, p);
+  switch (field) {
+    case bh::PF_HP: return s && (*out = gc::rdf(b, s + 4), true);
+    case bh::PF_HP_MAX: return s && (*out = gc::max_hp(b, s), true);
+    case bh::PF_MP: return s && (*out = gc::rdf(b, s + 8), true);
+    case bh::PF_ALIVE: return s && (*out = gc::rdf(b, s + 4) > 0 ? 1 : 0, true);
+    case bh::PF_LOCAL: return *out = gc::local(b, p) ? 1 : 0, true;
+    case bh::PF_NUMBER: return *out = (double)(int32_t)gc::rd(b, p + 0x938), true;
+    case bh::PF_X: return *out = gc::rdf(b, p + 0x8EC), true;   // (NaN when unreadable: the engine answers nil)
+    case bh::PF_Y: return *out = gc::rdf(b, p + 0x8F0), true;
+    case bh::PF_FACING: return gc::player_of(b, p) && (*out = gc::facing_left(b, p) ? -1 : 1, true);
+    case bh::PF_SCALE_X:
+    case bh::PF_SCALE_Y: {
+      uint32_t body = gc::rd(b, p + 0x2C);
+      float v = body ? fabsf(gc::rdf(b, body + (field == bh::PF_SCALE_X ? 0x28 : 0x2C))) : 0;
+      return v > 0 && std::isfinite(v) && (*out = v, true);
+    }
+    case bh::PF_GUARD: {
+      uint32_t pl = gc::player_of(b, p);
+      return pl && (*out = (double)(int32_t)gc::rd(b, pl + 0x2F0), true);
+    }
+    case bh::PF_HELD: {   // (this machine's player only: remote copies' input blocks hold zeros)
+      if (!gc::local(b, p)) return *out = 0, true;
+      uint32_t pl = gc::player_of(b, p), blk = pl ? gc::rd(b, pl + 0x2C0) : 0;
+      return blk && (*out = (double)gc::rd(b, blk), true);
+    }
+    case bh::PF_CHARACTER: {   // (its module's id function, vtable entry 144: `li r3,N; blr`, read, never called;
+                               //  every official module and each host seat's clone has that shape, SIMON_TEMPLATE_RE R1)
+      uint32_t pl = gc::player_of(b, p), vt = pl ? gc::rd(b, pl) : 0, fn = vt ? gc::rd(b, vt + 144 * 4) : 0;
+      uint32_t w0 = fn ? gc::rd(b, fn) : 0, w1 = fn ? gc::rd(b, fn + 4) : 0;
+      if ((w0 & 0xFFFF0000u) != 0x38600000u || w1 != 0x4E800020u) return false;
+      int id = (int16_t)(w0 & 0xFFFF);
+      return id >= 0 && id < 64 && (*out = id, true);
+    }
+    case bh::PF_BODY_FRAME: {   // (the body sprite's +86: the frame it was drawn with last, -1 after a restart; G1)
+      uint32_t body = gc::rd(b, p + 0x2C);
+      int v = body ? (int16_t)hubcore::rd16(b, body + 86) : -1;
+      return v >= 0 && (*out = v, true);
+    }
+    case bh::PF_PLAYTIME: {   // (this machine's save: its own player only; save model +0x2474 + id x 4, u32 seconds,
+                              //  SAVE_NUMBER_KEYED_FIELDS.md row 0x2478 + c*4; 0x2474 itself is the gold)
+      double id = 0;
+      uint32_t game = gc::game_object(b);
+      if (!game || !gc::local(b, p) || !behaviour_game_field(b, p, bh::PF_CHARACTER, &id) || id < 1 || id > 15) return false;
+      return *out = (double)gc::rd(b, game + gc::kSaveModel + 0x2474 + 4 * (uint32_t)id), true;
+    }
+    case bh::PF_HANDLE: {   // (the equipment object's +104: the player's entity handle, as the equip setter reads it)
+      uint32_t eq = gc::rd(b, p + 0x9C8), h = eq ? gc::rd(b, eq + 104) : 0;
+      return h && gc::entity_of(b, h) == p && (*out = (double)h, true);
+    }
+    default:
+      if (field >= bh::PF_EQUIP0 && field < bh::PF_COUNT) {
+        uint32_t eq = gc::rd(b, p + 0x9C8);
+        return eq && (*out = (double)gc::rd(b, eq + 4 * (uint32_t)(field - bh::PF_EQUIP0)), true);
+      }
+      return false;
+  }
+}
+static bool behaviour_game_set_mp(uint8_t* b, uint32_t p, double mp) {
+  if (!(gc::rd(b, p + 8) & 2) || !std::isfinite(mp)) return false;
+  uint32_t s = gc::stats_of(b, p);
+  return s && (gc::wrf(b, s + 8, (float)mp), true);   // (the game has no MP spend for this: as shieldrod.h's cast)
+}
+// The stage's player list (*(0x8291D968) +0x14: 6 entity handles, shieldrod.h's share_buff) as live player objects
+static int behaviour_game_players(uint8_t* b, uint32_t* out, int max) {
+  uint32_t list = gc::rd(b, gc::kPlayerList), handles = list ? gc::rd(b, list + 0x14) : 0;
+  int n = 0;
+  for (uint32_t i = 0; handles && i < 6 && n < max; i++) {
+    uint32_t o = gc::entity_of(b, gc::rd(b, handles + 4 * i));
+    bool seen = false;
+    for (int k = 0; k < n; k++) seen = seen || out[k] == o;
+    if (o && (gc::rd(b, o + 8) & 2) && !seen) out[n++] = o;
+  }
+  return n;
+}
+static bool behaviour_game_stage_size(uint8_t* b, double* w, double* h) {   // (shieldrod.h's stage_size)
+  uint32_t m = gc::rd(b, gc::kStageManager), map = m >= 0x10000 ? gc::rd(b, m + 16) : 0;
+  if (map < 0x10000) return false;
+  *w = hubcore::rd16(b, map + 4) * 16.0, *h = hubcore::rd16(b, map + 6) * 16.0;
+  return *w > 0 && *h > 0;
+}
+// The behaviour engine's sounds (behaviour/bh_sound.h), as shieldrod.h's sound_at / ensure_sounds: one guest block
+// "behaviour-sound": 16 cue slots of 64 bytes (each call claims one: players update on several workers) and the bank
+// path at 0x400 (under g_bh_bank_lk)
+static volatile LONG g_bh_cue_slot[16];
+static uint32_t behaviour_sound_block(void* c, uint8_t* b) {
+  uint32_t g = hub::block("behaviour-sound", 0x440, c, b);
+  return g == hub::kRefused ? 0 : g;
+}
+static int behaviour_game_sound(void* c, uint8_t* b, const char* cue, double x, double y) {
+  uint32_t s = behaviour_sound_block(c, b);
+  size_t n = strlen(cue);
+  if (!s || n >= 64 || !std::isfinite(x) || !std::isfinite(y) || fabs(x) > 2e9 || fabs(y) > 2e9) return -1;
+  int slot = -1;
+  for (int i = 0; i < 16 && slot < 0; i++)
+    if (!InterlockedCompareExchange(&g_bh_cue_slot[i], 1, 0)) slot = i;
+  if (slot < 0) return -1;
+  uint32_t at = s + 64u * (uint32_t)slot;
+  memcpy(b + at, cue, n + 1);
+  uint64_t args[4] = {at, (uint64_t)(int64_t)(int32_t)x, (uint64_t)(int64_t)(int32_t)y, 1}, r3 = 0;
+  bool ok = hub::call(c, b, gc::kFnSoundAt, args, 4, &r3);
+  InterlockedExchange(&g_bh_cue_slot[slot], 0);
+  if (!ok) return -1;
+  if ((int32_t)r3 != -1) return 1;
+  static volatile LONG missing;
+  if (InterlockedIncrement(&missing) <= 8) logf("behaviour: sound cue %s is not loaded", cue);
+  return 0;
+}
+// After a player's update (the proxy's own calls, outside the engine's scope): every bank the mods asked for, queued
+// once per audio queue (a stage) with the game's bank queue 82590680 (kind 1 xsb, 2 xwb) and kicked by 82590878
+static SRWLOCK g_bh_bank_lk = SRWLOCK_INIT;
+static void behaviour_banks_keep(void* c, uint8_t* b) {
+  int n = bh::g_nbanks.load(std::memory_order_relaxed);
+  if (!n || !TryAcquireSRWLockExclusive(&g_bh_bank_lk)) return;   // (another worker is at it: next update)
+  static uint32_t queue, queued[bh::kMaxBanks];
+  uint32_t cur = gc::rd(b, gc::kAudioQueue), s = cur ? behaviour_sound_block(c, b) : 0;
+  if (!cur) queue = 0;
+  if (cur && queue != cur) {
+    queue = cur;
+    memset(queued, 0, sizeof queued);
+  }
+  bool changed = false;
+  for (int k = 0; s && k < n; k++)
+    for (unsigned i = 0; i < 2; i++)
+      if (!(queued[k] & (1u << i))) {
+        const char* path = i ? bh::g_banks[k].xwb : bh::g_banks[k].xsb;
+        memcpy(b + s + 0x400, path, strlen(path) + 1);
+        uint64_t args[3] = {s + 0x400, i + 1, 0}, r3 = 0;
+        if (hub::call(c, b, gc::kFnBankQueue, args, 3, &r3) && (uint32_t)r3) queued[k] |= 1u << i, changed = true;
+      }
+  if (changed) {
+    uint64_t args[1] = {0};
+    hub::call(c, b, gc::kFnBankKick, args, 1);
+    for (int k = 0; k < n; k++) logf("behaviour: sound bank %s queued (mask %u, 3 = both files)", bh::g_banks[k].xsb, queued[k]);
+  }
+  ReleaseSRWLockExclusive(&g_bh_bank_lk);
+}
+// ---- the behaviour engine's strikes, guard boxes and enemy centres (behaviour/bh_strike.h; plan parts G, H)
+// Strikes: shieldrod.h's hit/area_hit colliders (the game's alloc 825FC4B0, init 82481D60, its own vtable copy whose
+// prepare +0x1C and attack +0x24 are the hub thunks "behaviour"/"strike_prepare" and "strike_attack", submit
+// 82484180), tagged "BHSK" at +0x190 with the strike's slot/generation at +0x184, its owner at +0x194 and its life
+// (seconds, float) at +0x198. The collision lock (hubcore.h) is implied with them (kSpecs: behaviour_strike_when).
+// Familiars G11: a strike with a target keeps the target enemy's game handle at +0x19C and min_y (float) at +0x1B0 and
+// is not submitted when made: its prepare re-centres it on the target's box (bh_boxes.h aim) and submits then, or
+// waits (its life) while no box of the target meets it.
+constexpr uint32_t kBhStrikeTag = 0x4248534B;   // "BHSK"
+static uint32_t behaviour_strike_one(void* c, uint8_t* b, const bh::StrikeReq& q, float x, float y, int hw, int hh,
+                                     bool submit) {
+  if (!std::isfinite(x) || !std::isfinite(y) || fabsf(x) > 1e7f || fabsf(y) > 1e7f || hw <= 0 || hh <= 0 ||
+      !(q.ally ? q.power < 0 && q.power >= -1e6f : q.power > 0) || !gc::in_stage(b, x, y))
+    return 0;   // (G5: an ally strike's power is negative: the game's player heal record, Uranus+Unicorn's)
+  uint32_t heap = gc::rd(b, gc::kColliderHeap), prepare = hub::thunk("behaviour", "strike_prepare"),
+           attack = hub::thunk("behaviour", "strike_attack");
+  if (!prepare || !attack) {
+    static volatile LONG once;
+    if (!InterlockedExchange(&once, 1)) logf("behaviour: the strike methods have no guest address: no strikes");
+    return 0;
+  }
+  if (!heap || !hubcore::block_ok(b, gc::kColliderVtable, 0x90)) return 0;
+  uint64_t aa[3] = {heap, gc::kColliderBytes, 0}, h = 0;
+  if (!hub::call(c, b, gc::kFnColliderAlloc, aa, 3, &h) || !h ||
+      !hubcore::gzero(b, (uint32_t)h, gc::kColliderBytes))
+    return 0;
+  uint32_t col = (uint32_t)h, tbl = col + gc::kColliderTable;
+  uint64_t ai[4] = {col, 0, gc::rd(b, q.owner + 4), 12};
+  hub::call(c, b, gc::kFnColliderInit, ai, 4);
+  if (!hubcore::gcopy(b, tbl, gc::kColliderVtable, 0x90)) {
+    hubcore::wr8(b, col + 0x17, 1);   // (initialised but not ours: marked dead)
+    return 0;
+  }
+  gc::wr(b, col, tbl);
+  gc::wr(b, tbl + 0x1C, prepare), gc::wr(b, tbl + 0x24, attack);
+  gc::wr(b, tbl + 0x78, gc::kFnSlotFree), gc::wr(b, tbl + 0x80, gc::kFnSlotFree);
+  gc::wrf(b, col + 0x2C, x), gc::wrf(b, col + 0x30, y), gc::wrf(b, col + 0x44, 0), gc::wrf(b, col + 0x48, 0);
+  gc::wrf(b, col + 0x110, q.power);
+  gc::wrf(b, col + 0x114, q.repeat);   // (the game's repeat-hit window; immunity keys owner/type/byte +0x9F)
+  if (q.key >= 0 && q.key <= 3) hubcore::wr8(b, col + 0x9F, (uint8_t)(0xFC + q.key));
+  gc::wr(b, col + 0xB0, (gc::rd(b, col + 0xB0) & 0xC0000000u) | 2 | 0x40 | (q.elements & 0xFFE0));
+  gc::wr(b, col + 0x180, 0xFF), gc::wr(b, col + 0x184, q.packed), gc::wr(b, col + 0x190, kBhStrikeTag);
+  gc::wr(b, col + 0x194, q.owner), gc::wrf(b, col + 0x188, 0), gc::wr(b, col + 0x18C, 0);
+  gc::wrf(b, col + 0x198, q.life);
+  gc::wr(b, col + 0x1A0, (uint32_t)-hw), gc::wr(b, col + 0x1A4, (uint32_t)-hh);
+  gc::wr(b, col + 0x1A8, (uint32_t)hw), gc::wr(b, col + 0x1AC, (uint32_t)hh);
+  gc::wr(b, col + 0x19C, q.target ? gc::rd(b, q.target + 4) : 0), gc::wrf(b, col + 0x1B0, q.min_y);
+  if (q.target) return col;   // (G11: the prepare aims and submits)
+  if (submit) gc::submit_area(c, b, col);   // (now: enemies read the lists in their own update)
+  return col;
+}
+static int behaviour_game_strike(void* c, uint8_t* b, const bh::StrikeReq& q) {
+  if (!q.owner || !(gc::rd(b, q.owner + 8) & 2)) return 0;
+  if (q.target && (q.regions || !hubcore::guest_object(q.target) || !gc::rd(b, q.target + 4))) return 0;
+  if (!q.regions) return behaviour_strike_one(c, b, q, q.x, q.y, q.hw, q.hh, true) ? 1 : 0;
+  // (shieldrod.h's area_hit: clipped to the stage, one copy per collision region it touches)
+  float width, height;
+  if (!gc::stage_size(b, &width, &height)) return 0;
+  float left = (std::max)(0.0f, q.x - q.hw), top = (std::max)(0.0f, q.y - q.hh);
+  float right = (std::min)(width - 1, q.x + q.hw), bottom = (std::min)(height - 1, q.y + q.hh);
+  if (!(right - left >= 2) || !(bottom - top >= 2)) return 0;
+  int count = 0;
+  uint32_t regions = gc::rd(b, gc::rd(b, gc::kStageManager) + 20);
+  auto emit = [&](float x, float y) {
+    uint32_t col = behaviour_strike_one(c, b, q, x, y, (std::max)(1, (int)((right - left) * .5f)),
+                                        (std::max)(1, (int)((bottom - top) * .5f)), false);
+    if (!col) return;
+    gc::wr(b, col + 0x1A0, (uint32_t)(int32_t)std::ceil(left - x)), gc::wr(b, col + 0x1A4, (uint32_t)(int32_t)std::ceil(top - y));
+    gc::wr(b, col + 0x1A8, (uint32_t)(int32_t)std::floor(right - x)), gc::wr(b, col + 0x1AC, (uint32_t)(int32_t)std::floor(bottom - y));
+    gc::submit_area(c, b, col);
+    count++;
+  };
+  if (regions < 0x10000) return emit((left + right) * .5f, (top + bottom) * .5f), count;
+  bool seen[256] = {};
+  unsigned columns = (unsigned)(width / 16);
+  for (unsigned y = (unsigned)top / 16; y <= (unsigned)bottom / 16; y++)
+    for (unsigned x = (unsigned)left / 16; x <= (unsigned)right / 16; x++) {
+      unsigned region = hubcore::rd16(b, regions + 2 * (y * columns + x)) >> 8;
+      if (seen[region]) continue;
+      seen[region] = true;
+      emit(std::clamp((float)(x * 16 + 8), left, right), std::clamp((float)(y * 16 + 8), top, bottom));
+    }
+  return count;
+}
+// Guard boxes: the held shield's guard rectangle at its registration (823C4C40 from the guard helper 8244B5B4,
+// flags 0x80000010, vtable 0x821E10C0, as shieldrod.h's guard_shape), kept per player relative to its position with
+// the facing it was seen at
+struct BehaviourGuard {
+  uint32_t owner, gen;
+  float rel[4];
+  int dir;
+};
+static BehaviourGuard g_bh_guard[16];
+static SRWLOCK g_bh_guard_lk = SRWLOCK_INIT;
+static void behaviour_guard_seen(uint8_t* b, uint32_t handle, const float bd[4]) {
+  for (int i = 0; i < 4; i++)
+    if (!std::isfinite(bd[i])) return;
+  float w = bd[2] - bd[0], h = bd[3] - bd[1];
+  uint32_t owner = gc::entity_of(b, handle), pl = owner && (gc::rd(b, owner + 8) & 2) ? gc::player_of(b, owner) : 0;
+  if (!pl || w <= 0 || h <= 0 || w > 256 || h > 256) return;
+  float x = gc::rdf(b, owner + 0x8EC), y = gc::rdf(b, owner + 0x8F0);
+  uint32_t gen = bh::g_stage_gen.load(std::memory_order_relaxed);
+  AcquireSRWLockExclusive(&g_bh_guard_lk);
+  BehaviourGuard* e = nullptr;
+  for (BehaviourGuard& g : g_bh_guard)
+    if (g.owner == owner || (!e && (!g.owner || g.gen != gen))) e = &g;
+  if (e) *e = {owner, gen, {bd[0] - x, bd[1] - y, bd[2] - x, bd[3] - y}, gc::rd(b, pl + 0x250) ? -1 : 1};
+  ReleaseSRWLockExclusive(&g_bh_guard_lk);
+}
+static bool behaviour_game_guard_box(uint8_t* b, uint32_t p, double out[4]) {
+  uint32_t pl = (gc::rd(b, p + 8) & 2) ? gc::player_of(b, p) : 0;
+  if (!pl || gc::rd(b, pl + 0x2F0) >= 2) return false;   // (no guard hand now)
+  uint32_t gen = bh::g_stage_gen.load(std::memory_order_relaxed);
+  BehaviourGuard g = {};
+  AcquireSRWLockShared(&g_bh_guard_lk);
+  for (const BehaviourGuard& e : g_bh_guard)
+    if (e.owner == p && e.gen == gen) g = e;
+  ReleaseSRWLockShared(&g_bh_guard_lk);
+  if (!g.owner) return false;
+  float r[4] = {g.rel[0], g.rel[1], g.rel[2], g.rel[3]};
+  if ((gc::rd(b, pl + 0x250) ? -1 : 1) != g.dir) {   // (turned since: mirrored, as held_shield_bounds)
+    float l = r[0];
+    r[0] = -r[2], r[2] = -l;
+  }
+  float x = gc::rdf(b, p + 0x8EC), y = gc::rdf(b, p + 0x8F0);
+  if (!std::isfinite(x) || !std::isfinite(y)) return false;
+  out[0] = r[0] + x, out[1] = r[1] + y, out[2] = r[2] + x, out[3] = r[3] + y;
+  return true;
+}
+// Enemy centres: each enemy shape's own centre getter at its registration, inside the collision lock (shieldrod.h's
+// target_shape / observe_target / closest_enemy), seen in the last 250 ms
+struct BehaviourTarget {
+  uint32_t handle;
+  float x, y;
+  uint64_t seen;
+};
+static BehaviourTarget g_bh_targets[512];
+static SRWLOCK g_bh_target_lk = SRWLOCK_INIT;   // (a leaf lock: taken under the collision lock)
+static void behaviour_target_seen(uint8_t* b, uint32_t handle, float x, float y) {
+  uint32_t o = gc::entity_of(b, handle);
+  if (!o || !(gc::rd(b, o + 8) & 4) || (gc::rd(b, o + 8) & 0x1A) || !std::isfinite(x) || !std::isfinite(y)) return;
+  uint64_t now = GetTickCount64();
+  AcquireSRWLockExclusive(&g_bh_target_lk);
+  BehaviourTarget* oldest = &g_bh_targets[0];
+  bool done = false;
+  for (int i = 0; i < 512 && !done; i++) {
+    BehaviourTarget& t = g_bh_targets[i];
+    if (t.handle == handle || !t.handle) t = {handle, x, y, now}, done = true;
+    else if (t.seen < oldest->seen) oldest = &t;
+  }
+  if (!done) *oldest = {handle, x, y, now};
+  ReleaseSRWLockExclusive(&g_bh_target_lk);
+}
+static bool behaviour_game_nearest_enemy(uint8_t* b, double x, double y, double r, uint32_t* enemy, double* ex,
+                                         double* ey) {
+  uint64_t now = GetTickCount64();
+  double best = r * r;
+  bool found = false;
+  AcquireSRWLockExclusive(&g_bh_target_lk);
+  for (BehaviourTarget& t : g_bh_targets) {
+    if (!t.handle || now - t.seen > 250) continue;
+    uint32_t o = gc::entity_of(b, t.handle);
+    if (!o || !(gc::rd(b, o + 8) & 4) || hubcore::rd8(b, o + 0x17)) {
+      t = {};
+      continue;
+    }
+    double d = (t.x - x) * (t.x - x) + (t.y - y) * (t.y - y);
+    if (std::isfinite(d) && d <= best) best = d, *ex = t.x, *ey = t.y, *enemy = o, found = true;
+  }
+  ReleaseSRWLockExclusive(&g_bh_target_lk);
+  return found;
+}
+// Familiars G3 (hod.enemy_boxes): bh_boxes.h's table, filled by behaviour_target_shape below; an enemy whose object is
+// gone, is not an enemy now or is dead (+0x17) is left out
+static bool behaviour_box_alive(uint8_t* b, uint32_t handle) {
+  uint32_t o = gc::entity_of(b, handle);
+  return o && (gc::rd(b, o + 8) & 4) && !(gc::rd(b, o + 8) & 0x1A) && !hubcore::rd8(b, o + 0x17);
+}
+static int behaviour_game_enemy_boxes(uint8_t* b, double x, double y, double hw, double hh, uint32_t only,
+                                      bh::EnemyBox* out, int max) {
+  if (max <= 0 || !std::isfinite(x) || !std::isfinite(y) || !(hw >= 0) || !(hh >= 0)) return 0;
+  uint32_t only_handle = 0;
+  if (only) {
+    if (!hubcore::guest_object(only) || !(only_handle = gc::rd(b, only + 4))) return 0;
+  }
+  bhbox::Box got[64];
+  int n = bhbox::query((float)x, (float)y, (float)hw, (float)hh, only_handle, GetTickCount64(), got, (std::min)(max, 64),
+                       [b](uint32_t h) { return behaviour_box_alive(b, h); });
+  for (int i = 0; i < n; i++) {
+    const bhbox::Box& s = got[i];
+    out[i] = {gc::entity_of(b, s.handle), s.bd.x0, s.bd.y0, s.bd.x1, s.bd.y1, (uint8_t)s.bd.kind, (uint8_t)s.guard, s.part};
+  }
+  return n;
+}
+// ---- the behaviour mods' own enemies (behaviour/bh_enemies.h; plan COTM_ENEMIES_BEHAVIOUR_PLAN.md parts A, B, F)
+// A declared enemy is a DLC module clone at a clone slot. Its exe stand-in's constructor 82250B78 (r3 the stand-in)
+// loads the module, calls its factory and keeps the module object at stand-in +62424 (ENEMY_AI.md "Stand-in fields");
+// every call into the module then goes through the module object's vtable (obj+0, 309 slots, ENEMY_DLLS layout).
+// After the constructor, an object whose vtable lies in a declared slot gets a copy of that vtable (one per
+// declaration, in the hub block "behaviour-enemies") whose s7 think (+28) is the hub thunk "behaviour"/"enemy_think";
+// every other slot keeps the module's own function. The thunk runs the declaring mod's think handlers beside the
+// template's think (after it) or instead of it; while the enemy is dying (stand-in +466) or the module asked to die
+// (+64) the template's think always runs (its death). Nothing in the module or the exe is written but the object's
+// own vtable pointer.
+// Parts B + F, spec v0.30: the copy's other slots become thunks only where the declaration needs them: s2 setup +8,
+// s3 activation +12, s32 died +128 (the moments setup, activate, died: when the declaration or its template has
+// field lines there), s103 +412 (bank: the name sits in the same block, after the copies). The setup and activate
+// lines run again at the object's first think (the constructor may call s2/s3 before the copy is given). Per object: the
+// death sequence (at the first think after its death starts: the dying event's ticks, during which the template's
+// think waits and the mod's think runs) and a hit absorb (the declaring mod's hurt answer: the template's hit flag
+// cleared before its next think, so its hit reaction never starts). Template lines, recipes and reads apply only while
+// the clone's think is the named template's (its rva and code words, checked when the copy is made). A mod that is
+// off: the template's own code only.
+// Parts C + D: preload lines are asked of the game (8248A690, the constructor's own preload of a request) right after
+// the constructor, for each new object; hod.enemy_shot appends a request to the module object's list +0x1C8 as the
+// templates do (cotm_common.h NewRequest / FillShot), which the exe fires at its next drain; shot lines: the shot
+// constructor 8248DB90 (r3 the exe wrapper, module object at +0x180) gives a declared shot's module object a vtable
+// copy (in the same block, at its declaration's place) whose s9 update (+36) is the thunk "behaviour"/"shot_think".
+static double& behaviour_f1(void* c);   // (the f1 register of a context: below)
+constexpr uint32_t kBhModuleObjAt = 62424, kBhVtSlots = 309, kBhVtBytes = 4 * kBhVtSlots, kBhThinkAt = 28;
+constexpr uint32_t kBhSetupAt = 8, kBhActivateAt = 12, kBhDiedAt = 128, kBhBankAt = 412;
+constexpr uint32_t kBhFnShotPreload = 0x8248A690;   // (category, id): one shot's resources (ENEMY_AI.md §2.2)
+constexpr int kBhEnemyCopies = 48;   // (48 x 1236 bytes of copies + 48 x 32 of bank names fit the hub's 64 KB block)
+constexpr uint32_t kBhBankBytes = 32, kBhEnemyBlock = kBhEnemyCopies * (kBhVtBytes + kBhBankBytes);
+static_assert(kBhEnemyCopies >= bh::kMaxEnemyDecls && kBhEnemyBlock <= 0x10000, "one copy and bank name per declaration");
+static_assert(sizeof(bh::EnemyOptions::bank) == kBhBankBytes, "the bank name's room");
+// Shot copies (2026-12-01, the scripted CotM crash): a shot module's vtable is longer than an enemy's (356 slots on the
+// DLL shot modules; the game deletes a shot through slot 355, its deleting destructor, and the contact path calls 310
+// and 351). The copy covers the template's whole vtable (vt_slots, template JSON; 356 for a shot without a template),
+// at most kBhShotVtMax slots, in two blocks of their own (24 declarations each: 48 x 1536 bytes don't fit one 64 KB
+// block). A vtable that looks longer than its copy (behaviour_vt_fits) gets no copy: the object keeps its own vtable.
+constexpr uint32_t kBhShotVtDefault = 356, kBhShotVtMax = 384, kBhShotCopyBytes = 4 * kBhShotVtMax;   // (gen_enemy_templates VT_SLOTS_MAX)
+constexpr int kBhShotsPerBlock = 24;
+constexpr uint32_t kBhShotBlock = (uint32_t)kBhShotsPerBlock * kBhShotCopyBytes;
+static_assert(2 * kBhShotsPerBlock >= bh::kMaxEnemyDecls && kBhShotBlock <= 0x10000, "one shot copy per declaration");
+// A declaration's copy length in bytes: an enemy's fixed 309 slots, a shot's template vt_slots (0: none known)
+static uint32_t behaviour_vt_bytes(const bh::EnemyDecl& decl) {
+  if (!decl.shot) return kBhVtBytes;
+  uint32_t n = decl.o.tmpl ? bhtmpl::kTemplates[decl.o.tmpl].vt_slots : kBhShotVtDefault;
+  return n && n <= kBhShotVtMax ? 4 * n : 0;
+}
+// Whether the vtable at vt ends within `bytes`: false when the word just past it points into the same module image at
+// or above the lowest of the vtable's own in-image function pointers (code: one more slot the copy would lack). The
+// vtables measured end with a word that is no code pointer; a template whose vt_slots is too small becomes a log line.
+static bool behaviour_vt_fits(uint8_t* b, uint32_t vt, uint32_t bytes) {
+  if (!hubcore::block_ok(b, vt, bytes + 4)) return false;
+  uint32_t img = vt & 0xFFF00000u, low = 0xFFFFFFFFu;
+  for (uint32_t k = 0; k < bytes; k += 4) {
+    uint32_t w = gc::rd(b, vt + k);
+    if ((w & 0xFFF00000u) == img && w > vt && w < low) low = w;   // (the image's code lies after its vtables)
+  }
+  uint32_t next = gc::rd(b, vt + bytes);
+  return low == 0xFFFFFFFFu || (next & 0xFFF00000u) != img || next < low;
+}
+static void behaviour_vt_short_log(const bh::EnemyDecl& decl, int d, uint32_t vt, uint32_t bytes) {
+  static volatile LONG said[bh::kMaxEnemyDecls];
+  if (d >= 0 && d < bh::kMaxEnemyDecls && !InterlockedExchange(&said[d], 1))
+    logf("behaviour: %s %s (slot %08X): its vtable %08X looks longer than the %u slots copied: no copy (the module's own "
+         "code; the template's vt_slots is wrong)", decl.shot ? "shot" : "enemy", decl.id, (unsigned)decl.slot,
+         (unsigned)vt, (unsigned)(bytes / 4));
+}
+struct BhEnemyCopy {
+  uint32_t orig_vt, copy, orig_think;   // (copy 0: none yet)
+  uint32_t orig_setup, orig_activate, orig_died;   // (the module's own s2, s3, s32)
+  bool tmpl_ok;   // no template named, or the clone's think is the named template's: its template lines apply
+  uint32_t orig_end_now;   // (shots whose template has an end_now slot: the module's own; 0 none)
+};
+static BhEnemyCopy g_bh_enemy_copy[bh::kMaxEnemyDecls];
+static SRWLOCK g_bh_enemy_lk = SRWLOCK_INIT;   // (g_bh_enemy_copy and g_bh_enemy_map)
+// module object -> stand-in and its per-object state (written by the constructor hook; each use checks stand-in
+// +62424 still names the object)
+constexpr int kBhEnemyMap = 512;
+struct BhEnemyState {
+  uint32_t obj, standin;
+  int32_t death_left;   // ticks left of its death sequence
+  bool death_asked;     // the dying event ran (once per object)
+  bool setup_done;      // the setup / activate lines ran at its first think
+  bool absorb;          // the next think clears the template's hit flag first
+  bool death_beside;    // (part E, B1) the dying answer's template = "beside"
+};
+static BhEnemyState g_bh_enemy_map[kBhEnemyMap];
+static bool behaviour_enemy_pair_ok(uint8_t* b, uint32_t obj, uint32_t standin) {
+  return obj && standin && hubcore::block_ok(b, standin + kBhModuleObjAt, 4) && gc::rd(b, standin + kBhModuleObjAt) == obj &&
+         (gc::rd(b, standin + 8) & 4);
+}
+static void behaviour_enemy_map_put(uint8_t* b, uint32_t obj, uint32_t standin) {   // (under g_bh_enemy_lk)
+  uint32_t h = (obj >> 2) * 2654435761u % kBhEnemyMap;
+  int pick = -1;
+  for (int i = 0; i < 16; i++) {
+    int s = (int)((h + (uint32_t)i) % kBhEnemyMap);
+    if (g_bh_enemy_map[s].obj == obj) {
+      pick = s;
+      break;
+    }
+    if (pick < 0 && (!g_bh_enemy_map[s].obj || !behaviour_enemy_pair_ok(b, g_bh_enemy_map[s].obj, g_bh_enemy_map[s].standin)))
+      pick = s;
+  }
+  if (pick < 0) pick = (int)(h % kBhEnemyMap);   // (16 live pairs in one run: the oldest guess is dropped)
+  g_bh_enemy_map[pick] = {obj, standin, 0, false, false, false};   // (a constructor: a new enemy, its state anew)
+}
+// The live entry of obj, or -1 (under g_bh_enemy_lk, shared or exclusive)
+static int behaviour_enemy_map_find(uint8_t* b, uint32_t obj) {
+  uint32_t h = (obj >> 2) * 2654435761u % kBhEnemyMap;
+  for (int i = 0; i < 16; i++) {
+    int s = (int)((h + (uint32_t)i) % kBhEnemyMap);
+    if (g_bh_enemy_map[s].obj == obj) return behaviour_enemy_pair_ok(b, obj, g_bh_enemy_map[s].standin) ? s : -1;
+  }
+  return -1;
+}
+// The declaration whose vtable copy is vt (a module object's obj+0), or -1; its copy entry in *out (under g_bh_enemy_lk)
+static int behaviour_enemy_copy_of(uint32_t vt, BhEnemyCopy* out) {
+  for (int d = 0; d < bh::g_nenemy_decls && d < bh::kMaxEnemyDecls; d++)
+    if (g_bh_enemy_copy[d].copy && g_bh_enemy_copy[d].copy == vt) {
+      if (out) *out = g_bh_enemy_copy[d];
+      return d;
+    }
+  return -1;
+}
+static bool behaviour_enemy_mod_off(int d) {
+  return bh::g_enemy_decls[d].mod >= bh::g_nmods || bh::g_mods[bh::g_enemy_decls[d].mod]->mod.off.load();
+}
+// --- spec v0.30: field lines, the template match and the catalogued reads ------------------------------------------
+// A small access's own bytes (1-64): the aligned words at its two ends readable (one SEH read each). Not
+// hubcore::block_ok, which refuses fewer than 4 or more than 4096 bytes (the old floor_walker's 0x44A8-byte and the
+// 1-byte checks went through it and never wrote).
+static bool behaviour_field_ok(uint8_t* b, uint32_t a, uint32_t n) {
+  return n >= 1 && n <= 64 && !hubcore::off_limits(a, n) && hubcore::readable4(b, a & ~3u) &&
+         hubcore::readable4(b, (a + n - 1) & ~3u);
+}
+// Where field f's elements start in module object obj: obj, or the guest pointer at obj + f.pointer (read now; false
+// when it is 0 or can't be read)
+static bool behaviour_field_base(uint8_t* b, uint32_t obj, const bhtmpl::EnemyFieldGen& f, uint32_t* base) {
+  *base = obj;
+  if (f.pointer < 0) return true;
+  if (!behaviour_field_ok(b, obj + (uint32_t)f.pointer, 4)) return false;
+  *base = gc::rd(b, obj + (uint32_t)f.pointer);
+  return *base != 0;
+}
+static uint32_t behaviour_field_at(const bhtmpl::EnemyFieldGen& f, uint32_t base, int i) {
+  return f.array_count ? base + (uint32_t)i * f.stride + f.at : base + f.at + (uint32_t)i * bhtmpl::kTypeSize[f.type];
+}
+// An integer element's raw bits (zero-extended) and its value as its type reads it (signed types sign-extended)
+static uint32_t behaviour_field_raw(uint8_t* b, uint32_t a, uint8_t ty) {
+  uint32_t sz = bhtmpl::kTypeSize[ty];
+  return sz == 1 ? hubcore::rd8(b, a) : sz == 2 ? hubcore::rd16(b, a) : gc::rd(b, a);
+}
+static int64_t behaviour_field_int(uint32_t raw, uint8_t ty) {
+  switch (ty) {
+    case bhtmpl::FT_I8: return (int8_t)raw;
+    case bhtmpl::FT_I16: return (int16_t)raw;
+    case bhtmpl::FT_I32: return (int32_t)raw;
+    default: return raw;
+  }
+}
+static void behaviour_field_put(uint8_t* b, uint32_t a, uint8_t ty, uint32_t raw) {
+  uint32_t sz = bhtmpl::kTypeSize[ty];
+  if (sz == 1) hubcore::wr8(b, a, (uint8_t)raw);
+  else if (sz == 2) hubcore::wr16(b, a, (uint16_t)raw);
+  else gc::wr(b, a, raw);
+}
+// One line on module object obj (a template's, a recipe's or the mod's): set / or / clear one element at a time, a
+// byte copy as one write of the whole run, copy + k as one scalar write. An element whose bytes are refused skips the
+// rest of that line.
+static void behaviour_field_line(uint8_t* b, uint32_t obj, const bh::FieldLine& l) {
+  const bhtmpl::EnemyFieldGen& f = bhtmpl::kFields[l.field];
+  uint32_t base = 0, sz = bhtmpl::kTypeSize[f.type];
+  if (!behaviour_field_base(b, obj, f, &base)) return;
+  if (l.op == bhtmpl::FOP_COPY) {   // (whole non-array fields of the same type and count: the parser's rule)
+    const bhtmpl::EnemyFieldGen& s = bhtmpl::kFields[l.src];
+    uint32_t sbase = 0;
+    if (l.src >= bhtmpl::kNumFields || !behaviour_field_base(b, obj, s, &sbase)) return;
+    uint32_t da = base + f.at, sa = sbase + s.at, n = sz * f.count;
+    if (!l.nvals) {
+      if (behaviour_field_ok(b, da, n) && behaviour_field_ok(b, sa, n)) hubcore::gcopy(b, da, sa, n);
+      return;
+    }
+    if (!behaviour_field_ok(b, da, sz) || !behaviour_field_ok(b, sa, sz)) return;
+    if (f.type == bhtmpl::FT_F32) gc::wrf(b, da, (float)((double)gc::rdf(b, sa) + l.vals[0]));
+    else behaviour_field_put(b, da, f.type, (uint32_t)(behaviour_field_int(behaviour_field_raw(b, sa, s.type), s.type) + (int64_t)l.vals[0]));
+    return;
+  }
+  for (int i = l.first; i <= l.last; i++) {
+    uint32_t a = behaviour_field_at(f, base, i);
+    if (!behaviour_field_ok(b, a, sz)) return;
+    double v = l.nvals > 1 ? l.vals[i - l.first] : l.vals[0];
+    if (f.type == bhtmpl::FT_F32) {
+      gc::wrf(b, a, (float)v);
+      continue;
+    }
+    uint32_t x = (uint32_t)(int64_t)v;
+    if (l.op == bhtmpl::FOP_OR) x = behaviour_field_raw(b, a, f.type) | x;
+    else if (l.op == bhtmpl::FOP_CLEAR) x = behaviour_field_raw(b, a, f.type) & ~x;
+    behaviour_field_put(b, a, f.type, x);
+  }
+}
+static bool behaviour_field_runs(const bh::FieldLine& l, uint8_t moment, uint8_t side) {
+  return l.moment == moment && (side == bhtmpl::FS_BOTH || l.side == bhtmpl::FS_BOTH || l.side == side);
+}
+// Whether declaration d has lines at moment (its template's own lines included): the thunk choice
+static bool behaviour_fields_have(const bh::EnemyDecl& d, uint8_t moment) {
+  if (d.o.tmpl) {
+    const bhtmpl::EnemyTemplateGen& T = bhtmpl::kTemplates[d.o.tmpl];
+    for (int i = T.first_line; i < T.first_line + T.nlines; i++)
+      if (bhtmpl::kLines[i].moment == moment) return true;
+  }
+  for (int i = 0; i < d.nfields && i < bh::kMaxFieldLines; i++)
+    if (d.fields[i].moment == moment) return true;
+  return false;
+}
+// apply_fields (spec v0.30 C): the lines of one moment (and side) on declaration d's module object obj: the template's
+// own lines first (only while it matches), then the mod's in markup order (a template field's only while it matches;
+// base-catalogue lines always). Nothing while the mod is off. Lock-free: the lines are fixed after load.
+static void behaviour_apply_fields(uint8_t* b, uint32_t obj, int d, bool tmpl_ok, uint8_t moment, uint8_t side) {
+  if (d < 0 || d >= bh::g_nenemy_decls || behaviour_enemy_mod_off(d)) return;
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  if (decl.o.tmpl && tmpl_ok) {
+    const bhtmpl::EnemyTemplateGen& T = bhtmpl::kTemplates[decl.o.tmpl];
+    for (int i = T.first_line; i < T.first_line + T.nlines; i++)
+      if (behaviour_field_runs(bhtmpl::kLines[i], moment, side)) behaviour_field_line(b, obj, bhtmpl::kLines[i]);
+  }
+  for (int i = 0; i < decl.nfields && i < bh::kMaxFieldLines; i++) {
+    const bh::FieldLine& l = decl.fields[i];
+    if (!behaviour_field_runs(l, moment, side)) continue;
+    if (!tmpl_ok && (!bh::field_is_base(l.field) || (l.op == bhtmpl::FOP_COPY && !bh::field_is_base(l.src)))) continue;
+    behaviour_field_line(b, obj, l);
+  }
+}
+// A shot's recipe (spec v0.30 E): its lines on module object obj, in order
+static void behaviour_run_recipe(uint8_t* b, uint32_t obj, int r) {
+  if (r < 0 || r >= bhtmpl::kNumRecipes) return;
+  const bhtmpl::EnemyRecipeGen& R = bhtmpl::kRecipes[r];
+  for (int i = R.first_line; i < R.first_line + R.nlines && i < bhtmpl::kNumLines; i++) behaviour_field_line(b, obj, bhtmpl::kLines[i]);
+}
+// Template t matches a clone at slot whose think (s7; a shot's s9 update) is at guest address think: the think at the
+// template's rva and its first 8 code words the template's (each lis/addis, opcode 15, compared without its
+// immediate: the loader relocates those). *why: 1 another rva, 2 other words.
+static bool behaviour_tmpl_match(uint8_t* b, uint32_t slot, uint32_t think, int t, int* why) {
+  const bhtmpl::EnemyTemplateGen& T = bhtmpl::kTemplates[t];
+  *why = 1;
+  if (think - slot != T.think) return false;
+  *why = 2;
+  if (!hubcore::block_ok(b, think, 32)) return false;
+  for (int i = 0; i < 8; i++) {
+    uint32_t want = T.words[i], m = (want >> 26) == 15 ? 0xFFFF0000u : 0xFFFFFFFFu;
+    if ((gc::rd(b, think + 4u * (uint32_t)i) & m) != (want & m)) return false;
+  }
+  *why = 0;
+  return true;
+}
+static void behaviour_tmpl_mismatch_log(const char* what, const bh::EnemyDecl& decl, uint32_t think, int why) {
+  const bhtmpl::EnemyTemplateGen& T = bhtmpl::kTemplates[decl.o.tmpl];
+  if (why == 1)
+    logf("behaviour: %s %s: its think is at +%X, not template %s's (+%X): its template lines, recipes and reads are off",
+         what, decl.id, (unsigned)(think - decl.slot), T.name, (unsigned)T.think);
+  else
+    logf("behaviour: %s %s: its think's code is not template %s's: its template lines, recipes and reads are off", what,
+         decl.id, T.name);
+}
+// A catalogued read (spec v0.30 D, bh_fields.h tmpl_field_code) on declaration d's module object obj: a field of its
+// template (while it matches) or base (a shot's: only while its template matches), or a sign. false: nil.
+static bool behaviour_tmpl_field_read(uint8_t* b, uint32_t obj, int d, bool tmpl_ok, int code, double* out) {
+  if (!bh::tmpl_field_code_ok(code) || d < 0 || d >= bh::g_nenemy_decls) return false;
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  int row = (code - bh::kTmplFieldCode) / 64, elem = (code - bh::kTmplFieldCode) % 64, r = -1;
+  bool sign = row >= bhtmpl::kNumFields;
+  if (sign) {
+    const bhtmpl::EnemySignGen& S = bhtmpl::kSigns[row - bhtmpl::kNumFields];
+    if (!decl.o.tmpl || S.tmpl != decl.o.tmpl || !tmpl_ok) return false;
+    r = S.field;
+  } else {
+    const char* name = bhtmpl::kFields[row].name;
+    r = bh::field_row_in(decl.o.tmpl, decl.shot ? bhtmpl::kBaseShot : bhtmpl::kBaseEnemy, name, strlen(name));
+    if (r < 0 || ((decl.shot || !bh::field_is_base(r)) && (!decl.o.tmpl || !tmpl_ok))) return false;
+  }
+  const bhtmpl::EnemyFieldGen& f = bhtmpl::kFields[r];
+  if (elem >= (f.array_count ? f.array_count : f.count)) return false;
+  uint32_t base = 0, sz = bhtmpl::kTypeSize[f.type];
+  if (!behaviour_field_base(b, obj, f, &base)) return false;
+  uint32_t a = behaviour_field_at(f, base, elem);
+  if (!behaviour_field_ok(b, a, sz)) return false;
+  double v = f.type == bhtmpl::FT_F32 ? (double)gc::rdf(b, a) : (double)behaviour_field_int(behaviour_field_raw(b, a, f.type), f.type);
+  *out = sign ? (v < 0 ? -1 : 1) : v;
+  return true;
+}
+static bool behaviour_enemies_when() { return bh::g_nenemy_decls > 0; }
+// 82250B78 after: the stand-in's module object gets the declaration's vtable copy (made or checked here)
+static void behaviour_standin_made(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t standin = (uint32_t)reg(c, 3);
+  next(c, b);
+  if (!standin || !hubcore::block_ok(b, standin + kBhModuleObjAt, 4)) return;
+  uint32_t obj = gc::rd(b, standin + kBhModuleObjAt);
+  if (!obj || !hubcore::block_ok(b, obj, 0x44)) return;
+  uint32_t vt = gc::rd(b, obj);
+  int d = bh::enemy_decl_of_addr(vt);
+  if (d < 0 || d >= kBhEnemyCopies || bh::g_enemy_decls[d].shot) return;
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  uint16_t opts = decl.o.opts;
+  bool want_setup = behaviour_fields_have(decl, bhtmpl::FM_SETUP), want_activate = behaviour_fields_have(decl, bhtmpl::FM_ACTIVATE),
+       want_died = behaviour_fields_have(decl, bhtmpl::FM_DIED);
+  uint32_t think = hub::thunk("behaviour", "enemy_think");
+  uint32_t setup = want_setup ? hub::thunk("behaviour", "enemy_setup") : 0;
+  uint32_t activate = want_activate ? hub::thunk("behaviour", "enemy_activate") : 0;
+  uint32_t died = want_died ? hub::thunk("behaviour", "enemy_died") : 0;
+  uint32_t bank = (opts & bh::EOPT_BANK) ? hub::thunk("behaviour", "enemy_bank") : 0;
+  if (!think || !hubcore::block_ok(b, vt, kBhVtBytes)) return;
+  if ((want_setup && !setup) || (want_activate && !activate) || (want_died && !died) || ((opts & bh::EOPT_BANK) && !bank))
+    return;   // (a thunk a moment needs is missing: no copy, the template's own code)
+  if (!behaviour_vt_fits(b, vt, kBhVtBytes)) return behaviour_vt_short_log(decl, d, vt, kBhVtBytes);
+  uint32_t block = hub::block("behaviour-enemies", kBhEnemyBlock, c, b);
+  if (!block || block == hub::kRefused) return;
+  uint32_t copy = block + (uint32_t)d * kBhVtBytes, orig_think = gc::rd(b, vt + kBhThinkAt);
+  AcquireSRWLockExclusive(&g_bh_enemy_lk);
+  BhEnemyCopy& e = g_bh_enemy_copy[d];
+  bool ok = true;
+  // (made at the first object; made again when the module's vtable changed, e.g. another module in that slot)
+  if (!e.copy || e.orig_vt != vt || e.orig_think != orig_think || gc::rd(b, copy) != gc::rd(b, vt)) {
+    ok = orig_think && orig_think != think && hubcore::gcopy(b, copy, vt, kBhVtBytes);
+    if (ok) {
+      BhEnemyCopy n = {vt, copy, orig_think, gc::rd(b, vt + kBhSetupAt), gc::rd(b, vt + kBhActivateAt),
+                       gc::rd(b, vt + kBhDiedAt), true};
+      int why = 0;
+      if (decl.o.tmpl) n.tmpl_ok = behaviour_tmpl_match(b, decl.slot, orig_think, decl.o.tmpl, &why);
+      gc::wr(b, copy + kBhThinkAt, think);
+      if (setup) gc::wr(b, copy + kBhSetupAt, setup);
+      if (activate) gc::wr(b, copy + kBhActivateAt, activate);
+      if (died) gc::wr(b, copy + kBhDiedAt, died);
+      if (bank) {   // (the name, NUL-padded, in the block after the copies)
+        uint32_t name = block + (uint32_t)kBhEnemyCopies * kBhVtBytes + (uint32_t)d * kBhBankBytes;
+        for (uint32_t i = 0; i < kBhBankBytes; i++) hubcore::wr8(b, name + i, (uint8_t)decl.o.bank[i]);
+        gc::wr(b, copy + kBhBankAt, bank);
+      }
+      bool first = !e.copy;
+      e = n;
+      if (first) {
+        logf("behaviour: enemy %s (slot %08X) gets the think thunk (vtable %08X copied to %08X; options %04X, %d field "
+             "lines)", decl.id, (unsigned)decl.slot, (unsigned)vt, (unsigned)copy, (unsigned)opts, decl.nfields);
+        if (!n.tmpl_ok) behaviour_tmpl_mismatch_log("enemy", decl, orig_think, why);
+      }
+    }   // (a failed rebuild keeps the last good copy: objects already given it keep a think)
+  }
+  if (ok) {
+    behaviour_enemy_map_put(b, obj, standin);
+    gc::wr(b, obj, copy);
+  }
+  ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+  // the preload lines (part C): the game's own per-request preload (the constructor's drain calls it for the
+  // template's requests after s1, before this hook; ours follow at once, on the same worker, for each new enemy)
+  if (ok && decl.npreload && !behaviour_enemy_mod_off(d)) {
+    static volatile LONG s_logged[bh::kMaxEnemyDecls];
+    int done = 0;
+    for (int k = 0; k < decl.npreload && k < bh::kMaxPreloads; k++) {
+      uint64_t a[2] = {decl.preload[k].category, decl.preload[k].id};
+      done += hub::call(c, b, kBhFnShotPreload, a, 2) ? 1 : 0;
+    }
+    if (!InterlockedExchange(&s_logged[d], 1))
+      logf("behaviour: enemy %s: %d of %d shot preloads asked", decl.id, done, decl.npreload);
+  }
+}
+// A copy thunk's object (r3): its declaration and copy entry, or -1
+static int behaviour_enemy_thunk_of(uint8_t* b, uint32_t obj, BhEnemyCopy* cp) {
+  if (!obj || !hubcore::block_ok(b, obj, 0x44)) return -1;
+  AcquireSRWLockShared(&g_bh_enemy_lk);
+  int d = behaviour_enemy_copy_of(gc::rd(b, obj), cp);
+  ReleaseSRWLockShared(&g_bh_enemy_lk);
+  return d;
+}
+// The module's own function of a copied slot, with the caller's r3-r6 and f1 (r3 back)
+static void behaviour_enemy_pass(void* c, uint8_t* b, uint32_t fn) {
+  uint64_t args[4] = {reg(c, 3), reg(c, 4), reg(c, 5), reg(c, 6)}, r3 = 0;
+  double f1 = behaviour_f1(c);
+  if (fn && hub::call(c, b, fn, args, 4, &r3, &f1)) reg(c, 3) = r3;
+}
+// s2 setup (r3 module object): the module's own, then the setup lines
+static void behaviour_enemy_setup(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3);
+  BhEnemyCopy cp{};
+  int d = behaviour_enemy_thunk_of(b, obj, &cp);
+  if (d < 0) return;
+  behaviour_enemy_pass(c, b, cp.orig_setup);
+  behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_SETUP, bhtmpl::FS_BOTH);
+}
+// s3 activation (r3 module object): the module's own, then the activate lines
+static void behaviour_enemy_activate(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3);
+  BhEnemyCopy cp{};
+  int d = behaviour_enemy_thunk_of(b, obj, &cp);
+  if (d < 0) return;
+  behaviour_enemy_pass(c, b, cp.orig_activate);
+  behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_ACTIVATE, bhtmpl::FS_BOTH);
+}
+// s32 died (r3 module object, r4 the box): the died lines before and after the module's own
+static void behaviour_enemy_died(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3);
+  BhEnemyCopy cp{};
+  int d = behaviour_enemy_thunk_of(b, obj, &cp);
+  if (d < 0) return;
+  behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_DIED, bhtmpl::FS_BEFORE);
+  behaviour_enemy_pass(c, b, cp.orig_died);
+  behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_DIED, bhtmpl::FS_AFTER);
+}
+// s103 (r3 module object) -> r3 the sound bank's name (a guest string in the block)
+static void behaviour_enemy_bank(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3);
+  BhEnemyCopy cp{};
+  int d = behaviour_enemy_thunk_of(b, obj, &cp);
+  uint32_t block = d >= 0 ? cp.copy - (uint32_t)d * kBhVtBytes : 0;   // (the copies sit at the block's start)
+  reg(c, 3) = d >= 0 ? block + (uint32_t)kBhEnemyCopies * kBhVtBytes + (uint32_t)d * kBhBankBytes : 0;
+}
+// The think thunk (r3 module object, f1 dt): the template's think (beside, or while dying), the mod's handlers; the
+// death sequence and the hit absorb (parts B, F)
+// Spec v0.30: the after_think lines (the Bat template's sprite position sync is bat.json's own line) run after the
+// mod's think when the template's think didn't run that frame (instead, or a death sequence)
+// Part E (B1): a death sequence with the template beside: its think (its death: gauge, chest, clear) each frame, as the
+// compiled Cerberus runs Legion's update from its death on (cerbs_module.cpp slot 7): the death_beside lines before
+// and after it, then its requests cut to the enemy's preload lines' shots (own_shots_only); the mod's think then runs
+// after it (its velocity wins: the enemy stays where the script holds it)
+static void behaviour_enemy_death_beside(void* c, uint8_t* b, uint32_t obj, int di, const BhEnemyCopy& cp) {
+  const bh::EnemyDecl& d = bh::g_enemy_decls[di];
+  behaviour_apply_fields(b, obj, di, cp.tmpl_ok, bhtmpl::FM_DEATH_BESIDE, bhtmpl::FS_BEFORE);
+  uint64_t args[1] = {obj};
+  double f1 = behaviour_f1(c);
+  hub::call(c, b, cp.orig_think, args, 1, nullptr, &f1);
+  behaviour_apply_fields(b, obj, di, cp.tmpl_ok, bhtmpl::FM_DEATH_BESIDE, bhtmpl::FS_AFTER);
+  if (!(d.o.opts & bh::EOPT_OWN_SHOTS_ONLY) || !d.o.tmpl || !cp.tmpl_ok || !hubcore::block_ok(b, obj + 0x1C8, 16)) return;
+  uint32_t rb = gc::rd(b, obj + 0x1CC), re = gc::rd(b, obj + 0x1D0);
+  constexpr uint32_t kReq = 0x3C;
+  if (!rb || re <= rb || re - rb > 256 * kReq || (re - rb) % kReq || !hubcore::block_ok(b, rb, re - rb)) return;
+  uint32_t keep = rb;
+  for (uint32_t r = rb; r < re; r += kReq) {
+    uint32_t cat = gc::rd(b, r + 0x10), id = gc::rd(b, r + 0x14);
+    bool own = false;
+    for (int i = 0; i < d.npreload && !own; i++) own = d.preload[i].category == cat && d.preload[i].id == id;
+    if (!own) continue;
+    if (keep != r) hubcore::gcopy(b, keep, r, kReq);
+    keep += kReq;
+  }
+  if (keep != re) gc::wr(b, obj + 0x1D0, keep);
+}
+static void behaviour_enemy_think(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3), standin = 0;
+  if (!obj || !hubcore::block_ok(b, obj, 0x44)) return;
+  BhEnemyCopy cp{};
+  AcquireSRWLockShared(&g_bh_enemy_lk);
+  int d = behaviour_enemy_copy_of(gc::rd(b, obj), &cp), s = d >= 0 ? behaviour_enemy_map_find(b, obj) : -1;
+  if (s >= 0) standin = g_bh_enemy_map[s].standin;
+  ReleaseSRWLockShared(&g_bh_enemy_lk);
+  if (d < 0 || !cp.orig_think) return;   // (not one of ours: cannot happen, the copy is only ever given with its entry)
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  double dt = behaviour_f1(c);
+  bool dying = !standin || hubcore::rd8(b, standin + 466) || hubcore::rd8(b, obj + 64);
+  bool off = behaviour_enemy_mod_off(d);
+  bool first = false, absorb = false, ask = false, beside = false;
+  int32_t left = 0;
+  if (standin && !off) {
+    AcquireSRWLockExclusive(&g_bh_enemy_lk);
+    if ((s = behaviour_enemy_map_find(b, obj)) >= 0) {
+      BhEnemyState& st = g_bh_enemy_map[s];
+      first = !st.setup_done, st.setup_done = true;
+      absorb = st.absorb, st.absorb = false;
+      if (dying) ask = !st.death_asked, st.death_asked = true, left = st.death_left, beside = st.death_beside;
+    }
+    ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+  }
+  if (first) {
+    behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_SETUP, bhtmpl::FS_BOTH);
+    behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_ACTIVATE, bhtmpl::FS_BOTH);
+  }
+  uint32_t hit_flag = decl.o.tmpl ? bhtmpl::kTemplates[decl.o.tmpl].hit_flag : 0;
+  if (absorb && !dying && cp.tmpl_ok && hit_flag && behaviour_field_ok(b, obj + hit_flag, 1)) hubcore::wr8(b, obj + hit_flag, 0);
+  if (!(dt > 0 && dt <= .25)) dt = 1.0 / 60;   // (the handlers' dt; the template gets the game's own f1)
+  if (ask) {   // (its death just started: the death_start lines, then the mod's answer)
+    behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_DEATH_START, bhtmpl::FS_BOTH);
+    int n;
+    bool bs = false;
+    {
+      bh::GameScope scope(c, b);
+      n = bh::ev_enemy_dying(standin, d, &bs);
+    }
+    AcquireSRWLockExclusive(&g_bh_enemy_lk);
+    if ((s = behaviour_enemy_map_find(b, obj)) >= 0) g_bh_enemy_map[s].death_left = n, g_bh_enemy_map[s].death_beside = bs;
+    ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+    left = n;
+    beside = bs;
+  }
+  if (dying && left > 0 && !off) {   // (the sequence: the mod's think, not the template's (unless beside), `left` frames)
+    if (beside) behaviour_enemy_death_beside(c, b, obj, d, cp);
+    {
+      bh::GameScope scope(c, b);
+      bh::ev_enemy_think(standin, d, dt);
+    }
+    if (decl.instead || !beside) behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_AFTER_THINK, bhtmpl::FS_BOTH);
+    AcquireSRWLockExclusive(&g_bh_enemy_lk);
+    if ((s = behaviour_enemy_map_find(b, obj)) >= 0 && g_bh_enemy_map[s].death_left > 0) g_bh_enemy_map[s].death_left--;
+    ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+    return;
+  }
+  if (dying && beside && !off) {   // (after a beside sequence: the template's death stays wrapped while it runs, as the
+                                   //  compiled boss keeps hiding the layers and cutting the requests while dead)
+    behaviour_enemy_death_beside(c, b, obj, d, cp);
+  } else if (dying || off || !decl.instead) {
+    uint64_t args[1] = {obj};
+    double f1 = behaviour_f1(c);
+    hub::call(c, b, cp.orig_think, args, 1, nullptr, &f1);
+  }
+  if (dying || off) return;
+  {
+    bh::GameScope scope(c, b);   // (its handlers may probe the stage and play sounds)
+    bh::ev_enemy_think(standin, d, dt);
+  }
+  if (decl.instead) behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_AFTER_THINK, bhtmpl::FS_BOTH);
+}
+// A declared enemy's state for the hurt hook and the fields: its map entry's (under g_bh_enemy_lk)
+static int behaviour_enemy_state_of(uint8_t* b, uint32_t standin) {
+  if (!hubcore::block_ok(b, standin + kBhModuleObjAt, 4)) return -1;
+  uint32_t obj = gc::rd(b, standin + kBhModuleObjAt);
+  return obj ? behaviour_enemy_map_find(b, obj) : -1;
+}
+// The hurt answer's absorb (the declaring mod's, ev_hurt): the next think clears the template's hit flag first
+static void behaviour_enemy_absorb(uint8_t* b, uint32_t standin) {
+  AcquireSRWLockExclusive(&g_bh_enemy_lk);
+  int s = behaviour_enemy_state_of(b, standin);
+  if (s >= 0) g_bh_enemy_map[s].absorb = true;
+  ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+}
+// The bridge's enemy reads and writes (bh_game.h EnemyField / EnemyOp): the stand-in's base-class fields
+static int behaviour_game_enemy_decl(uint8_t* b, uint32_t standin) {
+  if (!hubcore::block_ok(b, standin + kBhModuleObjAt, 4) || !(gc::rd(b, standin + 8) & 4)) return -1;
+  uint32_t obj = gc::rd(b, standin + kBhModuleObjAt);
+  if (!obj || !hubcore::block_ok(b, obj, 4)) return -1;
+  AcquireSRWLockShared(&g_bh_enemy_lk);
+  int d = behaviour_enemy_copy_of(gc::rd(b, obj), nullptr);
+  ReleaseSRWLockShared(&g_bh_enemy_lk);
+  return d >= 0 && !bh::g_enemy_decls[d].shot ? d : -1;
+}
+static bool behaviour_game_enemy_field(uint8_t* b, uint32_t e, int field, double* out) {
+  if (!hubcore::block_ok(b, e, 0x1D4) || !(gc::rd(b, e + 8) & 4)) return false;   // (not an enemy object any more)
+  if (field >= bh::kTmplFieldCode) {   // (spec v0.30 D: a catalogued field of a declared enemy)
+    int d = behaviour_game_enemy_decl(b, e);
+    uint32_t obj = d >= 0 ? gc::rd(b, e + kBhModuleObjAt) : 0;
+    BhEnemyCopy cp{};
+    AcquireSRWLockShared(&g_bh_enemy_lk);
+    bool mine = obj && behaviour_enemy_copy_of(gc::rd(b, obj), &cp) == d;
+    ReleaseSRWLockShared(&g_bh_enemy_lk);
+    return mine && behaviour_tmpl_field_read(b, obj, d, cp.tmpl_ok, field, out);
+  }
+  switch (field) {
+    case bh::EF_X: return *out = gc::rdf(b, e + 88), true;
+    case bh::EF_Y: return *out = gc::rdf(b, e + 92), true;
+    case bh::EF_VX: return *out = gc::rdf(b, e + 128), true;
+    case bh::EF_VY: return *out = gc::rdf(b, e + 132), true;
+    case bh::EF_FACING: return *out = gc::rdf(b, e + 120) < 0 ? -1 : 1, true;
+    case bh::EF_HP: return *out = gc::rdf(b, e + 152), true;
+    case bh::EF_HP_MAX: return *out = gc::rdf(b, e + 156), true;
+    case bh::EF_ALIVE: return *out = !hubcore::rd8(b, e + 466) && gc::rdf(b, e + 152) > 0 ? 1 : 0, true;
+    case bh::EF_TARGET_X: return *out = gc::rdf(b, e + 96), true;
+    case bh::EF_TARGET_Y: return *out = gc::rdf(b, e + 100), true;
+    case bh::EF_DEATH_TICKS: {
+      AcquireSRWLockShared(&g_bh_enemy_lk);
+      int s = behaviour_enemy_state_of(b, e);
+      *out = s >= 0 ? g_bh_enemy_map[s].death_left : 0;
+      ReleaseSRWLockShared(&g_bh_enemy_lk);
+      return true;
+    }
+    case bh::EF_ON_FLOOR:
+    case bh::EF_WALL_LEFT:
+    case bh::EF_WALL_RIGHT: {   // (part E, F2: the module object's probe results)
+      if (behaviour_game_enemy_decl(b, e) < 0) return false;
+      uint32_t obj = gc::rd(b, e + kBhModuleObjAt), at = field == bh::EF_ON_FLOOR ? 0x258 : field == bh::EF_WALL_LEFT ? 0x260 : 0x264;
+      if (!hubcore::block_ok(b, obj + at, 4)) return false;
+      return *out = (double)(int32_t)gc::rd(b, obj + at), true;
+    }
+    default: return false;
+  }
+}
+static bool behaviour_game_enemy_op(uint8_t* b, uint32_t standin, int op, double x, double y) {
+  if (behaviour_game_enemy_decl(b, standin) < 0) return false;   // (declared enemies' module objects only)
+  uint32_t obj = gc::rd(b, standin + kBhModuleObjAt);
+  if (!hubcore::block_ok(b, obj, 0xB4)) return false;
+  switch (op) {
+    case bh::EO_MOVE: gc::wrf(b, obj + 0xAC, (float)x), gc::wrf(b, obj + 0xB0, (float)y); return true;
+    case bh::EO_KILL: hubcore::wr8(b, obj + 64, 1); return true;
+    case bh::EO_BOSS_START: hubcore::wr8(b, standin + 62, 1); return true;   // (part E, F1)
+    default: return false;
+  }
+}
+
+// hod.enemy_shot (part C): one 60-byte request at the end of the module object's list +0x1C8 (+0x1CC begin, +0x1D0
+// end, +0x1D4 capacity end), grown with the allocator and free the game writes into the template's module globals,
+// filled as the templates fill their own (tools/cotmmodule/src/cotm_common.h NewRequest, FillShot): the exe's drain
+// (82252A68, the stand-in's own update) fires it from the shot registry. Only from the enemy's own think (bh_game.h:
+// the engine checks the worker's `thinking`), so no other writer races the list.
+constexpr uint32_t kBhRequest = 0x3C, kBhRequestMax = 4096;
+static bool behaviour_game_enemy_shot(void* c, uint8_t* b, uint32_t standin, const bh::EnemyShotReq& r) {
+  int d = behaviour_game_enemy_decl(b, standin);
+  if (d < 0) return false;
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  uint32_t alloc_at = decl.o.tmpl ? bhtmpl::kTemplates[decl.o.tmpl].alloc : 0;
+  uint32_t obj = gc::rd(b, standin + kBhModuleObjAt);
+  BhEnemyCopy cp{};
+  AcquireSRWLockShared(&g_bh_enemy_lk);
+  bool mine = behaviour_enemy_copy_of(gc::rd(b, obj), &cp) == d;
+  ReleaseSRWLockShared(&g_bh_enemy_lk);
+  if (!mine || !cp.tmpl_ok || !alloc_at || !hubcore::block_ok(b, obj, 0x2CC) || !hubcore::block_ok(b, decl.slot + alloc_at, 8))
+    return false;   // (no template named, or the clone isn't its template: its allocator globals are unknown)
+  const uint32_t v = obj + 0x1C8;
+  uint32_t begin = gc::rd(b, v + 4), end = gc::rd(b, v + 8), cap = gc::rd(b, v + 0xC), at = 0;
+  if (begin && end >= begin && cap >= end + kBhRequest && hubcore::block_ok(b, end, kBhRequest)) {
+    at = end;
+  } else {
+    uint32_t size = begin && end > begin ? (end - begin) / kBhRequest : 0, count = size * 2 > 8 ? size * 2 : 8;
+    uint32_t alloc = gc::rd(b, decl.slot + alloc_at), release = gc::rd(b, decl.slot + alloc_at + 4);
+    if (!alloc || size > kBhRequestMax || (size && !hubcore::block_ok(b, begin, size * kBhRequest))) return false;
+    uint64_t a[1] = {count * kBhRequest}, r3 = 0;
+    if (!hub::call(c, b, alloc, a, 1, &r3)) return false;
+    uint32_t fresh = (uint32_t)r3;
+    if (!fresh || !hubcore::block_ok(b, fresh, count * kBhRequest)) return false;
+    if (size && !hubcore::gcopy(b, fresh, begin, size * kBhRequest)) return false;
+    if (begin && release) {
+      a[0] = begin;
+      hub::call(c, b, release, a, 1);
+    }
+    gc::wr(b, v + 4, fresh);
+    gc::wr(b, v + 0xC, fresh + count * kBhRequest);
+    at = fresh + size * kBhRequest;
+  }
+  for (uint32_t i = 0; i < kBhRequest; i += 4) gc::wr(b, at + i, 0);
+  gc::wrf(b, at + 0x00, (float)r.x);
+  gc::wrf(b, at + 0x04, (float)r.y);
+  gc::wr(b, at + 0x10, r.category);
+  gc::wr(b, at + 0x14, r.id);
+  gc::wr(b, at + 0x18, r.marker);
+  gc::wrf(b, at + 0x24, gc::rdf(b, obj + 0x1F0) * (float)r.power);
+  gc::wr(b, at + 0x28, r.attributes);
+  gc::wrf(b, at + 0x2C, gc::rdf(b, obj + 0x1E0));
+  hubcore::wr8(b, at + 0x30, 0);   // (the registry path: 8248DB90 with velocity and attack)
+  gc::wrf(b, at + 0x34, 65.536f * 18.0f);
+  uint32_t owner = gc::rd(b, obj + 0x2C8);
+  gc::wr(b, at + 0x38, owner && hubcore::block_ok(b, owner + 0x18, 4) ? gc::rd(b, owner + 0x18) : 0xFFFFFFFFu);
+  gc::wr(b, v + 8, at + kBhRequest);
+  return true;
+}
+
+// ---- the behaviour mods' own shots (plan part D): DLL shot module clones at a clone slot (shot lines). The shot
+// constructor 8248DB90 (r3 the exe wrapper, 0x1CC bytes) loads the shot module and keeps its module object at wrapper
+// +0x180 (ENEMY_AI.md §2.2, cotm_orb_spell.h); after it, a module object whose vtable lies in a declared shot slot gets
+// that declaration's vtable copy (the enemies' block and table, at its declaration's place) whose s9 update (+36) is
+// the thunk "behaviour"/"shot_think": the template's update beside (before the handlers) or not at all (instead; the
+// exe still moves the shot by its velocity), the mod's shot_think handlers. hod.shot_end: at its next think the
+// template's own end (legion_body: velocity 0, state +0x324 = 4, then its update, which destroys it).
+// Part D2: the skill factory's shots (82487EF8 -> the simple constructor 8248E1C8: same r3, same +0x180; the souls'
+// and the Lightning Orb's) get the same copy from a hub row after 8248E1C8. Template zombie_soul (the R. Zombie soul):
+// its end is velocity 0 and its timer +0x320 past its limit +0x32C at every think from then on (the template's update
+// ends and destroys it, cotm_orb_spell.h End); its "end now" s16 (+64) is the thunk "behaviour"/"shot_end_now", which
+// hod.shot_keep makes swallow the call (counted: the shot's `ends`, the compiled bomb's hit-while-flying).
+// hod.spawn_shot: the skill factory with the shot's owner handle (wrapper +0xA4), as the compiled orb's SpawnPiece.
+constexpr uint32_t kBhShotModuleAt = 0x180, kBhShotUpdateAt = 36, kBhShotWrapperBytes = 0x1CC;
+constexpr uint32_t kBhFnSkillFactory = 0x82487EF8;
+constexpr int kBhShotMap = 1024;
+struct BhShotState {
+  uint32_t obj, wrapper;
+  uint8_t end;   // 0 none, 1 asked (hod.shot_end), 2 done (the template's update only from then on)
+  bool keep;     // hod.shot_keep: the template's "end now" (s16) is swallowed
+  uint32_t ends; // how many it swallowed
+  uint8_t mode;  // (part E, S4) hod.shot_mode: 0 its line's, 1 beside, 2 instead
+  bool die;      // (part E, S3) hod.shot_end(s, "die"): legion_body's death spray (state 2)
+};
+static BhShotState g_bh_shot_map[kBhShotMap];   // (under g_bh_enemy_lk)
+static bool behaviour_shot_pair_ok(uint8_t* b, uint32_t obj, uint32_t wrapper) {
+  return obj && wrapper && hubcore::block_ok(b, wrapper, kBhShotWrapperBytes) &&
+         gc::rd(b, wrapper + kBhShotModuleAt) == obj && (gc::rd(b, wrapper + 8) & 0x38);
+}
+static void behaviour_shot_map_put(uint8_t* b, uint32_t obj, uint32_t wrapper) {   // (under g_bh_enemy_lk)
+  uint32_t h = (obj >> 2) * 2654435761u % kBhShotMap;
+  int pick = -1;
+  for (int i = 0; i < 16; i++) {
+    int s = (int)((h + (uint32_t)i) % kBhShotMap);
+    if (g_bh_shot_map[s].obj == obj) {
+      pick = s;
+      break;
+    }
+    if (pick < 0 && (!g_bh_shot_map[s].obj || !behaviour_shot_pair_ok(b, g_bh_shot_map[s].obj, g_bh_shot_map[s].wrapper)))
+      pick = s;
+  }
+  if (pick < 0) pick = (int)(h % kBhShotMap);
+  g_bh_shot_map[pick] = {obj, wrapper, 0};
+}
+static int behaviour_shot_map_find(uint8_t* b, uint32_t obj) {   // (under g_bh_enemy_lk)
+  uint32_t h = (obj >> 2) * 2654435761u % kBhShotMap;
+  for (int i = 0; i < 16; i++) {
+    int s = (int)((h + (uint32_t)i) % kBhShotMap);
+    if (g_bh_shot_map[s].obj == obj) return behaviour_shot_pair_ok(b, obj, g_bh_shot_map[s].wrapper) ? s : -1;
+  }
+  return -1;
+}
+static bool behaviour_shots_when() {
+  for (int i = 0; i < bh::g_nenemy_decls; i++)
+    if (bh::g_enemy_decls[i].shot) return true;
+  return false;
+}
+// 8248DB90 after: the wrapper's module object gets its declaration's vtable copy
+static void behaviour_shot_made(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t wrapper = (uint32_t)reg(c, 3);
+  next(c, b);
+  if (!wrapper || !hubcore::block_ok(b, wrapper, kBhShotWrapperBytes)) return;
+  uint32_t obj = gc::rd(b, wrapper + kBhShotModuleAt);
+  if (!obj || !hubcore::block_ok(b, obj, 0x44)) return;
+  uint32_t vt = gc::rd(b, obj);
+  int d = bh::enemy_decl_of_addr(vt);
+  if (d < 0 || d >= kBhEnemyCopies || !bh::g_enemy_decls[d].shot) return;
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  uint32_t think = hub::thunk("behaviour", "shot_think"), end_now = hub::thunk("behaviour", "shot_end_now");
+  uint32_t bytes = behaviour_vt_bytes(decl);
+  if (!think || !bytes || !hubcore::block_ok(b, vt, bytes)) return;
+  if (!behaviour_vt_fits(b, vt, bytes)) return behaviour_vt_short_log(decl, d, vt, bytes);
+  uint32_t block = hub::block(d < kBhShotsPerBlock ? "behaviour-shots" : "behaviour-shots-2", kBhShotBlock, c, b);
+  if (!block || block == hub::kRefused) return;
+  uint32_t copy = block + (uint32_t)(d % kBhShotsPerBlock) * kBhShotCopyBytes, orig = gc::rd(b, vt + kBhShotUpdateAt);
+  AcquireSRWLockExclusive(&g_bh_enemy_lk);
+  BhEnemyCopy& e = g_bh_enemy_copy[d];
+  bool ok = true;
+  if (!e.copy || e.orig_vt != vt || e.orig_think != orig || gc::rd(b, copy) != gc::rd(b, vt)) {
+    ok = orig && orig != think && hubcore::gcopy(b, copy, vt, bytes);
+    if (ok) {
+      BhEnemyCopy n = {vt, copy, orig, 0, 0, 0, true, 0};   // (orig_think: the module's own s9 update)
+      int why = 0;
+      if (decl.o.tmpl) n.tmpl_ok = behaviour_tmpl_match(b, decl.slot, orig, decl.o.tmpl, &why);
+      gc::wr(b, copy + kBhShotUpdateAt, think);
+      uint32_t en_at = decl.o.tmpl ? 4u * bhtmpl::kTemplates[decl.o.tmpl].end_now : 0;
+      if (en_at && en_at != kBhShotUpdateAt && en_at < bytes && n.tmpl_ok && end_now) {   // (its "end now": hod.shot_keep)
+        n.orig_end_now = gc::rd(b, vt + en_at);
+        if (n.orig_end_now && n.orig_end_now != end_now) gc::wr(b, copy + en_at, end_now);
+        else n.orig_end_now = 0;
+      }
+      bool first = !e.copy;
+      e = n;
+      if (first) {
+        logf("behaviour: shot %s (slot %08X) gets the shot think thunk (vtable %08X, %u slots, copied to %08X)", decl.id,
+             (unsigned)decl.slot, (unsigned)vt, (unsigned)(bytes / 4), (unsigned)copy);
+        if (!n.tmpl_ok) behaviour_tmpl_mismatch_log("shot", decl, orig, why);
+      }
+    }
+  }
+  if (ok) {
+    behaviour_shot_map_put(b, obj, wrapper);
+    gc::wr(b, obj, copy);
+  }
+  ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+}
+// The shot think thunk (r3 module object, f1 dt)
+static void behaviour_shot_think(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3), wrapper = 0;
+  if (!obj || !hubcore::block_ok(b, obj, 0x44)) return;
+  BhEnemyCopy cp{};
+  uint8_t end = 0, mode = 0;
+  bool die = false;
+  AcquireSRWLockExclusive(&g_bh_enemy_lk);
+  int d = behaviour_enemy_copy_of(gc::rd(b, obj), &cp), s = d >= 0 ? behaviour_shot_map_find(b, obj) : -1;
+  if (s >= 0) {
+    wrapper = g_bh_shot_map[s].wrapper, end = g_bh_shot_map[s].end, mode = g_bh_shot_map[s].mode, die = g_bh_shot_map[s].die;
+    if (end == 1) g_bh_shot_map[s].end = 2;
+  }
+  ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+  if (d < 0 || !cp.orig_think) return;
+  const bh::EnemyDecl& decl = bh::g_enemy_decls[d];
+  uint64_t args[1] = {obj};
+  double f1 = behaviour_f1(c), dt = f1;
+  if (end && decl.o.tmpl && cp.tmpl_ok) {   // (spec v0.30 E: the template's end / die recipe: once, or each think)
+    const bhtmpl::EnemyTemplateGen& T = bhtmpl::kTemplates[decl.o.tmpl];
+    int r = die ? T.recipe_die : T.recipe_end;
+    if (r >= 0 && (end == 1 || bhtmpl::kRecipes[r].each_think)) behaviour_run_recipe(b, obj, r);
+  }
+  bool off = behaviour_enemy_mod_off(d), spawning = bh::ts()->spawning;
+  // (while a hod.spawn_shot runs on this worker, the factory may run a new shot's update: no handlers then, and an
+  //  instead shot's template doesn't run either, as the compiled orb's pieces wait for their link)
+  bool instead = mode ? mode == 2 : decl.instead;
+  if (!wrapper || off || end || !instead) hub::call(c, b, cp.orig_think, args, 1, nullptr, &f1);
+  if (!wrapper || off || end || spawning) return;
+  if (!(dt > 0 && dt <= .25)) dt = 1.0 / 60;
+  bh::GameScope scope(c, b);
+  bh::ev_shot_think(wrapper, d, dt);
+}
+// The "end now" thunk (the template's end_now slot, zombie_soul's s16; r3 module object): swallowed while hod.shot_keep is on and the shot
+// is not ending, else the module's own
+static void behaviour_shot_end_now(void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3);
+  if (!obj || !hubcore::block_ok(b, obj, 0x44)) return;
+  BhEnemyCopy cp{};
+  bool swallow = false;
+  AcquireSRWLockExclusive(&g_bh_enemy_lk);
+  int d = behaviour_enemy_copy_of(gc::rd(b, obj), &cp), s = d >= 0 ? behaviour_shot_map_find(b, obj) : -1;
+  if (s >= 0 && g_bh_shot_map[s].keep && !g_bh_shot_map[s].end && !behaviour_enemy_mod_off(d)) {
+    swallow = true;
+    g_bh_shot_map[s].ends++;
+  }
+  ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+  if (swallow || d < 0 || !cp.orig_end_now) return;
+  uint64_t args[4] = {obj, reg(c, 4), reg(c, 5), reg(c, 6)};
+  double f1 = behaviour_f1(c);
+  hub::call(c, b, cp.orig_end_now, args, 4, nullptr, &f1);
+}
+// The bridge's shot reads and writes (bh_game.h ShotField / ShotOp): a declared shot's module object
+static uint32_t behaviour_shot_obj(uint8_t* b, uint32_t wrapper, int* d, BhEnemyCopy* cp) {
+  if (!hubcore::block_ok(b, wrapper, kBhShotWrapperBytes) || !(gc::rd(b, wrapper + 8) & 0x38)) return 0;
+  uint32_t obj = gc::rd(b, wrapper + kBhShotModuleAt);
+  if (!obj || !hubcore::block_ok(b, obj, 0x220)) return 0;
+  AcquireSRWLockShared(&g_bh_enemy_lk);
+  *d = behaviour_enemy_copy_of(gc::rd(b, obj), cp);
+  ReleaseSRWLockShared(&g_bh_enemy_lk);
+  return *d >= 0 && bh::g_enemy_decls[*d].shot ? obj : 0;
+}
+static int behaviour_game_shot_decl(uint8_t* b, uint32_t wrapper) {
+  int d = -1;
+  return behaviour_shot_obj(b, wrapper, &d, nullptr) ? d : -1;
+}
+static bool behaviour_game_shot_field(uint8_t* b, uint32_t wrapper, int field, double* out) {
+  int d = -1;
+  uint32_t obj = behaviour_shot_obj(b, wrapper, &d, nullptr);
+  if (!obj) return false;
+  switch (field) {
+    case bh::SF_X: return *out = gc::rdf(b, obj + 0x5C), true;
+    case bh::SF_Y: return *out = gc::rdf(b, obj + 0x60), true;
+    case bh::SF_VX: return *out = gc::rdf(b, obj + 0x64), true;
+    case bh::SF_VY: return *out = gc::rdf(b, obj + 0x68), true;
+    case bh::SF_MARKER: {   // (the wrapper's, which 8248DB90 writes from request +0x18 for every registry shot, the one
+                            //  the compiled Cerberus's orbs read, cotm_orb_spell.h EnemyRow; else the module's copy
+                            //  +0x21C: what a template's object keeps there is its own, never read first)
+      uint32_t m = gc::rd(b, wrapper + 0x170);
+      return *out = (double)(m ? m : gc::rd(b, obj + 0x21C)), true;
+    }
+    case bh::SF_OWNER: {
+      uint32_t e = gc::entity_of(b, gc::rd(b, wrapper + 0xA4));
+      *out = e && hubcore::block_ok(b, e, 0x1D4) && (gc::rd(b, e + 8) & 4) ? (double)e : 0;
+      return true;
+    }
+    case bh::SF_CASTER: {
+      uint32_t e = gc::entity_of(b, gc::rd(b, wrapper + 0xA4));
+      return *out = e && hubcore::block_ok(b, e, 0x10) ? (double)e : 0, true;
+    }
+    case bh::SF_LEVEL: return hubcore::block_ok(b, obj + 0x204, 1) ? (*out = hubcore::rd8(b, obj + 0x204), true) : false;
+    case bh::SF_STRUCK: {
+      uint32_t lo = gc::rd(b, wrapper + 0xB8), hi = gc::rd(b, wrapper + 0xBC), v = (lo * 0x9E3779B1u) ^ hi;
+      return *out = (!lo && !hi) ? 0 : (v ? v : 1), true;
+    }
+    case bh::SF_ENDS: {   // (a template with an end_now slot)
+      BhEnemyCopy cp{};
+      int dd = -1;
+      if (!behaviour_shot_obj(b, wrapper, &dd, &cp) || !cp.tmpl_ok || !cp.orig_end_now) return false;
+      AcquireSRWLockShared(&g_bh_enemy_lk);
+      int s = behaviour_shot_map_find(b, obj);
+      uint32_t n = s >= 0 && g_bh_shot_map[s].wrapper == wrapper ? g_bh_shot_map[s].ends : 0;
+      ReleaseSRWLockShared(&g_bh_enemy_lk);
+      return s >= 0 ? (*out = n, true) : false;
+    }
+    default: {   // (spec v0.30 D: a catalogued field or sign of the shot's template and base)
+      BhEnemyCopy cp{};
+      int dd = -1;
+      if (field < bh::kTmplFieldCode || !behaviour_shot_obj(b, wrapper, &dd, &cp)) return false;
+      return behaviour_tmpl_field_read(b, obj, dd, cp.tmpl_ok, field, out);
+    }
+  }
+}
+static bool behaviour_game_shot_op(uint8_t* b, uint32_t wrapper, int op, double x, double y) {
+  int d = -1;
+  BhEnemyCopy cp{};
+  uint32_t obj = behaviour_shot_obj(b, wrapper, &d, &cp);
+  if (!obj) return false;
+  switch (op) {
+    case bh::SO_MOVE: gc::wrf(b, obj + 0x64, (float)x), gc::wrf(b, obj + 0x68, (float)y); return true;
+    case bh::SO_PLACE: gc::wrf(b, obj + 0x5C, (float)x), gc::wrf(b, obj + 0x60, (float)y); return true;
+    case bh::SO_KEEP: {
+      if (!cp.tmpl_ok || !cp.orig_end_now) return false;   // (a template with an end_now slot)
+      AcquireSRWLockExclusive(&g_bh_enemy_lk);
+      int s = behaviour_shot_map_find(b, obj);
+      bool ok = s >= 0 && g_bh_shot_map[s].wrapper == wrapper;
+      if (ok) g_bh_shot_map[s].keep = x != 0;
+      ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+      return ok;
+    }
+    case bh::SO_END: {
+      uint8_t t = bh::g_enemy_decls[d].o.tmpl;   // (its template's end or die recipe only)
+      if (!t || !cp.tmpl_ok || (x != 0 ? bhtmpl::kTemplates[t].recipe_die : bhtmpl::kTemplates[t].recipe_end) < 0) return false;
+      AcquireSRWLockExclusive(&g_bh_enemy_lk);
+      int s = behaviour_shot_map_find(b, obj);
+      bool ok = s >= 0 && g_bh_shot_map[s].wrapper == wrapper && g_bh_shot_map[s].end == 0;
+      if (ok) g_bh_shot_map[s].end = 1, g_bh_shot_map[s].die = x != 0;
+      ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+      return ok;
+    }
+    case bh::SO_MODE: {   // (part E, S4)
+      if (!(x >= 0 && x <= 2)) return false;
+      AcquireSRWLockExclusive(&g_bh_enemy_lk);
+      int s = behaviour_shot_map_find(b, obj);
+      bool ok = s >= 0 && g_bh_shot_map[s].wrapper == wrapper;
+      if (ok) g_bh_shot_map[s].mode = (uint8_t)x;
+      ReleaseSRWLockExclusive(&g_bh_enemy_lk);
+      return ok;
+    }
+    default: return false;
+  }
+}
+
+// Part E (E1, E3): sprites. A layer (0x84 bytes): +0x00 animation, +0x10 speed, +0x1C apply, +0x28/+0x2B request
+// bytes, +0x29 shown, +0x30 2 = mirrored (u32), +0x38/+0x3C scale, +0x50 rotation, +0x54 time, +0x5C palette (u16)
+// (cotm_common.h SpriteRequest, cerbs_module.cpp, cotm_puppet_shot.h Draw).
+static void behaviour_layer_set(uint8_t* b, uint32_t l, const bh::SpriteSet& s, bool request) {
+  if (s.has & bh::SS_ANIM) {
+    if (request) {   // (the enemies' animation request, as the Bat's flight start)
+      gc::wr(b, l + 0x00, s.anim);
+      gc::wrf(b, l + 0x54, 0.0f);
+      hubcore::wr8(b, l + 0x2B, 1);
+      hubcore::wr8(b, l + 0x28, 0);
+      hubcore::wr8(b, l + 0x1C, 1);
+      gc::wrf(b, l + 0x10, 1.0f);
+    } else if (gc::rd(b, l + 0x00) != s.anim) {   // (the shots': only a change)
+      gc::wr(b, l + 0x00, s.anim);
+      hubcore::wr8(b, l + 0x1C, 1);
+      gc::wrf(b, l + 0x10, 1.0f);
+    }
+  }
+  if (s.has & bh::SS_SHOWN) hubcore::wr8(b, l + 0x29, s.shown ? 1 : 0);
+  if (s.has & bh::SS_FLIP) gc::wr(b, l + 0x30, s.flip ? 2 : 0);
+  if (s.has & bh::SS_PALETTE) hubcore::wr16(b, l + 0x5C, s.palette);
+  if (s.has & bh::SS_ROT) gc::wrf(b, l + 0x50, s.rot);
+  if (s.has & bh::SS_SX) gc::wrf(b, l + 0x38, s.sx);
+  if (s.has & bh::SS_SY) gc::wrf(b, l + 0x3C, s.sy);
+}
+static bool behaviour_game_enemy_sprite(uint8_t* b, uint32_t standin, const bh::SpriteSet& s) {
+  int d = behaviour_game_enemy_decl(b, standin);
+  if (d < 0) return false;
+  uint32_t obj = gc::rd(b, standin + kBhModuleObjAt);
+  BhEnemyCopy cp{};
+  AcquireSRWLockShared(&g_bh_enemy_lk);
+  bool mine = behaviour_enemy_copy_of(gc::rd(b, obj), &cp) == d;
+  ReleaseSRWLockShared(&g_bh_enemy_lk);
+  uint8_t t = bh::g_enemy_decls[d].o.tmpl;
+  int32_t sp = t ? bhtmpl::kTemplates[t].sprite : -1;   // (the template's sprite pointer: the Bat's sprite, Legion's layer 0)
+  if (!mine || !cp.tmpl_ok || sp < 0) return false;
+  uint32_t at = (uint32_t)sp;
+  if (!hubcore::block_ok(b, obj + at, 4)) return false;
+  uint32_t l = gc::rd(b, obj + at);
+  if (!l || !hubcore::block_ok(b, l, 0x84)) return false;
+  behaviour_layer_set(b, l, s, true);
+  return true;
+}
+static bool behaviour_game_shot_sprite(uint8_t* b, uint32_t wrapper, const bh::SpriteSet& s) {
+  int d = -1;
+  BhEnemyCopy cp{};
+  uint32_t obj = behaviour_shot_obj(b, wrapper, &d, &cp);
+  uint8_t t = obj ? bh::g_enemy_decls[d].o.tmpl : 0;
+  int32_t sp = t ? bhtmpl::kTemplates[t].sprite : -1;   // (the template's layer pointer, and its extra layers' list)
+  uint32_t xl = t ? bhtmpl::kTemplates[t].extra_layers : 0;
+  if (!obj || !cp.tmpl_ok || sp < 0 || !hubcore::block_ok(b, obj + (uint32_t)sp, 4)) return false;
+  uint32_t l = gc::rd(b, obj + (uint32_t)sp);
+  if (l && hubcore::block_ok(b, l, 0x84)) behaviour_layer_set(b, l, s, false);
+  if ((s.has & bh::SS_HIDE_LAYERS) && xl && hubcore::block_ok(b, obj + xl, 8)) {   // (the setup's extra layers, at most 8)
+    uint32_t lb = gc::rd(b, obj + xl), le = gc::rd(b, obj + xl + 4);
+    if (lb && le > lb && le - lb <= 8 * 0x84 && hubcore::block_ok(b, lb, le - lb))
+      for (uint32_t x = lb; x < le; x += 0x84) hubcore::wr8(b, x + 0x29, 0);
+  }
+  return l != 0;
+}
+
+// hod.spawn_shot (part D2): the skill factory 82487EF8 (kind, id, owner handle, &xy, dir, 0, level, 0), as the
+// compiled orb's SpawnPiece, the owner being the shot `from`'s (its wrapper +0xA4); xy in a small guest block of 64
+// rotating 16-byte slots (several workers may spawn at once). The new shot's wrapper, or 0.
+static std::atomic<uint32_t> g_bh_spawn_slot{0};
+static uint32_t behaviour_game_spawn_shot(void* c, uint8_t* b, uint32_t from, const bh::ShotSpawn& r) {
+  if (!hubcore::block_ok(b, from, kBhShotWrapperBytes) || !(gc::rd(b, from + 8) & 0x38)) return 0;
+  uint32_t owner = gc::rd(b, from + 0xA4);
+  if (!owner || owner == 0xFFFFFFFFu || !gc::entity_of(b, owner)) return 0;
+  uint32_t block = hub::block("behaviour-spawn", 64 * 16, c, b);
+  if (!block || block == hub::kRefused) return 0;
+  uint32_t pos = block + (g_bh_spawn_slot.fetch_add(1) % 64) * 16;
+  gc::wrf(b, pos, (float)r.x);
+  gc::wrf(b, pos + 4, (float)r.y);
+  uint64_t args[8] = {r.kind, r.id, owner, pos, (uint64_t)(int64_t)r.dir, 0, r.level, 0}, r3 = 0;
+  if (!hub::call(c, b, kBhFnSkillFactory, args, 8, &r3)) return 0;
+  uint32_t w = (uint32_t)r3 ? gc::entity_of(b, (uint32_t)r3) : 0;
+  return w && hubcore::block_ok(b, w, kBhShotWrapperBytes) ? w : 0;
+}
+
+// Familiars G7: the skill factory's object for a player (its own entity handle, +4, as the owner: familiars.h's Faerie
+// heal), xy in the spawn slots; the new object (entity_of the handle the factory answers), or 0
+static uint32_t behaviour_game_cast_skill(void* c, uint8_t* b, uint32_t player, const bh::ShotSpawn& r) {
+  if (!player || !(gc::rd(b, player + 8) & 2)) return 0;
+  uint32_t owner = gc::rd(b, player + 4);
+  if (!owner || owner == 0xFFFFFFFFu || gc::entity_of(b, owner) != player) return 0;
+  uint32_t block = hub::block("behaviour-spawn", 64 * 16, c, b);
+  if (!block || block == hub::kRefused) return 0;
+  uint32_t pos = block + (g_bh_spawn_slot.fetch_add(1) % 64) * 16;
+  gc::wrf(b, pos, (float)r.x);
+  gc::wrf(b, pos + 4, (float)r.y);
+  uint64_t args[8] = {r.kind, r.id, owner, pos, (uint64_t)(int64_t)r.dir, 0, r.level, 0}, r3 = 0;
+  if (!hub::call(c, b, kBhFnSkillFactory, args, 8, &r3)) return 0;
+  return (uint32_t)r3 && (uint32_t)r3 != 0xFFFFFFFFu ? gc::entity_of(b, (uint32_t)r3) : 0;
+}
+// Familiars G8: the game's soul-steal orb 8253D6D0 (enemy handle, player handle, &xy, 1, 0), as familiars.h's
+// soul_steal; and a game object's liveness: its own handle (+4) still names it in the game's handle table
+static uint32_t behaviour_game_soul_orb(void* c, uint8_t* b, uint32_t enemy, uint32_t player, double x, double y) {
+  if (!enemy || !player || !(gc::rd(b, player + 8) & 2) || !(gc::rd(b, enemy + 8) & 4)) return 0;
+  uint32_t eh = gc::rd(b, enemy + 4), ph = gc::rd(b, player + 4);
+  if (!eh || !ph || gc::entity_of(b, eh) != enemy || gc::entity_of(b, ph) != player) return 0;
+  uint32_t block = hub::block("behaviour-spawn", 64 * 16, c, b);
+  if (!block || block == hub::kRefused) return 0;
+  uint32_t pos = block + (g_bh_spawn_slot.fetch_add(1) % 64) * 16;
+  gc::wrf(b, pos, (float)x);
+  gc::wrf(b, pos + 4, (float)y);
+  uint64_t args[5] = {eh, ph, pos, 1, 0}, r3 = 0;
+  if (!hub::call(c, b, 0x8253D6D0, args, 5, &r3)) return 0;
+  return (uint32_t)r3 && (uint32_t)r3 != 0xFFFFFFFFu ? gc::entity_of(b, (uint32_t)r3) : 0;
+}
+static bh::Kind behaviour_kind(uint8_t* b, uint32_t obj);   // (the object events' kinds: below)
+static int behaviour_game_object_kind(uint8_t* b, uint32_t object) {
+  if (!object || !hubcore::block_ok(b, object, 12)) return -1;
+  uint32_t h = gc::rd(b, object + 4);
+  return h && h != 0xFFFFFFFFu && gc::entity_of(b, h) == object ? (int)behaviour_kind(b, object) : -1;
+}
+
+// Host characters (spec v0.23, H5): the guest half (charhost.h) of the engine's bh_character.h
+#include "charhost.h"
+
+static int behaviour_game_owned(uint8_t* b, int type, int index);   // (G5: beside the item events below)
+static struct BehaviourGameInit {
+  BehaviourGameInit() {
+    bh::g_game = {&behaviour_game_call, &behaviour_game_field, &behaviour_game_set_mp, &behaviour_game_players,
+                  &behaviour_game_stage_size, &behaviour_game_sound, &behaviour_game_strike,
+                  &behaviour_game_guard_box, &behaviour_game_nearest_enemy, &behaviour_game_enemy_decl,
+                  &behaviour_game_enemy_field, &behaviour_game_enemy_op, &behaviour_game_enemy_shot,
+                  &behaviour_game_shot_decl, &behaviour_game_shot_field, &behaviour_game_shot_op,
+                  &behaviour_host_rd, &behaviour_host_wr, &behaviour_game_spawn_shot,
+                  &behaviour_game_enemy_sprite, &behaviour_game_shot_sprite, &behaviour_game_enemy_boxes,
+                  &behaviour_game_owned, &behaviour_game_cast_skill, &behaviour_game_soul_orb,
+                  &behaviour_game_object_kind};
+  }
+} g_behaviour_game_init;
+
+// The behaviour engine's cast art (behaviour/bh_draw_api.h): the mods' sprites loaded as glyphs.h loads the compiled
+// glyphs' art (its Art helpers: the game's skill-resource preload by game path with the stage, the sprite lookup, the
+// sprite draw on a scratch copy of the player's body sprite), all sharing one guest scratch block ("behaviour-art")
+// under one lock. The files are checked at boot (the owner-draw hook's when: after the redirects are installed).
+static gc::Art g_bh_art[bh::kMaxSprites];
+static SRWLOCK g_bh_art_lk = SRWLOCK_INIT;   // (every use of g_bh_art and the scratch block; then an Art's own lock)
+static int g_bh_nart;                         // the sprites checked at boot (set once, before any hook runs)
+static std::atomic<bool> g_bh_art_on{false};  // any of them is there
+static void behaviour_art_init() {
+  static bool done;
+  if (done) return;
+  done = true;
+  int n = bh::g_nsprites.load();
+  bool any = false;
+  for (int i = 0; i < n; i++) {
+    bh::SpriteAsset& s = bh::g_sprites[i];
+    gc::Art& a = g_bh_art[i];
+    a.id = "behaviour-art";
+    a.rel = s.path;
+    for (int k = 0; k < 4; k++) a.names[k] = s.names[k < s.nnames ? k : 0];   // (the lookup tries all 4: repeats)
+    bool on = gc::art_check(a, 0, true);
+    bh::sprite_set_state(i, on, a.frames);
+    any = any || on;
+  }
+  g_bh_nart = n;
+  g_bh_art_on = any;
+}
+// After a player's update (before the engine's game scope opens: these are the proxy's own game calls): every sprite
+// that is there loaded with the stage, and the engine told which ones the game has found
+static void behaviour_art_keep(void* c, uint8_t* b, uint32_t owner, double dt) {
+  if (!g_bh_art_on.load(std::memory_order_relaxed) || !owner || !(gc::rd(b, owner + 8) & 2) || !(dt > 0)) return;
+  AcquireSRWLockExclusive(&g_bh_art_lk);
+  uint32_t manager = gc::rd(b, gc::kResourceManager);
+  for (int i = 0; i < g_bh_nart; i++) {
+    gc::Art& a = g_bh_art[i];
+    if (!a.on.load(std::memory_order_relaxed)) continue;
+    gc::art_keep(a, c, b, owner, (float)dt);
+    bh::sprite_set_ready(i, manager && a.found_for == manager);
+  }
+  ReleaseSRWLockExclusive(&g_bh_art_lk);
+}
+// One pass of a player's queued draws (g_bh_art_lk held)
+struct BehaviourArtPass {
+  void* c;
+  uint8_t* b;
+  uint32_t body;
+  int index;                       // the drawing player's number
+  uint32_t res[bh::kMaxSprites];   // (this pass's lookups: 0 not yet, 1 not found)
+  int npal;                        // (this pass's palette_of lookups, found or not: never kept past the pass, as res)
+  uint32_t pal_hash[8], pal_val[8];
+};
+// palette_of (bh_draw_api.h): another loaded resource's palette table on a copy of the drawn resource, as the compiled
+// Nathan's effect_palette (Dana's EffectPalette): the resource copied with its palette pointer +0x24 changed, nothing
+// shared mutated. Guest block "behaviour-pal": a lookup sprite, then kBhPalSlots resource copies, one per (resource,
+// palette) pair; a slot is rewritten with the same bytes at each use (as nathan.h's per-player copy), so a draw made
+// earlier in the frame never sees it change (g_bh_art_lk). A name's palette is looked up again every pass (a pointer
+// into a resource the game may unload is never kept), at most once per pass per name.
+static const uint32_t kBhPalLookup = 0, kBhPalCopy = 192, kBhPalResBytes = 112;
+static const int kBhPalSlots = 16;
+static const uint32_t kBhPalBlock = kBhPalCopy + kBhPalSlots * kBhPalResBytes;
+struct BhPalSlot { uint32_t manager, res, pal; };
+static BhPalSlot g_bh_pal_slot[kBhPalSlots];
+static int g_bh_pal_next;   // (round robin)
+// The palette table of the resource named by FNV-1 hash (the game's sprite lookup on a copy of the instance body), or 0
+static uint32_t behaviour_pal_of(BehaviourArtPass& p, uint32_t blk, uint32_t hash) {
+  for (int i = 0; i < p.npal; i++)
+    if (p.pal_hash[i] == hash) return p.pal_val[i];
+  uint32_t lookup = blk + kBhPalLookup, res = 0;
+  if (hubcore::gcopy(p.b, lookup, p.body, gc::kSpriteBytes)) {
+    p.b[lookup] = 1;   // (our own guest memory)
+    gc::wr(p.b, lookup + 8, hash);
+    gc::wr(p.b, lookup + 12, 0);
+    gc::wr(p.b, lookup + 0xA0, 0);
+    uint64_t a[1] = {lookup};
+    if (hub::call(p.c, p.b, gc::kFnSpriteLookup, a, 1)) res = gc::rd(p.b, lookup + 12);
+  }
+  uint32_t pal = res ? gc::rd(p.b, res + 0x24) : 0;
+  if (p.npal < 8) p.pal_hash[p.npal] = hash, p.pal_val[p.npal++] = pal;
+  return pal;
+}
+// A copy of resource res with palette table pal, or 0
+static uint32_t behaviour_pal_res(uint8_t* b, uint32_t blk, uint32_t res, uint32_t pal, uint32_t manager) {
+  int at = -1;
+  for (int i = 0; i < kBhPalSlots && at < 0; i++)
+    if (g_bh_pal_slot[i].manager == manager && g_bh_pal_slot[i].res == res && g_bh_pal_slot[i].pal == pal) at = i;
+  if (at < 0) {
+    at = g_bh_pal_next;
+    g_bh_pal_next = (at + 1) % kBhPalSlots;
+    g_bh_pal_slot[at] = {manager, res, pal};
+  }
+  uint32_t copy = blk + kBhPalCopy + (uint32_t)at * kBhPalResBytes;
+  if (!hubcore::gcopy(b, copy, res, kBhPalResBytes)) return 0;
+  gc::wr(b, copy + 0x24, pal);
+  return copy;
+}
+// The packet's 4 vertices (v) as the frame's rectangle (frame pixels, y down)
+static void behaviour_art_rect(uint8_t* b, uint32_t v, float r[4]) {
+  float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+  for (uint32_t i = 0; i < 4; i++) {
+    float x = gc::rdf(b, v + 40 * i), y = gc::rdf(b, v + 40 * i + 4);
+    x0 = (std::min)(x0, x), x1 = (std::max)(x1, x), y0 = (std::min)(y0, y), y1 = (std::max)(y1, y);
+  }
+  r[0] = x0, r[1] = -y1, r[2] = x1 - x0, r[3] = y1 - y0;   // (the packet's y is up: the frame's top is its highest)
+}
+// The body sprite *(player +0x2C) of the stage's player with that number (hod.body_sprite's values, G1), or 0
+static uint32_t behaviour_body_of(uint8_t* b, int number) {
+  uint32_t list = gc::rd(b, gc::kPlayerList), handles = list ? gc::rd(b, list + 0x14) : 0;
+  for (uint32_t i = 0; handles && i < 6; i++) {
+    uint32_t o = gc::entity_of(b, gc::rd(b, handles + 4 * i));
+    if (o && (gc::rd(b, o + 8) & 2) && (int32_t)gc::rd(b, o + 0x938) == number) return gc::rd(b, o + 0x2C);
+  }
+  return 0;
+}
+// A hod.draw palette_of draw made with the sprite's own palette (that resource not loaded yet): logged once
+static void behaviour_draw_unloaded(int sprite, uint32_t name_hash) {
+  static volatile LONG once;
+  if (!InterlockedExchange(&once, 1))
+    logf("behaviour: a draw of sprite %d used its own palette: its palette_of resource (name hash %08x) is not loaded "
+         "yet (logged once)", sprite, name_hash);
+}
+static void behaviour_art_one(void* ud, const bh::DrawCmd& d, const bh::QuadVert* q) {
+  BehaviourArtPass& p = *(BehaviourArtPass*)ud;
+  int g = (int)d.sprite;
+  gc::Art* a = nullptr;
+  uint32_t src = p.body, res = 0, scr = 0;
+  int body_no = -1;
+  if (bh::sprite_is_body(g)) {   // (G1: that player's body sprite instance with its own resource, no swap)
+    body_no = g - bh::kBodyAsset;
+    src = body_no == p.index ? p.body : behaviour_body_of(p.b, body_no);
+    res = src ? gc::rd(p.b, src + 12) : 0;
+    scr = res ? hub::block("behaviour-art", gc::kScrBytes, p.c, p.b) : 0;   // (the mods' sprites' block, same lock)
+    if (!res || !scr) return;
+  } else {
+    if (g < 0 || g >= g_bh_nart || !g_bh_art[g].on.load(std::memory_order_relaxed)) return;
+    a = &g_bh_art[g];
+    if (!p.res[g]) {
+      uint32_t r = gc::art_resource(*a, p.c, p.b, p.body);
+      p.res[g] = r ? r : 1;
+      bh::sprite_set_ready(g, r != 0);
+    }
+    res = p.res[g];
+    if (res == 1 || d.frame >= a->frames) return;
+  }
+  uint32_t draw_res = a ? res : 0;   // (0: the body sprite's own)
+  int row = d.palette >= 0 && d.palette <= 255 ? d.palette : -1;
+  if (d.palette_of) {   // (palette_of: that resource's palette; until it is loaded, the sprite's own at row 0, logged once)
+    uint32_t blk = hub::block("behaviour-pal", kBhPalBlock, p.c, p.b), manager = gc::rd(p.b, gc::kResourceManager);
+    uint32_t base = a ? res : gc::rd(p.b, src + 12);
+    uint32_t pal = blk && base && manager ? behaviour_pal_of(p, blk, d.palette_of) : 0;
+    uint32_t copy = pal ? behaviour_pal_res(p.b, blk, base, pal, manager) : 0;
+    bh::DrawPalPick pick = bh::draw_pal_pick(d.palette, copy != 0);
+    if (pick.use_copy) draw_res = copy;
+    else behaviour_draw_unloaded(g, d.palette_of);
+    row = pick.row;
+  }
+  bool add = d.blend == 1;
+  uint32_t list = d.list <= bh::kMaxDrawList ? d.list : 0xFF;
+  auto draw = [&](float x, float y, float sx, float sy, float op, float angle, bool flip, uint32_t rgb, int16_t px,
+                  int16_t py) -> uint32_t {
+    if (a)
+      return gc::art_draw(*a, p.c, p.b, p.body, draw_res, d.frame, x, y, sx, sy, op, add, angle, flip, rgb, px, py, d.depth,
+                          list, row);
+    return gc::copy_draw(p.c, p.b, scr, src, draw_res, d.frame, x, y, sx, sy, op, add, angle, flip, rgb, px, py, d.depth,
+                         list, row);
+  };
+  auto learn = [&](uint32_t v) {
+    float r[4];
+    behaviour_art_rect(p.b, v, r);
+    if (a) bh::sprite_learn(g, d.frame, r[0], r[1], r[2], r[3]);
+    else bh::body_learn(body_no, res, d.frame, r[0], r[1], r[2], r[3]);
+  };
+  if (d.kind == 0) {
+    uint32_t packet = draw(d.x, d.y, d.scale_x, d.scale_y, d.opacity, d.angle, d.flip != 0, d.tint & 0xFFFFFF,
+                           (int16_t)d.pivot_x, (int16_t)d.pivot_y);
+    uint32_t v = packet ? gc::rd(p.b, packet + 424) : 0;
+    // (learned only from an unscaled, unrotated, unflipped draw: whether the packet's vertices carry the draw's scale
+    //  is not known for sure, and a scaled first draw would teach a wrong size: game test 2026-11-29, a flat plume)
+    if (v && d.angle == 0 && !d.flip && d.scale_x == 1 && d.scale_y == 1 && d.pivot_x == 0 && d.pivot_y == 0 &&
+        hubcore::block_ok(p.b, v, 160))
+      learn(v);
+    return;
+  }
+  // quads: the frame drawn at the quad's first vertex, its 4 vertices then moved (Shield Rod's route, shieldrod.h
+  // draw_quad: x +0, y +4 (up), RGBA +28, u +32, v +36; the game's vertex order TL, BL, BR, TR)
+  static const int kCorner[4] = {0, 3, 2, 1};   // (from the mod's TL, TR, BR, BL)
+  for (uint32_t k = 0; k + 4 <= d.quad_count; k += 4) {
+    const bh::QuadVert* m = q + k;
+    double rx = std::round((double)m[0].x), ry = std::round((double)m[0].y);
+    uint32_t packet = draw((float)rx, (float)ry, 1, 1, 1, 0, false, 0xFFFFFF, 0, 0);
+    uint32_t v = packet ? gc::rd(p.b, packet + 424) : 0;
+    if (!v || !hubcore::block_ok(p.b, v, 160)) continue;
+    learn(v);
+    float u0 = gc::rdf(p.b, v + 32), u1 = u0, v0 = gc::rdf(p.b, v + 36), v1 = v0;
+    for (uint32_t i = 1; i < 4; i++) {
+      u0 = (std::min)(u0, gc::rdf(p.b, v + 40 * i + 32)), u1 = (std::max)(u1, gc::rdf(p.b, v + 40 * i + 32));
+      v0 = (std::min)(v0, gc::rdf(p.b, v + 40 * i + 36)), v1 = (std::max)(v1, gc::rdf(p.b, v + 40 * i + 36));
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+      const bh::QuadVert& s = m[kCorner[i]];
+      uint32_t at = v + 40 * i;
+      gc::wrf(p.b, at, (float)(s.x - rx));
+      gc::wrf(p.b, at + 4, (float)-(s.y - ry));
+      gc::wr(p.b, at + 28, s.color << 8 | s.color >> 24);   // (0xAARRGGBB -> the vertex's RRGGBBAA)
+      gc::wrf(p.b, at + 32, u0 + (u1 - u0) * s.u);
+      gc::wrf(p.b, at + 36, v0 + (v1 - v0) * s.v);
+    }
+  }
+}
+// pass 0 before the game's drawing of the player, 1 after
+static void behaviour_art_pass(void* c, uint8_t* b, uint32_t player, int index, int pass) {
+  BehaviourArtPass p = {c, b, gc::rd(b, player + 0x2C), index, {}, 0, {}, {}};
+  if (!p.body) return;
+  AcquireSRWLockExclusive(&g_bh_art_lk);
+  bh::ev_owner_draws(index, pass, &behaviour_art_one, &p);
+  ReleaseSRWLockExclusive(&g_bh_art_lk);
+}
+
+// speed and jump modifiers (bh_move.h): the player's ctrl = [player +0x924], body = [ctrl +0x58]. Before the module
+// update (82447D40: behaviour_module_update) +388 gets the speed chain's field (put back after, unless the game changed it meanwhile: Nathan's DssSpeedScope
+// saves and restores the field inside the update and so keeps ours); after it a jump take-off from the current state
+// object (ctrl +92 + 4 x state, its +4 the ctrl) gets the jump chain's k, only when the update entered a state (the
+// state number +572 changed or its time +568 went back: a re-entry), so a later frame of the same jump never matches. Every machine, every player's copy: remote
+// copies run the same module update with the same rules.
+// attack_speed (v0.26): the chain's k for a player entity (1: none or no rules)
+static double behaviour_attack_k(uint32_t entity) {
+  if (!entity || bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) <= 0) return 1;
+  bh::Kind kind = bh::K_NONE;
+  uint64_t h = bh::obj_find(entity, &kind);
+  double v = 100;
+  if (!h || kind != bh::K_PLAYER || !bh::ev_modifiers(bh::MS_ATTACK_SPEED, h, -1, &v)) return 1;
+  return bh::move_attack_k(v);
+}
+// a player attacking (ATTACK_SPEED_RE.md §5.1): the attack kind ctrl+608 in 0-5 (6: none), or the busy byte ctrl+597
+static bool behaviour_attacking(uint8_t* b, uint32_t ctrl) {
+  return ctrl && hubcore::block_ok(b, ctrl, 612) && (gc::rd(b, ctrl + 608) <= 5 || hubcore::rd8(b, ctrl + 597) != 0);
+}
+struct BehaviourMove {
+  uint32_t ctrl = 0, body = 0;
+  bool speed = false;
+  float old388 = 0, new388 = 0;
+  double k = 1;
+  float vy = 0, time = 0;
+  uint32_t state = 0;
+  uint32_t jfield = 0;          // a take-off field scaled for this update (0: none)
+  float jold = 0, jnew = 0;
+};
+// The take-off fields seen per player (state object + 28 / +36 that a take-off came from): while the player stays in
+// that state, the field holds k x its value during each module update, since the state's own update may load it into
+// vy again (Simon's air jump: every update while jump is held and the time is under +24, exe 835B970C), which would
+// undo the scaled take-off (game test runner 5: the double jump not scaled). A small table under its own lock.
+struct BehaviourJumpSrc {
+  uint32_t ctrl, field;   // (field: the guest address of the state object's float)
+};
+static BehaviourJumpSrc g_jump_src[8];
+static SRWLOCK g_jump_src_lk = SRWLOCK_INIT;
+static uint32_t behaviour_jump_src(uint32_t ctrl) {
+  uint32_t f = 0;
+  AcquireSRWLockShared(&g_jump_src_lk);
+  for (auto& e : g_jump_src)
+    if (e.ctrl == ctrl) f = e.field;
+  ReleaseSRWLockShared(&g_jump_src_lk);
+  return f;
+}
+static void behaviour_jump_src_set(uint32_t ctrl, uint32_t field) {
+  AcquireSRWLockExclusive(&g_jump_src_lk);
+  BehaviourJumpSrc* slot = nullptr;
+  for (auto& e : g_jump_src)
+    if (e.ctrl == ctrl || (!slot && !e.ctrl)) slot = &e;
+  if (!slot) slot = &g_jump_src[(ctrl >> 4) & 7];   // (a full table: one entry replaced)
+  slot->ctrl = ctrl, slot->field = field;
+  ReleaseSRWLockExclusive(&g_jump_src_lk);
+}
+static void behaviour_move_before(uint8_t* b, uint32_t owner, double dt, BehaviourMove* m) {
+  if (bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) <= 0) return;
+  bh::Kind kind = bh::K_NONE;
+  uint64_t h = bh::obj_find(owner, &kind);
+  uint32_t ctrl = h && kind == bh::K_PLAYER ? gc::player_of(b, owner) : 0;
+  uint32_t body = ctrl && hubcore::block_ok(b, ctrl, 712) ? gc::rd(b, ctrl + 0x58) : 0;
+  if (!body || !hubcore::block_ok(b, body, 396)) return;
+  float b388 = gc::rdf(b, body + 388), b392 = gc::rdf(b, body + 392);
+  double v = 100.0 + b388 + b392, j = 100;
+  if (std::isfinite(v) && bh::ev_modifiers(bh::MS_SPEED, h, -1, &v)) {
+    float f = bh::move_speed_field(b392, v);
+    if (std::isfinite(f) && bh::move_bits(f) != bh::move_bits(b388)) {
+      gc::wrf(b, body + 388, f);
+      m->speed = true, m->old388 = b388, m->new388 = f;
+    }
+  }
+  if (bh::ev_modifiers(bh::MS_JUMP, h, -1, &j)) m->k = bh::move_jump_k(j);
+  double ka = behaviour_attack_k(owner);   // (attack_speed A3: time in state runs k x faster while attacking)
+  if (ka != 1 && behaviour_attacking(b, ctrl)) {
+    float t = gc::rdf(b, ctrl + 568);   // (dt: the module's own ctrl+564, read around 82447D40)
+    if (std::isfinite(t) && dt > 0 && dt < 0.25) gc::wrf(b, ctrl + 568, (float)(t + (ka - 1) * dt));
+  }
+  if (m->speed || m->k != 1) {
+    m->ctrl = ctrl, m->body = body, m->vy = gc::rdf(b, body + 340);
+    m->state = gc::rd(b, ctrl + 572), m->time = gc::rdf(b, ctrl + 568);
+  }
+  if (m->k != 1) {   // (a take-off field of the current state: k x it during the update)
+    uint32_t f = behaviour_jump_src(ctrl), obj = m->state < 128 ? gc::rd(b, ctrl + 92 + 4 * m->state) : 0;
+    float old = f && obj && (f == obj + 28 || f == obj + 36) && hubcore::block_ok(b, f, 4) ? gc::rdf(b, f) : 0;
+    float scaled = (float)(m->k * old);
+    if (old < -1.0f && std::isfinite(scaled)) gc::wrf(b, f, scaled), m->jfield = f, m->jold = old, m->jnew = scaled;
+  }
+}
+static void behaviour_move_after(uint8_t* b, uint32_t owner, double dt, const BehaviourMove& m) {
+  // (+388 back on the body we wrote, even when the update moved the player to a new body: never left behind)
+  if (m.speed && hubcore::block_ok(b, m.body, 396) && bh::move_bits(gc::rdf(b, m.body + 388)) == bh::move_bits(m.new388))
+    gc::wrf(b, m.body + 388, m.old388);
+  if (m.jfield && hubcore::block_ok(b, m.jfield, 4) && bh::move_bits(gc::rdf(b, m.jfield)) == bh::move_bits(m.jnew))
+    gc::wrf(b, m.jfield, m.jold);   // (the take-off field back, before the take-off check reads it)
+  if (m.k == 1 || gc::player_of(b, owner) != m.ctrl || !hubcore::block_ok(b, m.ctrl, 712) ||
+      gc::rd(b, m.ctrl + 0x58) != m.body || !hubcore::block_ok(b, m.body, 396))
+    return;   // (a new body or ctrl inside the update: no take-off of ours to read)
+  uint32_t state = gc::rd(b, m.ctrl + 572), obj = state < 128 ? gc::rd(b, m.ctrl + 92 + 4 * state) : 0;
+  if (state == m.state && !(gc::rdf(b, m.ctrl + 568) < m.time)) return;   // (no state entered in this update)
+  if (!obj || !hubcore::block_ok(b, obj, 40) || gc::rd(b, obj + 4) != m.ctrl) return;
+  float vy = gc::rdf(b, m.body + 340), g = gc::rdf(b, m.body + 348), nvy = 0, dy = 0;
+  for (uint32_t off : {28u, 36u})   // (the ground jump's field, the air jump's)
+    if (bh::move_jump_takeoff(m.vy, vy, gc::rdf(b, obj + off), g, dt, m.k, &nvy, &dy)) {
+      gc::wrf(b, m.body + 340, nvy);
+      behaviour_jump_src_set(m.ctrl, obj + off);
+      if (dy != 0) gc::wrf(b, m.body + 332, gc::rdf(b, m.body + 332) + dy);
+      static std::atomic<uint64_t> s_last[2];   // (dev check, at most every 3 s for each field: a ground jump's line
+      std::atomic<uint64_t>& sl = s_last[off == 36];   //  never hides the double jump's right after it)
+      uint64_t now = GetTickCount64(), last = sl.load(std::memory_order_relaxed);
+      if (now - last >= 3000 && sl.compare_exchange_strong(last, now))
+        logf("behaviour: jump of player %d (state %u, +%u): vy %.1f -> %.1f (k %.2f)", (int)(int32_t)ld32(b, owner + 0x938),
+             (unsigned)state, (unsigned)off, vy, nvy, m.k);
+      break;
+    }
+}
+
+// Speed, jump and attack_speed A3 (v0.25/v0.26): around 82447D40 (r3 the player entity, as 8244FFF8's), the call of
+// the module's base update (ctrl vt+12: the walk speed from body+388/+392, the jump enter, physics) from the entity
+// update 824470B8. Game test 2026-11-30 (runner 4): around 8244FFF8, a pre-update that only does input, +388 was
+// written and restored before the module read it and vy never changed inside (speed_jump_fail_diagnosis.md). dt: the
+// module's own, ctrl+564 (set by the pre-update before this call).
+static void behaviour_module_update(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t owner = (uint32_t)reg(c, 3);
+  BehaviourMove mv;
+  if (owner && bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) > 0) {
+    uint32_t ctrl = gc::player_of(b, owner);
+    double dt = ctrl && hubcore::block_ok(b, ctrl, 712) ? gc::rdf(b, ctrl + 564) : 0;
+    if (!(dt > 0 && dt < 0.25)) dt = 1.0 / 60;
+    behaviour_move_before(b, owner, dt, &mv);
+    next(c, b);
+    if (mv.ctrl) behaviour_move_after(b, owner, dt, mv);
+    return;
+  }
+  next(c, b);
+}
+
+// attack_speed A1 (v0.26): 82449C30 (r3 the player entity; from the player draw) sets the body sprite's rate
+// *(entity+44)+32 on every call (1, 0 to freeze, or ctrl+12): times k after it while the player attacks (a frozen 0
+// stays 0, nothing accumulates)
+static void behaviour_body_rate(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t e = (uint32_t)reg(c, 3);
+  next(c, b);
+  double k = behaviour_attack_k(e);
+  if (k == 1) return;
+  uint32_t ctrl = gc::player_of(b, e), spr = ctrl ? gc::rd(b, e + 44) : 0;
+  if (!spr || !behaviour_attacking(b, ctrl) || !hubcore::block_ok(b, spr, 36)) return;
+  float r = gc::rdf(b, spr + 32);
+  if (r > 0 && std::isfinite(r)) gc::wrf(b, spr + 32, (float)(r * k));
+}
+// attack_speed A2 (v0.26): the weapon object's frame 824699B8 (r3 a component: +72 the weapon's handle, whose +0x2C is
+// its owner's, as nathan.h's weapon scope reads) advances the weapon sprite with one 823D31C8 call (r3 the sprite):
+// while the owner's k is not 1, that call runs with the sprite's rate times k, put back after (the game never writes a
+// weapon sprite's rate). The swing's picture, its hit clips and the busy hold (8244D340) follow.
+// weapon_clip (bh_weaponclip.h): the same scope (and the collision query 82469D18's, r3 the same component) carries the
+// owner's clip for its weapon of kind 1 (weapon +0x8C, as nathan.h's E6); 823D31C8 / 823D4098 (r4 the animation)
+// then play that clip for the native animation 0 or 1.
+struct BehaviourWeaponScope {
+  DWORD thread;
+  float k;      // (1: no attack speed change)
+  int32_t clip; // (-1: native)
+};
+static BehaviourWeaponScope g_bh_weapon;   // (the game thread's; another thread's 823D31C8 sees a different id)
+static void behaviour_weapon_scope(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t comp = (uint32_t)reg(c, 3);
+  uint32_t weapon = comp && hubcore::block_ok(b, comp + 72, 4) ? gc::entity_of(b, gc::rd(b, comp + 72)) : 0;
+  uint32_t owner = weapon && hubcore::block_ok(b, weapon + 0x2C, 4) ? gc::entity_of(b, gc::rd(b, weapon + 0x2C)) : 0;
+  bool player = owner && gc::player_of(b, owner);
+  double k = player ? behaviour_attack_k(owner) : 1;
+  int32_t clip = player && hubcore::block_ok(b, weapon + 0x88, 8) && gc::rd(b, weapon + 0x8C) == 1
+                     ? bh::wclip_for(owner, gc::rd(b, weapon + 0x88)) : -1;
+  if (k == 1 && clip < 0) return next(c, b);
+  BehaviourWeaponScope prev = g_bh_weapon;
+  g_bh_weapon = {GetCurrentThreadId(), (float)k, clip};
+  next(c, b);
+  g_bh_weapon = prev;
+}
+static void behaviour_weapon_rate(const hub::Next& next, void* c, uint8_t* b) {
+  BehaviourWeaponScope w = g_bh_weapon;   // (one read)
+  uint32_t spr = (uint32_t)reg(c, 3);
+  if (!w.thread || w.thread != GetCurrentThreadId() || !spr || !hubcore::block_ok(b, spr, 36)) return next(c, b);
+  if (w.clip >= 0 && (uint32_t)reg(c, 4) <= 1) reg(c, 4) = (uint64_t)w.clip;   // (weapon_clip)
+  float r = gc::rdf(b, spr + 32), f = (float)(r * w.k);
+  bool set = w.k != 1 && r > 0 && std::isfinite(f);
+  if (set) gc::wrf(b, spr + 32, f);
+  next(c, b);
+  if (set && bh::move_bits(gc::rdf(b, spr + 32)) == bh::move_bits(f)) gc::wrf(b, spr + 32, r);
+}
+// 823D4098 (sprite r3, animation r4): the frame for the time, read by the collision query for the hit clips
+static void behaviour_weapon_clip_query(const hub::Next& next, void* c, uint8_t* b) {
+  BehaviourWeaponScope w = g_bh_weapon;   // (one read)
+  if (w.clip >= 0 && w.thread == GetCurrentThreadId() && (uint32_t)reg(c, 4) <= 1) reg(c, 4) = (uint64_t)w.clip;
+  next(c, b);
+}
+static bool behaviour_wclip_when() { return bh::g_wants_wclip.load(); }
+
+// mp_regen (K7 C4 prep; the arithmetic and the record rules: behaviour/bh_move.h regen_commit): stats +0x2C held once
+// per player update, before the game's (every copy: the field is each copy's own). A record's player is live while it
+// is still a player object with that stats block.
+static bh::RegenTable g_regen;
+static SRWLOCK g_regen_lk = SRWLOCK_INIT;
+static std::atomic<int> g_regen_n{0};   // (records in use: none and no modifier live -> nothing to do)
+static void behaviour_mp_regen(uint8_t* b, uint32_t owner) {
+  bool live = bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) > 0;
+  if (!live && g_regen_n.load(std::memory_order_relaxed) <= 0) return;
+  uint32_t s = gc::stats_of(b, owner);
+  if (!s || !hubcore::block_ok(b, s, 0x30)) return;
+  float cur = gc::rdf(b, s + 0x2C);
+  if (!std::isfinite(cur)) return;
+  AcquireSRWLockShared(&g_regen_lk);
+  float base = bh::regen_base(bh::regen_find(g_regen, s), cur);
+  ReleaseSRWLockShared(&g_regen_lk);
+  double v = base;
+  bh::Kind k = bh::K_NONE;
+  uint64_t h = live ? bh::obj_find(owner, &k) : 0;
+  bool applies = h && k == bh::K_PLAYER && bh::ev_modifiers(bh::MS_MP_REGEN, h, -1, &v);
+  auto alive = [b](uint32_t o, uint32_t st) { return o && gc::stats_of(b, o) == st; };
+  float out = 0;
+  AcquireSRWLockExclusive(&g_regen_lk);
+  bool w = bh::regen_commit(g_regen, s, owner, cur, base, applies, v, alive, &out);
+  g_regen_n.store(g_regen.n, std::memory_order_relaxed);
+  ReleaseSRWLockExclusive(&g_regen_lk);
+  if (w) gc::wrf(b, s + 0x2C, out);
+}
+
+// hod.anchor (bh_anchor.h): the held position written back after the native update, as Dana's AnchorSummon (x: player
+// +0x8D4, +0x8DC, +0x8EC; y: +0x8D8, +0x8E0, +0x8F0), before after_update and the body history read it
+static void behaviour_anchor(uint8_t* b, uint32_t owner, double dt) {
+  float x = 0, y = 0;
+  if (!bh::anchor_take(owner, dt, &x, &y) || !hubcore::block_ok(b, owner + 0x8D4, 0x20)) return;
+  for (uint32_t o : {0x8D4u, 0x8DCu, 0x8ECu}) gc::wrf(b, owner + o, x);
+  for (uint32_t o : {0x8D8u, 0x8E0u, 0x8F0u}) gc::wrf(b, owner + o, y);
+}
+// behaviour: the behaviour engine's global frame (behaviour/bh_events.h), after each player update (f1 = the frame's
+// seconds, read before the game's update clobbers it). Implied when behaviour mods loaded (hodproxy.cpp): the hub's
+// entry patch also catches the update's direct callers, which a dispatcher hook does not (game test 2026-11-29: the
+// SetFunction hook on 8244FFF8 never ran). Order 5: outside the ports' handlers (Familiars 10, Glyphs 60/61), so their update work is done first.
+static void behaviour_player_update(const hub::Next& next, void* c, uint8_t* b) {
+  // (game scopes, bh_game.h: only around the engine's calls, never across next(): a hook nested in the game's update
+  //  must not call the game with this entry's context, whose stack frames are live below it)
+  double dt = *(double*)((uint8_t*)c + 0x158);
+  uint32_t owner = (uint32_t)reg(c, 3);   // (the player object: read before the game's update clobbers r3)
+  int host_seat = owner ? charhost_before(c, b, owner) : -1;   // (a host character's player: charhost.h)
+  if (owner) {
+    bh::GameScope scope(c, b);
+    bh::ev_before_update(dt, owner, (int32_t)ld32(b, owner + 0x938));
+  }
+  if (owner) behaviour_mp_regen(b, owner);   // (after before_update: a modifier made there holds this frame)
+  if (host_seat >= 0) charhost_motion_map(b, owner, host_seat);   // (hod.motion_map: the same)
+  next(c, b);   // (speed and jump modifiers: behaviour_module_update below, around the module update itself)
+  if (host_seat >= 0) charhost_after(c, b, owner, host_seat);   // (its state changes: outside any scope)
+  if (owner) behaviour_anchor(b, owner, dt);   // (hod.anchor: after the native update moved it)
+  behaviour_art_keep(c, b, owner, dt);   // (the mods' sprites with the stage: the proxy's own calls, outside the scope)
+  if (owner && (gc::rd(b, owner + 8) & 2)) behaviour_banks_keep(c, b);   // (the mods' sound banks: the same)
+  bh::GameScope scope(c, b);   // (its handlers, timers and drains may call the game: heal, mastery, skill power)
+  // HP after the update (player +0x924 -> stats +88 -> HP float +4, glyphs.h; NaN when unreadable): the engine
+  // turns its >0 -> <=0 and <=0 -> >0 changes into death and revive (no game function marks either, research
+  // 2026-11-29)
+  uint32_t s = owner ? gc::stats_of(b, owner) : 0;
+  float hp = s ? gc::rdf(b, s + 4) : std::nanf("");
+  // the equipment (15 item words at *(player +0x9C8)) and the body sprite *(player +0x2C) (+100 clip, +86 the drawn
+  // frame, +88 its change counter; player +56 the motion): the engine's equip and anim are their changes
+  bh::PlayerReads rd = {};
+  if (uint32_t eq = owner ? gc::rd(b, owner + 0x9C8) : 0) {
+    rd.has_equip = true;
+    for (int i = 0; i < bh::kEquipSlots; i++) rd.equip[i] = gc::rd(b, eq + 4 * i);
+  }
+  if (uint32_t body = owner ? gc::rd(b, owner + 0x2C) : 0) {
+    rd.has_anim = true;
+    rd.clip = gc::rd(b, body + 100), rd.anim_count = gc::rd(b, body + 88);
+    rd.frame = (int16_t)hubcore::rd16(b, body + 86), rd.motion = (int32_t)gc::rd(b, owner + 56);
+  }
+  bh::ev_player_update(dt, owner, owner ? (int32_t)ld32(b, owner + 0x938) : -1, hp, &rd);   // (+0x938: the player number)
+}
+
+// 824495E8: the player's input builder (r3 = the player object; research 2026-11-29): after it, the character's input
+// block *(player +0x924 -> +0x2C0) holds this frame's game-button masks (+0 held, +4 pressed, +8 released, +0xC a
+// fourth, +0x10..+0x1C the sticks), which the player update reads later. Local players only (+0x930 == 1; remote
+// copies get zeros, their actions come in packets). The engine's input handlers may consume (all zero, sticks too)
+// or replace held/pressed/released.
+static void behaviour_input(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);   // (read before the builder's own work clobbers r3)
+  next(c, b);
+  if (!p || gc::rd(b, p + 0x930) != 1) return;
+  uint32_t ch = gc::rd(b, p + 0x924), blk = ch ? gc::rd(b, ch + 0x2C0) : 0;
+  if (!blk) return;
+  uint32_t held = gc::rd(b, blk), pressed = gc::rd(b, blk + 4), released = gc::rd(b, blk + 8);
+  bool consume = false;
+  bool answered = bh::ev_input(p, (int32_t)ld32(b, p + 0x938), &held, &pressed, &released, &consume);
+  uint32_t mask = bh::isup_take(p);   // (hod.input.suppress: after the handlers, one read used)
+  if (!answered && !mask) return;
+  if (consume) {
+    for (uint32_t o = 0; o < 0x10; o += 4) gc::wr(b, blk + o, 0);
+    for (uint32_t o = 0x10; o < 0x20; o += 4) gc::wrf(b, blk + o, 0.0f);
+  } else {
+    gc::wr(b, blk, held & ~mask);
+    gc::wr(b, blk + 4, pressed & ~mask);
+    gc::wr(b, blk + 8, released & ~mask);
+  }
+}
+
+// ---- blocking events and hit (research 2026-11-29, static reading of v0.6.0)
+static double& behaviour_f1(void* c) { return *(double*)((uint8_t*)c + 0x158); }
+static bh::Kind behaviour_kind(uint8_t* b, uint32_t obj);
+
+// 8244BF10 incoming damage to a player (r3 = player, f1 = power (< 0: a heal), r7 = damage-type and status bits, r9 =
+// the attacker's game handle; r3 = -1 out = refused, as Shield Rod and Nathan answer it): hurt before, hit after
+static void behaviour_player_hurt(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  if (!p || behaviour_f1(c) <= 0) return next(c, b);
+  uint32_t src = gc::entity_of(b, (uint32_t)reg(c, 9));
+  bh::Kind sk = src ? behaviour_kind(b, src) : bh::K_NONE;
+  double amount = behaviour_f1(c);
+  uint32_t bits = (uint32_t)reg(c, 7);
+  bool cancel = false;
+  if (bh::ev_hurt(p, bh::K_PLAYER, src, sk, &amount, &bits, &cancel)) {
+    if (cancel) {
+      reg(c, 3) = (uint64_t)-1;
+      return;
+    }
+    behaviour_f1(c) = amount;
+    reg(c, 7) = (reg(c, 7) & ~(uint64_t)0xFFFFFFFF) | bits;
+  }
+  uint32_t s = gc::stats_of(b, p);
+  float before = s ? gc::rdf(b, s + 4) : 0;
+  next(c, b);
+  float after = s ? gc::rdf(b, s + 4) : 0;
+  if (s && after < before) bh::ev_obj_hit(src, sk, p, bh::K_PLAYER, before - after, bits & 0xFFE0);
+}
+
+// Enemy hurt: 82246DF0 (the enemy HP transaction: r3 = enemy, r4 bit 0 = a hit, r5 = pair, *pair = the attack
+// descriptor: +4 bits, +0x10 the attacker's handle) computes the damage through 8245F478 (the attacker's scale, f1 in
+// and out). The descriptor is shared by every target of the attack, so the amount is changed at 8245F478's return,
+// for the thread inside an enemy's transaction (a small table by thread id; no thread_local). hit after, from HP +152.
+struct BehaviourHurtCtx {
+  DWORD tid;
+  uint32_t enemy, desc;
+  bool done;
+};
+static BehaviourHurtCtx g_bh_hurt[32];
+static SRWLOCK g_bh_hurt_lk = SRWLOCK_INIT;
+static int behaviour_hurt_find(DWORD tid) {
+  int at = -1;
+  AcquireSRWLockShared(&g_bh_hurt_lk);
+  for (int i = 0; i < 32 && at < 0; i++)
+    if (g_bh_hurt[i].tid == tid) at = i;
+  ReleaseSRWLockShared(&g_bh_hurt_lk);
+  return at;
+}
+static void behaviour_enemy_hp(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t e = (uint32_t)reg(c, 3), pair = (uint32_t)reg(c, 5);
+  uint32_t desc = pair ? gc::rd(b, pair) : 0;
+  if (!e || !desc || !((uint32_t)reg(c, 4) & 1) || !(gc::rd(b, e + 8) & 4)) return next(c, b);
+  DWORD tid = GetCurrentThreadId();
+  int slot = -1;
+  if (behaviour_hurt_find(tid) < 0) {   // (the outermost transaction of this thread only)
+    AcquireSRWLockExclusive(&g_bh_hurt_lk);
+    for (int i = 0; i < 32 && slot < 0; i++)
+      if (!g_bh_hurt[i].tid) {
+        g_bh_hurt[i] = {tid, e, desc, false};
+        slot = i;
+      }
+    ReleaseSRWLockExclusive(&g_bh_hurt_lk);
+  }
+  float before = gc::rdf(b, e + 152);
+  next(c, b);
+  float after = gc::rdf(b, e + 152);
+  if (slot >= 0) {
+    AcquireSRWLockExclusive(&g_bh_hurt_lk);
+    g_bh_hurt[slot] = {};
+    ReleaseSRWLockExclusive(&g_bh_hurt_lk);
+  }
+  if (after < before) {
+    uint32_t src = gc::entity_of(b, gc::rd(b, desc + 0x10)), strike = 0;
+    bh::Kind sk = src ? behaviour_kind(b, src) : bh::K_NONE;
+    if (src && gc::rd(b, src + 0x190) == kBhStrikeTag && gc::rd(b, src) == src + gc::kColliderTable) {
+      uint32_t owner = gc::rd(b, src + 0x194);   // (a mod's strike: its owner is the attacker)
+      if (owner && gc::entity_of(b, gc::rd(b, src + 0xA4)) == owner && (gc::rd(b, owner + 8) & 2))
+        strike = gc::rd(b, src + 0x184), src = owner, sk = bh::K_PLAYER;
+    }
+    bh::ev_obj_hit(src, sk, e, bh::K_ENEMY, before - after, gc::rd(b, desc + 4) & 0xFFE0, strike);
+  }
+}
+// 8245F478 the attacker's damage scale (r4 = the attacker's handle, f1 = damage in and out): inside an enemy's
+// transaction on this thread, its first call is the enemy's hurt
+static void behaviour_damage_scale(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t ah = (uint32_t)reg(c, 4);
+  next(c, b);
+  int i = behaviour_hurt_find(GetCurrentThreadId());
+  if (i < 0 || g_bh_hurt[i].done) return;
+  g_bh_hurt[i].done = true;
+  uint32_t e = g_bh_hurt[i].enemy, desc = g_bh_hurt[i].desc;
+  uint32_t src = gc::entity_of(b, ah);
+  double amount = behaviour_f1(c);
+  uint32_t bits = gc::rd(b, desc + 4);
+  bool cancel = false, absorb = false;
+  if (amount > 0 && bh::ev_hurt(e, bh::K_ENEMY, src, src ? behaviour_kind(b, src) : bh::K_NONE, &amount, &bits, &cancel,
+                                &absorb)) {
+    behaviour_f1(c) = cancel ? 0.0 : amount;
+    if (absorb) behaviour_enemy_absorb(b, e);   // (the declaring mod's own enemy: plan part B)
+  }
+}
+
+// 8244E3C8 MP gain (r3 = player, f1 = amount (truncated by the game; < 0 drains), r5 popup, r6 mute; the caller's
+// return address names the source)
+static void behaviour_mp_gain(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  if (p && behaviour_f1(c) != 0 && behaviour_f1(c) == behaviour_f1(c)) {
+    uint32_t ret = (uint32_t)*(uint64_t*)((uint8_t*)c + 0x100);
+    int src = ret == 0x8244C6BC ? bh::MPS_HIT : ret == 0x8244E138 ? bh::MPS_CURSE : ret == 0x8245BA38 ? bh::MPS_ITEM
+            : ret == 0x8245BD64 ? bh::MPS_HEARTS : bh::MPS_OTHER;
+    double amount = behaviour_f1(c);
+    if (bh::ev_mp_gain(p, (int32_t)ld32(b, p + 0x938), src, &amount)) behaviour_f1(c) = amount;
+  }
+  next(c, b);
+}
+
+// 8246C408 a weapon's attack flags (a leaf: r3 = the weapon object, +0x2C its owner's handle; r3 out = flags): the
+// player's attack event ORs the handlers' added element bits into the flags. Its scale (DSS gaps 2) goes on the
+// damage by the caller (the return address; the exe's only two, recomp 2026-12-01): the whip hit setup 8246F5C0 stored
+// the weapon's +0x6C into its hit's +0x110 (float) just before the call, the hit in r30 (callee-saved; the leaf
+// touches neither r30 nor r8); the weapon collision query 82469D18 passes the integer damage in r8 to the shape
+// registration 823C4C40 right after. Each call sets the damage again from the native value, so scaling it once per
+// call never compounds.
+static const uint32_t kBhRetWhipSetup = 0x8246F7F4, kBhRetWeaponQuery = 0x8246A0A0;
+static void behaviour_attack(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t w = (uint32_t)reg(c, 3), ret = (uint32_t)*(uint64_t*)((uint8_t*)c + 0x100);
+  next(c, b);
+  uint32_t owner = w ? gc::entity_of(b, gc::rd(b, w + 0x2C)) : 0;
+  if (!owner || !(gc::rd(b, owner + 8) & 2)) return;
+  uint32_t add = 0;
+  double k = 1;
+  if (!(uint32_t)reg(c, 3) || !bh::ev_attack(owner, w, &add, &k)) return;   // (0: no attack)
+  reg(c, 3) = reg(c, 3) | add;
+  if (k == 1) return;
+  if (ret == kBhRetWhipSetup) {
+    uint32_t hit = (uint32_t)reg(c, 30);
+    if (!hit || !hubcore::block_ok(b, hit, 0x114)) return;
+    float d = gc::rdf(b, hit + 0x110);
+    double v = bh::ev_attack_scaled(d, k);
+    if (v != d) gc::wrf(b, hit + 0x110, (float)v);
+  } else if (ret == kBhRetWeaponQuery) {
+    int32_t d = (int32_t)(uint32_t)reg(c, 8);
+    double v = bh::ev_attack_scaled(d, k);
+    if (v != d) reg(c, 8) = (uint64_t)(int64_t)(int32_t)v;
+  }
+}
+
+// 8245D008 a mastery award (r3 the player's handle, r4 the game's skill kind 1/3/6/7, r5 the skill's index; RE of
+// v0.6.0, recomp.21 2026-12-01): for this machine's player (+0x930 == 1) the game computes points = int(int(stat 12 +
+// c) x a mode factor 825928D0), at least 1, turns (kind, index) into the item id and, through 823C8BE8 with the
+// character (vt+576), into one word of the save's mastery block (82223348 + 0x1018 + 0x98E x 4: 16 characters x 50
+// words), which it raises by the points, capped at 99999. The mastery event replaces the points: the block is copied
+// before the native call and compared after it; the one word it raised is set to the word before + the answer
+// (0-99999). Two words changed, or none (already at the cap): no event.
+static const uint32_t kBhMasteryWords = 16 * 50;
+static void behaviour_mastery(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t h = (uint32_t)reg(c, 3), kind = (uint32_t)reg(c, 4), index = (uint32_t)reg(c, 5);
+  uint32_t owner = bh::ev_mastery_wanted() && bh::ev_mastery_cast_kind((int)kind) && index < 0x10000
+                       ? gc::entity_of(b, h) : 0;
+  uint32_t block = 0;
+  if (owner && (gc::rd(b, owner + 8) & 2) && gc::local(b, owner)) {
+    uint64_t none[1] = {0}, g = 0;
+    if (hub::call(c, b, 0x82223348, none, 0, &g) && (uint32_t)g) block = (uint32_t)g + 0x1018 + 0x98E * 4;
+    if (block && !hubcore::block_ok(b, block, kBhMasteryWords * 4)) block = 0;
+  }
+  static_assert(kBhMasteryWords * 4 <= 4096, "the copy is on the stack");
+  uint32_t before[kBhMasteryWords];
+  if (block) memcpy(before, b + block, sizeof before);
+  next(c, b);
+  if (!block) return;
+  int at = -1;
+  for (uint32_t i = 0; i < kBhMasteryWords; i++) {
+    if (!memcmp(&before[i], b + block + i * 4, 4)) continue;
+    if (at >= 0) return;   // (two words: not this call's alone)
+    at = (int)i;
+  }
+  if (at < 0) return;
+  uint32_t a = block + (uint32_t)at * 4, old = _byteswap_ulong(before[at]), now = gc::rd(b, a);
+  if (now <= old || now > 99999) return;
+  int32_t points = (int32_t)(now - old);
+  if (bh::ev_mastery(owner, (int)kind, (int32_t)index, &points))
+    gc::wr(b, a, (std::min)(99999u, old + (uint32_t)points));
+}
+
+// The object events (behaviour/bh_objects.h; research 2026-11-29, static reading of v0.6.0): each handler only
+// queues (these run inside the object manager's critical section, or in its delete sweep); the engine drains the
+// queue at its next frame point. Kind from the base entity's flags at +8 (set by each base constructor): 2 player,
+// 4 enemy, 8 / 0x10 / 0x20 shots and player skill objects, 1 gimmicks (actors); other objects make no events.
+static bh::Kind behaviour_kind(uint8_t* b, uint32_t obj) {
+  uint32_t f = gc::rd(b, obj + 8);
+  return f & 2 ? bh::K_PLAYER : f & 4 ? bh::K_ENEMY : f & 0x38 ? bh::K_SHOT : f & 1 ? bh::K_ACTOR : bh::K_NONE;
+}
+// 825BDD98 (a map insert): the object manager's active-tree insert when r4 = manager +0xC4; r7 -> {key, handle},
+// once per object after its whole constructor chain
+static void behaviour_obj_insert(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t m = gc::rd(b, gc::kEntityManager);
+  uint32_t r4 = (uint32_t)reg(c, 4), r7 = (uint32_t)reg(c, 7);
+  if (m && r4 == m + 0xC4 && r7) {
+    uint32_t obj = gc::entity_of(b, gc::rd(b, r7 + 4));
+    bh::Kind k = obj ? behaviour_kind(b, obj) : bh::K_NONE;
+    if (k != bh::K_NONE) bh::ev_obj_spawn(obj, k);
+  }
+  next(c, b);
+}
+// 825BD700: the base entity destructor (r3 = the object, still readable, its +8 flags too; once per object). Only the
+// kinds that make events are queued (the rest would only fill the queue in a teardown burst)
+static void behaviour_obj_destroy(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t obj = (uint32_t)reg(c, 3);
+  if (obj && behaviour_kind(b, obj) != bh::K_NONE) bh::ev_obj_remove(obj);
+  next(c, b);
+}
+// 82247990: an enemy's kill handling (drops, kill count, score; r3 = the enemy): once per kill on the machine that
+// counts it
+static void behaviour_enemy_kill(const hub::Next& next, void* c, uint8_t* b) {
+  bh::ev_obj_death((uint32_t)reg(c, 3), bh::K_ENEMY);
+  next(c, b);
+}
+
+// ---- cast, cast_preload, equip, anim, draw_body, menu (research 2026-11-29, static reading of v0.6.0; the session
+// notes' CAST_EQUIP_ANIM_DRAW_MENU_RESEARCH)
+// A cast: the character's update (inside the player's late update 824474D8) spends the MP and queues the request;
+// 824474D8 drains the queue through 8244CE88 into 8244CA98 (r3 player, r4 index in its item type, r5 spawn kind, r6
+// sub, r7 cast slot 1..4, the level at the caller's r1+100), which makes the launcher (kept at player +(641+slot)*4)
+// and, for a local player online, the network record; a remote player's replay comes through the packet drain into the
+// same function. The launcher later fires the skill factory 82487EF8 (return address kLauncherReturn, r6 = launcher
+// +0x48) and sets its fired byte +0x9C when the factory made something.
+//   refuse = 8244CA98 not called (no launcher, no packet); a local player gets back the MP of this late update
+//   (the difference to the MP saved before it: two spends in one update share it);
+//   handled = 8244CA98 runs (the launcher and the packet stay, so other machines see the cast and ask their own mods),
+//   then that launcher's factory call is skipped with r3 = 0 and fired = 1 (as the glyph ports end DLC indexes).
+// Not covered: held items (824501D0 / 824504F0) and enemy casts (82252A68).
+static uint64_t lr_of(void* c) { return *(uint64_t*)((uint8_t*)c + 0x100); }
+struct BehaviourMp {
+  uint32_t player;
+  float mp;
+};
+static BehaviourMp g_bh_mp[16];
+static SRWLOCK g_bh_mp_lk = SRWLOCK_INIT;
+static BehaviourMp* behaviour_mp_slot(uint32_t p, bool make) {
+  BehaviourMp* at = nullptr;
+  AcquireSRWLockShared(&g_bh_mp_lk);
+  for (auto& x : g_bh_mp)
+    if (x.player == p) at = &x;
+  ReleaseSRWLockShared(&g_bh_mp_lk);
+  if (at || !make) return at;
+  AcquireSRWLockExclusive(&g_bh_mp_lk);
+  for (auto& x : g_bh_mp)
+    if (!at && x.player == p) at = &x;
+  for (auto& x : g_bh_mp)
+    if (!at && !x.player) (at = &x)->player = p;
+  if (!at) (at = &g_bh_mp[p >> 4 & 15])->player = p;   // (full: a stale player's slot is taken)
+  ReleaseSRWLockExclusive(&g_bh_mp_lk);
+  return at;
+}
+// 824474D8 the player's late update (r3 = the player; before): the MP before the character's update spends any
+static void behaviour_late_update(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  if (p && bh::ev_wants(bh::EV_CAST))
+    if (uint32_t s = gc::stats_of(b, p))
+      if (BehaviourMp* m = behaviour_mp_slot(p, true)) m->mp = gc::rdf(b, s + 8);
+  next(c, b);
+}
+
+// The launchers whose factory call a "handled" cast skips: {launcher, its player, cast slot, stage generation}. The
+// factory skips one only while it is still the launcher in that player's slot this stage (a launcher freed before it
+// fired, and its address reused by another path, is not skipped).
+struct BehaviourHandled {
+  uint32_t launcher, player, slot, gen;
+};
+static BehaviourHandled g_bh_handled[64];
+static SRWLOCK g_bh_handled_lk = SRWLOCK_INIT;
+static std::atomic<int> g_bh_handled_n{0};
+// After 8244CA98: the slot's launcher before and after it (no new launcher: nothing to mark)
+static void behaviour_launcher_mark(uint32_t p, uint32_t slot, uint32_t before, uint32_t after, bool handled) {
+  if (!after || after == before || (!handled && !g_bh_handled_n.load(std::memory_order_relaxed))) return;
+  uint32_t gen = bh::g_stage_gen.load();
+  AcquireSRWLockExclusive(&g_bh_handled_lk);
+  BehaviourHandled* free_ = nullptr;
+  int n = 0;
+  for (auto& x : g_bh_handled) {
+    if (x.launcher && (x.launcher == after || x.gen != gen)) x = {};   // (a new launcher there, or another stage's)
+    if (!x.launcher && !free_) free_ = &x;
+    n += x.launcher != 0;
+  }
+  if (handled) {
+    if (!free_) free_ = &g_bh_handled[after >> 4 & 63];   // (full: one old entry is forgotten; it fires natively)
+    else n++;
+    *free_ = {after, p, slot, gen};
+  }
+  g_bh_handled_n.store(n);
+  ReleaseSRWLockExclusive(&g_bh_handled_lk);
+}
+static void behaviour_cast(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3), index = (uint32_t)reg(c, 4), kind = (uint32_t)reg(c, 5), sub = (uint32_t)reg(c, 6),
+           slot = (uint32_t)reg(c, 7);
+  if (kind == 11 && sub == 1 && p && bh::ev_wants(bh::EV_NET) && (gc::rd(b, p + 8) & 2))   // (a mod message,
+    bh::ev_net_seen(p, index & 0xFFFF, (uint32_t)reg(c, 9) & 0xFFFF, (uint32_t)reg(c, 10) & 0xFFFF);   //  bh_net.h)
+  if (kind == 11 && sub == 1 && p && !((uint32_t)reg(c, 10) & 0xFFFF) && ((uint32_t)reg(c, 9) & 0x8000) &&
+      (gc::rd(b, p + 8) & 2))   // (an engine state record, bh_character.h: a remote host copy's display)
+    charhost_record(c, b, p, index & 0xFFFF, (uint32_t)reg(c, 7) & 0xFF, (uint32_t)reg(c, 8) & 0xFF,
+                    (uint32_t)reg(c, 9) & 0xFFFF, behaviour_f1(c));
+  if (!p || kind < 1 || kind > 11 || (kind == 11 && sub == 1) || !bh::ev_wants(bh::EV_CAST) || !(gc::rd(b, p + 8) & 2))
+    return next(c, b);
+  // (the low byte is the skill's level from 1: game test 2026-11-29, Refectio at level 1 read 1 here while the
+  //  factory's r9 is 0 and its power -64.1 is skill_power's level 0; the event's level is 0-based, as r9)
+  int32_t level = (int32_t)(gc::rd(b, (uint32_t)reg(c, 1) + 100) & 0xFF);
+  level = level > 0 ? level - 1 : 0;
+  float cost = 0;
+  uint8_t ans;
+  {
+    bh::GameScope scope(c, b);   // (cast handlers may ask the game for a skill's power)
+    ans = bh::ev_cast(p, (int32_t)ld32(b, p + 0x938), (int32_t)kind, (int32_t)index, level, &cost);
+  }
+  if (ans != bh::CAST_REFUSE && cost > 0 && gc::rd(b, p + 0x930) == 1) {   // (a claim's MP cost: checked and spent
+    uint32_t s = gc::stats_of(b, p);                                        //  on the owner's machine only, v0.9;
+    float now = s ? gc::rdf(b, s + 8) : 0;                                  //  short of it, the cast is refused)
+    if (!s || !(now >= cost)) ans = bh::CAST_REFUSE;
+    else gc::wrf(b, s + 8, now - cost);
+  }
+  if (cost > 0 && ans != bh::CAST_REFUSE)   // (the claim's cast went ahead: its handlers are told; paid = MP spent here)
+    bh::ev_cast_paid(p, (int32_t)ld32(b, p + 0x938), (int32_t)kind, (int32_t)index, level, gc::rd(b, p + 0x930) == 1);
+  if (ans == bh::CAST_REFUSE) {
+    if (gc::rd(b, p + 0x930) == 1)   // (local: give back what this late update spent)
+      if (BehaviourMp* m = behaviour_mp_slot(p, false))
+        if (uint32_t s = gc::stats_of(b, p)) {
+          float now = gc::rdf(b, s + 8);
+          if (m->mp == m->mp && now < m->mp) gc::wrf(b, s + 8, m->mp);
+        }
+    return;   // (r3 out is not used by its callers)
+  }
+  bool slotted = slot >= 1 && slot <= 4;
+  uint32_t before = slotted ? gc::rd(b, p + (641 + slot) * 4) : 0;
+  next(c, b);
+  if (slotted) behaviour_launcher_mark(p, slot, before, gc::rd(b, p + (641 + slot) * 4), ans == bh::CAST_HANDLED);
+}
+// 82487EF8 the skill factory (before): a handled cast's launcher makes nothing and stops retrying
+static void behaviour_factory(const hub::Next& next, void* c, uint8_t* b) {
+  if (g_bh_handled_n.load(std::memory_order_relaxed) && (uint32_t)lr_of(c) == gc::kLauncherReturn) {
+    uint32_t launcher = (uint32_t)reg(c, 6) - 0x48;
+    bool skip = false;
+    AcquireSRWLockExclusive(&g_bh_handled_lk);
+    for (auto& x : g_bh_handled)
+      if (x.launcher == launcher) {
+        skip = x.gen == bh::g_stage_gen.load() && gc::rd(b, x.player + (641 + x.slot) * 4) == launcher;
+        x = {};
+        g_bh_handled_n.fetch_sub(1);
+      }
+    ReleaseSRWLockExclusive(&g_bh_handled_lk);
+    if (skip) {
+      hubcore::wr8(b, launcher + 0x9C, 1);
+      reg(c, 3) = 0;
+      return;
+    }
+  }
+  next(c, b);
+}
+
+// cast_preload: the equip setter 8245A400 (r3 the equipment object, +104 its player's handle; r4 the item id, r5 the
+// slot; before) preloads the item's skill resources (at stage start for every slot, on every change, for remote
+// players' equipment). A handled/refused answer skips 8248D998 inside it on this thread (r3 factory kind, r4 index: the
+// loader of skills the game has no preload of its own, i.e. mod rows; native skills load as before).
+static std::atomic<DWORD> g_bh_noload[16];
+static int behaviour_item_kind(uint32_t item, int32_t* index) {   // (the item types' first ids -> spawn kinds)
+  static const struct {
+    uint32_t first, end;
+    int kind;
+  } kTypes[] = {{0x33, 0x227, 1},   {0x60F, 0x673, 2}, {0x673, 0x73B, 3}, {0x73B, 0x745, 4}, {0x745, 0x80D, 5},
+                {0x80D, 0x871, 6},  {0x871, 0x8A3, 7}, {0x8A3, 0x8AD, 8}, {0x8AD, 0x911, 10}};
+  for (const auto& t : kTypes)
+    if (item >= t.first && item < t.end) {
+      *index = (int32_t)(item - t.first);
+      return t.kind;
+    }
+  return 0;
+}
+static void behaviour_equip_set(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t eq = (uint32_t)reg(c, 3), item = (uint32_t)reg(c, 4);
+  int32_t index = 0;
+  int kind = eq && bh::ev_wants(bh::EV_CAST_PRELOAD) ? behaviour_item_kind(item, &index) : 0;
+  uint32_t p = kind ? gc::entity_of(b, gc::rd(b, eq + 104)) : 0;
+  if (!p || !(gc::rd(b, p + 8) & 2) || !bh::ev_cast_preload(p, (int32_t)ld32(b, p + 0x938), kind, index)) return next(c, b);
+  DWORD tid = GetCurrentThreadId();
+  std::atomic<DWORD>* mine = nullptr;
+  for (auto& x : g_bh_noload) {
+    DWORD v = 0;
+    if (!mine && x.compare_exchange_strong(v, tid)) mine = &x;
+  }
+  next(c, b);
+  if (mine) mine->store(0);
+}
+static void behaviour_skill_load(const hub::Next& next, void* c, uint8_t* b) {
+  DWORD tid = GetCurrentThreadId();
+  for (auto& x : g_bh_noload)
+    if (x.load(std::memory_order_relaxed) == tid) return;   // (a handled preload: nothing loaded)
+  next(c, b);
+}
+
+// item_use / pickup (docs/research/ITEM_EVENTS_RE.md, static reading of v0.6.0). 8245B100 (r3 the equipment object,
+// +104 its player's handle; r4 the item id; r5 from_use: 1 the item button 82448F08, 0 an instant pickup from 82460F40)
+// applies hearts, consumables and specials and, for a use, consumes. 82460F40 (r3 the player, r4 the message) gives a
+// message-260 item on the owner's machine (player +4 == 8245CCE8(), the first local player): an instant item through
+// 8245B100, else money, consumable 22's one-shot flag, or the inventory add 82459050 (r3 player +2508, r4 the item).
+//   item_use fires for consumables (type 13) but index 62 (the cast hook sees it as (spell, 2)), local, able players.
+//     refuse = 8245B100 skipped (r3 = 0): nothing applied, nothing consumed;
+//     handled = 8245B100 skipped, and the game's own consume and feedback done here (copy the engine, RE §5.3).
+//   pickup fires for message 260 on the owner's machine, the player able.
+//     refuse = 82460F40 skipped: no give, no popup, no found bit;
+//     handled = 82460F40 runs with its give skipped on this thread (8245B100 and 82459050: r3 = 0), so the popup and
+//     the found bit stay; money and consumable 22 (which give without those calls) skip 82460F40 entirely.
+static const uint32_t kBhItemTypes = 0x821D4878;   // the id decoder's type bounds (823C8BE8): 16 + 1 words
+// An item id's type (the first t with id < bounds[t + 1]; 0 past them, as 823C8BE8) and index (id - bounds[t])
+static int behaviour_item_type(uint8_t* b, uint32_t item, int32_t* index) {
+  *index = -1;
+  if (!item) return 0;
+  for (int t = 0; t < 16; t++)
+    if (item < gc::rd(b, kBhItemTypes + 4 * (uint32_t)(t + 1))) {
+      *index = (int32_t)(item - gc::rd(b, kBhItemTypes + 4 * (uint32_t)t));
+      return t;
+    }
+  return 0;
+}
+// Familiars G5 (hod.owned): the save inventory byte >> 4 of an item (type 1..15 + index, or type -1 + the item id),
+// plain reads (the game object without a call: gc::game_object); -1 no such item or no game object yet
+static int behaviour_game_owned(uint8_t* b, int type, int index) {
+  uint32_t game = gc::game_object(b), item = 0;
+  if (!game || index < 0) return -1;
+  if (type == -1) {
+    if (!index || (uint32_t)index >= gc::rd(b, kBhItemTypes + 4 * 16)) return -1;
+    item = (uint32_t)index;
+  } else {
+    if (type < 1 || type > 15) return -1;
+    uint32_t lo = gc::rd(b, kBhItemTypes + 4 * (uint32_t)type), hi = gc::rd(b, kBhItemTypes + 4 * (uint32_t)(type + 1));
+    if (lo > hi || (uint32_t)index >= hi - lo) return -1;
+    item = lo + (uint32_t)index;
+  }
+  if (item >= 0x208B) return -1;   // (82224B48, the game's own count: a byte per id below 0x208B)
+  return hubcore::rd8(b, game + gc::kSaveModel + gc::kSaveInventory + item) >> 4;
+}
+// The character's vt+156 / vt+168 checks (dead / unable: every item path tests both first). A call that fails counts
+// as unable (the event is skipped; the game runs as before)
+static bool behaviour_item_unable(void* c, uint8_t* b, uint32_t p) {
+  uint32_t ch = gc::rd(b, p + 0x924), vt = ch ? gc::rd(b, ch) : 0;
+  if (!vt) return true;
+  for (uint32_t off : {156u, 168u}) {
+    uint32_t fn = gc::rd(b, vt + off);
+    uint64_t a[1] = {ch}, r = 0;
+    if (!fn || !hub::call(c, b, fn, a, 1, &r) || (r & 0xFF)) return true;
+  }
+  return false;
+}
+// A "handled" item_use: the game's own consume (a button use only) and feedback, as 8245B100 does them after it
+// applied something (0x8245BB78-0x8245BC8C): the save's count byte and slot-14 word (local player), equipment +76 and
+// the unequip at 0, the inventory remove, the use voice 183 and the use motion (not 824490C8: its effect object is
+// tied to base indexes)
+static void behaviour_item_consume(void* c, uint8_t* b, uint32_t p, uint32_t item, int32_t index, bool button) {
+  uint32_t ch = gc::rd(b, p + 0x924);
+  if (button) {
+    uint64_t id = 0, save = 0;
+    if (ch) {   // (the character id, char vt+576; 0 without a character object, as the game's r25)
+      uint64_t a[1] = {ch};
+      uint32_t fn = gc::rd(b, gc::rd(b, ch) + 576);
+      if (!fn || !hub::call(c, b, fn, a, 1, &id)) id = 0;
+    }
+    uint64_t none[1] = {0};
+    if (gc::local(b, p) && hub::call(c, b, 0x82223348, none, 0, &save) && (uint32_t)save) {
+      uint32_t sv = (uint32_t)save + 4120, k = (uint32_t)id - 1, at = k + sv + 12984;
+      uint8_t n = hubcore::rd8(b, at);
+      if (n) {
+        if (--n == 0) gc::wr(b, k * 60 + sv + 96, 0);
+        hubcore::wr8(b, at, n);
+      }
+    }
+    uint32_t eq = gc::rd(b, p + 0x9C8);
+    if (eq) {
+      uint32_t cnt = gc::rd(b, eq + 76) - 1;
+      gc::wr(b, eq + 76, cnt);
+      uint64_t a[2] = {eq, 14};
+      if (cnt == 0) hub::call(c, b, 0x8245A7D0, a, 2);
+    }
+    uint64_t r[3] = {gc::rd(b, p + 0x9CC), item, 1};
+    hub::call(c, b, 0x82459188, r, 3);
+  }
+  uint64_t v[2] = {p, 183};
+  hub::call(c, b, 0x82453918, v, 2);
+  uint32_t fn = ch ? gc::rd(b, gc::rd(b, ch) + 1120) : 0;
+  uint64_t a[2] = {ch, (uint64_t)(uint32_t)index}, motion = 0;
+  if (fn && hub::call(c, b, fn, a, 2, &motion)) {
+    uint64_t m[2] = {p, (uint32_t)motion};
+    hub::call(c, b, 0x82453960, m, 2);
+  }
+}
+// The threads inside a "handled" pickup's 82460F40 (no thread_local: a small table of thread ids, as the preload's)
+static std::atomic<DWORD> g_bh_nogive[16];
+static std::atomic<int> g_bh_nogive_n{0};
+static bool behaviour_nogive_here() {
+  if (!g_bh_nogive_n.load(std::memory_order_relaxed)) return false;
+  DWORD tid = GetCurrentThreadId();
+  for (auto& x : g_bh_nogive)
+    if (x.load(std::memory_order_relaxed) == tid) return true;
+  return false;
+}
+// 8245B100 (before): a handled pickup's give is skipped; else item_use for a consumable
+static void behaviour_item_apply(const hub::Next& next, void* c, uint8_t* b) {
+  if (behaviour_nogive_here()) {
+    reg(c, 3) = 0;
+    return;
+  }
+  uint32_t eq = (uint32_t)reg(c, 3), item = (uint32_t)reg(c, 4);
+  bool button = ((uint32_t)reg(c, 5) & 0xFF) != 0;
+  int32_t index = -1;
+  if (!eq || behaviour_item_type(b, item, &index) != 13 || index < 0 || index == 62) return next(c, b);
+  uint32_t p = gc::entity_of(b, gc::rd(b, eq + 104));
+  if (!p || !(gc::rd(b, p + 8) & 2) || !gc::local(b, p) || behaviour_item_unable(c, b, p)) return next(c, b);
+  uint8_t ans;
+  {
+    bh::GameScope scope(c, b);
+    ans = bh::ev_item_use(p, (int32_t)ld32(b, p + 0x938), 13, index, button);
+  }
+  if (ans == bh::CAST_NATIVE) return next(c, b);
+  if (ans == bh::CAST_HANDLED) behaviour_item_consume(c, b, p, item, index, button);
+  reg(c, 3) = ans == bh::CAST_HANDLED ? 1 : 0;   // (its callers don't read it)
+}
+// 82460F40 (before): pickup for message 260 on the owner's machine
+static void behaviour_item_message(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3), msg = (uint32_t)reg(c, 4);
+  if (!p || !msg || (gc::rd(b, msg + 4) & 0x7FFFFFFF) != 260 || !(gc::rd(b, p + 8) & 2)) return next(c, b);
+  uint64_t none[1] = {0}, first = 0;
+  if (!hub::call(c, b, 0x8245CCE8, none, 0, &first) || gc::rd(b, p + 4) != (uint32_t)first ||
+      behaviour_item_unable(c, b, p))
+    return next(c, b);
+  uint32_t item = gc::rd(b, msg + 20);
+  int32_t index = -1;
+  int type = behaviour_item_type(b, item, &index);
+  if (!type || index < 0) return next(c, b);
+  uint32_t src = gc::entity_of(b, gc::rd(b, msg + 8));
+  uint8_t ans;
+  {
+    bh::GameScope scope(c, b);
+    ans = bh::ev_pickup(p, (int32_t)ld32(b, p + 0x938), type, index, gc::rdf(b, p + 0x8EC), gc::rdf(b, p + 0x8F0),
+                        src);
+  }
+  if (ans == bh::CAST_NATIVE) return next(c, b);
+  bool instant = hubcore::rd8(b, msg + 24) != 0;
+  if (ans == bh::CAST_REFUSE || type == 1 || (type == 13 && index == 22 && !instant)) return;   // (r3: not used)
+  DWORD tid = GetCurrentThreadId();
+  std::atomic<DWORD>* mine = nullptr;
+  for (auto& x : g_bh_nogive) {
+    DWORD v = 0;
+    if (!mine && x.compare_exchange_strong(v, tid)) mine = &x;
+  }
+  if (!mine) return;   // (no free entry: skipping the whole message is the safe side of "handled")
+  g_bh_nogive_n.fetch_add(1);
+  next(c, b);
+  mine->store(0);
+  g_bh_nogive_n.fetch_sub(1);
+}
+// 82459050 the inventory add (before): skipped inside a handled pickup
+static void behaviour_inventory_add(const hub::Next& next, void* c, uint8_t* b) {
+  if (behaviour_nogive_here()) {
+    reg(c, 3) = 0;
+    return;
+  }
+  next(c, b);
+}
+static bool behaviour_items_when() { return bh::g_wants_items.load(); }
+
+// draw_body: the owner draw 824476B8 draws the player's body with one call of 823D31C8 (from 0x82447ABC; r3 = the body
+// sprite *(player +0x2C), as Nathan's port), which calls the sprite frame draw 823D2648 once (r3 the sprite, r4 the frame; the
+// palette row is the sprite's byte +0x55). frame= writes r4, palette= the byte around the call, hide = 823D2648 not
+// called (r3 = 0): the clip clock and the frame counters still run in 823D31C8, and the weapons and effects (the
+// attached children, the character's extra layer) draw after it. Frames are checked against the body resource's own
+// frame count, as the game's frame lookup 823D1660 checks them (body_override_frame_counts_re.md, reserve 11,
+// 2026-12-01); palettes may be any row 0-255 (a player's .col bank has 256 rows).
+// Installed only when a mod registered draw_body at load (823D2648 is the game's hottest function). Not covered: the
+// body drawn by 825AE580 (when player +2964 is set).
+struct BehaviourBody {
+  std::atomic<DWORD> tid;
+  uint32_t sprite, player;
+};
+static BehaviourBody g_bh_body_scope[16];
+// The body resource's frames as 823D1660 reads them (r3 the sprite): resource = sprite +0x0C, its frames section
+// +0x38 (u16 count first: the .opd's 4th section, gamecore.h opd_frames), the entry table +0x44 (u32 per frame), an
+// entry's part count at +41 (odd: byte reads; 0 = an empty frame, which the game never draws). 0 = no resource yet.
+static uint32_t behaviour_body_frames(uint8_t* b, uint32_t res) {
+  if (!res || !hubcore::block_ok(b, res, 0x48)) return 0;
+  uint32_t sec = gc::rd(b, res + 0x38);
+  return sec && hubcore::block_ok(b, sec, 4) ? hubcore::rd16(b, sec) : 0;   // (block_ok takes 4 or more)
+}
+static bool behaviour_body_frame_drawn(uint8_t* b, uint32_t res, uint32_t f) {
+  uint32_t tab = gc::rd(b, res + 0x44), e = tab && hubcore::block_ok(b, tab + 4 * f, 4) ? gc::rd(b, tab + 4 * f) : 0;
+  return e && hubcore::block_ok(b, e + 40, 4) && (hubcore::rd8(b, e + 41) << 8 | hubcore::rd8(b, e + 42)) != 0;
+}
+static bool behaviour_draw_when() { return bh::ev_draw_body_wanted(); }
+// A body_override value the draw could not use (a frame past that body's count or an empty one, a palette outside 0-255):
+// logged the first time and then at each power of two of the count, per kind (no per-frame lines)
+static void behaviour_body_refused(const char* what, int32_t v, uint32_t limit) {
+  static volatile LONG counts[2];
+  LONG n = InterlockedIncrement(&counts[what[0] == 'f' ? 0 : 1]);
+  if (n & (n - 1)) return;
+  if (what[0] == 'f' && !limit)
+    logf("behaviour: body_override frame %d not used: the body has no frames loaded yet (%ld time(s))", (int)v, (long)n);
+  else if (what[0] == 'f')
+    logf("behaviour: body_override frame %d not used: this body has frames 0-%d (an empty frame is never drawn) "
+         "(%ld time(s))", (int)v, (int)limit - 1, (long)n);
+  else
+    logf("behaviour: body_override palette %d not used: rows are 0-255 (%ld time(s))", (int)v, (long)n);
+}
+// A body_override palette_of frame drawn with the body's own palette (that resource not loaded yet): logged once
+static void behaviour_body_unloaded(int32_t frame) {
+  static volatile LONG once;
+  if (!InterlockedExchange(&once, 1))
+    logf("behaviour: body_override frame %d drawn with the body's own palette: its palette_of resource is not loaded "
+         "yet (logged once)", (int)frame);
+}
+// The owner draw's: draw_body, or the mods' sprites (checked here, at boot, once the redirects are installed)
+static bool behaviour_owner_draw_when() {
+  behaviour_art_init();
+  return bh::ev_draw_body_wanted() || g_bh_art_on.load() || bh::g_wants_body_art.load();
+}
+// 824476B8 the owner draw (r3 = the player): the mods' queued draws for this player (bh_draw_api.h; before_body ones
+// before the game's drawing, the rest after it), and around it the draw_body scope {this thread, its body sprite
+// *(player +0x2C)}
+static void behaviour_owner_draw(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  bool player = p && (gc::rd(b, p + 8) & 2);
+  bool art = g_bh_art_on.load(std::memory_order_relaxed) || bh::g_wants_body_art.load(std::memory_order_relaxed);
+  int index = player && art ? (int)(int32_t)gc::rd(b, p + 0x938) : -1;
+  if (index >= 0) behaviour_art_pass(c, b, p, index, 0);
+  uint32_t sprite = player && bh::ev_wants(bh::EV_DRAW_BODY) ? gc::rd(b, p + 0x2C) : 0;
+  if (!sprite) {
+    next(c, b);
+    if (index >= 0) behaviour_art_pass(c, b, p, index, 1);
+    return;
+  }
+  DWORD tid = GetCurrentThreadId();
+  BehaviourBody* mine = nullptr;
+  for (auto& x : g_bh_body_scope) {
+    DWORD v = 0;
+    if (!mine && x.tid.compare_exchange_strong(v, tid)) mine = &x;
+  }
+  if (mine) mine->sprite = sprite, mine->player = p;
+  next(c, b);
+  if (mine) mine->sprite = 0, mine->tid.store(0);
+  if (index >= 0) behaviour_art_pass(c, b, p, index, 1);
+}
+static void behaviour_frame_draw(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t sprite = (uint32_t)reg(c, 3);
+  BehaviourBody* sc = nullptr;
+  if (sprite) {
+    DWORD tid = GetCurrentThreadId();
+    for (auto& x : g_bh_body_scope)
+      if (x.tid.load(std::memory_order_relaxed) == tid && x.sprite == sprite) sc = &x;
+  }
+  if (!sc) return next(c, b);
+  sc->sprite = 0;   // (once per body draw)
+  uint32_t res = gc::rd(b, sprite + 12);
+  int32_t frame = (int32_t)(uint32_t)reg(c, 4), pal = hubcore::rd8(b, sprite + 0x55);
+  int32_t nf = frame, np = pal;
+  bool hide = false;
+  uint32_t pal_of = 0;
+  if (!bh::ev_draw_body(sc->player, &nf, &np, &hide, &pal_of)) return next(c, b);
+  if (hide) {
+    reg(c, 3) = 0;
+    return;
+  }
+  // (frames: the body's own count (823D1660 masks the frame to 16 bits, checks it against the count and skips an
+  //  empty entry: such a frame draws nothing, so a remap there would only hide the body). 0-0xFFFF first: 65536 + N
+  //  would draw frame N. Palettes: every player's .col holds 256 rows (c_soma.col 16416 bytes = 0x20 + 256 x 16
+  //  colours; Shanoa's and Alucard's too), so any row 0-255 is drawn (rows past a character's costumes may be black).
+  //  Runner 7 / diagnosis 2026-12-01: the old "largest drawn" bound dropped every palette above the costume row.)
+  bool mapped = true;
+  if (nf != frame) {
+    uint32_t frames = behaviour_body_frames(b, res);
+    if (nf >= 0 && nf <= 0xFFFF && (uint32_t)nf < frames && behaviour_body_frame_drawn(b, res, (uint32_t)nf))
+      reg(c, 4) = (uint32_t)nf;
+    else behaviour_body_refused("frame", nf, frames), mapped = false;
+  }
+  // palette_of (a frame frame_map names: nathan.h E3's transformed body): the body's resource swapped for a copy with
+  // that resource's palette table (behaviour_pal_of / _res, under g_bh_art_lk: their lookup sprite and slots are
+  // shared) and its packet cache reset (+0xA0 the 432-byte packet the draw reuses while +0xA4 is 0; the palette comes
+  // from +12 / +0x55 at every draw: 823D2648, reserve 25's review), as layer_sprite; the resource and row are put back
+  // after the draw, +0xA0 / +0xA4 left at 0 / 1 (as nathan.h's E3, game-tested: the body then draws with fresh
+  // packets). A mapped frame
+  // the body can't draw: the game's whole draw. That resource not loaded yet: the mapped frame with the body's own
+  // resource and the game's row (bh::body_pal_pick: the transform stays, its palette waits; nathan.h drew the game's
+  // frame there).
+  if (pal_of) {
+    if (!mapped || !res) return next(c, b);
+    AcquireSRWLockExclusive(&g_bh_art_lk);
+    uint32_t blk = hub::block("behaviour-pal", kBhPalBlock, c, b), manager = gc::rd(b, gc::kResourceManager);
+    BehaviourArtPass pp = {c, b, sprite, -1, {}, 0, {}, {}};
+    uint32_t pv = blk && manager ? behaviour_pal_of(pp, blk, pal_of) : 0;
+    uint32_t copy = pv ? behaviour_pal_res(b, blk, res, pv, manager) : 0;
+    ReleaseSRWLockExclusive(&g_bh_art_lk);
+    bh::BodyPalPick pick = bh::body_pal_pick(nf, np, pal, copy != 0);
+    if (!pick.use_copy) {
+      behaviour_body_unloaded(nf);
+      return next(c, b);   // (reg 4 already the mapped frame; the row is the game's own)
+    }
+    if (np < 0 || np > 255) behaviour_body_refused("palette", np, 256);
+    gc::wr(b, sprite + 12, copy);
+    hubcore::wr8(b, sprite + 0x55, (uint8_t)pick.row);
+    gc::wr(b, sprite + 0xA0, 0);
+    hubcore::wr8(b, sprite + 0xA4, 1);
+    next(c, b);
+    gc::wr(b, sprite + 12, res);
+    hubcore::wr8(b, sprite + 0x55, (uint8_t)pal);
+    return;
+  }
+  bool repal = np != pal && np >= 0 && np <= 255;
+  if (np != pal && !repal) behaviour_body_refused("palette", np, 256);
+  if (repal) hubcore::wr8(b, sprite + 0x55, (uint8_t)np);
+  next(c, b);
+  if (repal) hubcore::wr8(b, sprite + 0x55, (uint8_t)pal);
+}
+
+// str modifiers (bh_rules.h MS_STR): 82452658 the STR total (r3 = the player object; f1 out, which physical attacks use;
+// glyphs.h's arma-custos adds to it inside this chain) gets the chain of every live str modifier of that player
+// (value * scale + add, in chain order); only for a player the engine has seen this stage (its handle).
+// The stat getters' shared tail (after the game's own total, f1): every live modifier of that stat for this player
+// (r3 = the player object), in chain order; dev check, at most every 3 s per stat: the game's total and the one it
+// gets back (the game test of 2026-11-29 read STR 5.00 -> 25.00 this way)
+static void behaviour_stat_after(uint8_t stat, void* c, uint8_t* b, uint32_t p, int32_t weapon = -1) {
+  if (!p || bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) <= 0) return;
+  bh::Kind k = bh::K_NONE;
+  uint64_t h = bh::obj_find(p, &k);
+  double v = behaviour_f1(c), game = v;
+  if (!h || k != bh::K_PLAYER || !std::isfinite(v) || !bh::ev_modifiers(stat, h, -1, &v, weapon)) return;
+  behaviour_f1(c) = v;
+  static std::atomic<uint64_t> s_last[bh::MS_LAST + 1];
+  static const char* const kName[bh::MS_LAST + 1] = {"?", "MP gain", "STR", "INT", "DEF", "LCK", "ATK", "speed",
+                                                                "jump", "attack speed", "MP regen"};
+  uint64_t now = GetTickCount64(), last = s_last[stat].load(std::memory_order_relaxed);
+  if (now - last >= 3000 && s_last[stat].compare_exchange_strong(last, now))
+    logf("behaviour: %s total of player %d: game %.2f, with modifiers %.2f", kName[stat],
+         (int)(int32_t)ld32(b, p + 0x938), game, v);
+}
+static void behaviour_str_total(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  next(c, b);
+  behaviour_stat_after(bh::MS_STR, c, b, p);
+}
+// 824526D0 INT, 82451AA8 physical DEF, 822300F0 LCK (r3 = the player, f1 out, as STR's; LCK's vtable offsets +0x31C /
+// +0x2D4 mirror STR's +0x30C / +0x2C4), 824519C8 a weapon's physical attack value (r3 player, r4 weapon; it already
+// holds STR's share, so an atk modifier adds on top of a str one)
+template <uint8_t S> static void behaviour_stat_total(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  int32_t weapon = S == bh::MS_ATK ? (int32_t)(uint32_t)reg(c, 4) : -1;   // (ATK: the global weapon index it reads)
+  next(c, b);
+  if (S == bh::MS_LCK && p && bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) > 0 &&
+      !(gc::rd(b, p + 8) & 2)) {   // (dev check: r3 is expected to be a player object)
+    static std::atomic<bool> s_told{false};
+    if (!s_told.exchange(true)) logf("behaviour: the LCK getter's r3 %08X is not a player object", (unsigned)p);
+    return;
+  }
+  behaviour_stat_after(S, c, b, p, weapon);
+}
+// 8245D9A0 (r3 character, r4 out): the status screen's summary, for this machine's player (8245CCE8) when the engine
+// has seen it this stage and r3 is 0 (the live player's; each other r3 seen is logged once, to check in game): STR at out +0x1C gets the same chain, and each hand's ATK (+0x10/+0x14) what that STR change
+// adds to it, (W/64 + 0.25) x the change, W recovered from the shown ATK and STR (as glyphs.h's arma-custos, Dana's).
+// The chain runs on the shown STR (the summary's), so a scale differs slightly from the STR total's where the two
+// values differ (to check in game).
+static void behaviour_status_summary(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t character = (uint32_t)reg(c, 3), out = (uint32_t)reg(c, 4);
+  next(c, b);
+  if (out && bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) > 0) {   // (dev log: which characters
+    static std::atomic<uint32_t> s_seen[4];                                                //  the screen asks for)
+    bool known = false;
+    for (auto& x : s_seen) known = known || x.load() == character + 1;
+    for (auto& x : s_seen) {
+      uint32_t v = 0;
+      if (known) break;
+      if (x.compare_exchange_strong(v, character + 1)) {
+        logf("behaviour: status summary asked for character %u", (unsigned)character);
+        known = true;
+      } else if (v == character + 1) {
+        known = true;   // (another worker logged it meanwhile)
+      }
+    }
+  }
+  if (character != 0) return;   // (0: the live player's own summary; other values name a character, which this build
+                                //  can't match to a player: glyphs.h's arma-custos also takes 6, its own character)
+  if (!out || bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) <= 0 || !gok(b, out + 0x10, 0x14)) return;
+  uint64_t none[1] = {0}, eh = 0;
+  if (!hub::call(c, b, gc::kFnLocalPlayer, none, 0, &eh)) return;
+  uint32_t p = gc::entity_of(b, (uint32_t)eh);
+  bh::Kind k = bh::K_NONE;
+  uint64_t h = p ? bh::obj_find(p, &k) : 0;
+  if (!h || k != bh::K_PLAYER) return;
+  float str = gc::rdf(b, out + 0x1C);
+  double v = str;
+  if (std::isfinite(str) && bh::ev_modifiers(bh::MS_STR, h, -1, &v)) {
+    double d = v - str;
+    if (std::isfinite(d) && d != 0) {
+      gc::wrf(b, out + 0x1C, (float)v);
+      for (int hand = 0; hand < 2; hand++) {
+        uint32_t at = out + 0x10 + 4 * hand;
+        float atk = gc::rdf(b, at);
+        if (!(atk > 0) || !std::isfinite(atk)) continue;
+        double weapon = (std::max)(0.0, (atk - 0.25 * str) / (1 + str / 64.0));
+        double now = atk + (weapon / 64 + 0.25) * d;
+        gc::wrf(b, at, (float)(std::max)(0.0, now));
+      }
+    }
+  }
+  // the other stats' chains on the shown values (Shield Rod's offsets: each hand's ATK +0x10/+0x14, DEF +0x18, INT
+  // +0x20; LCK's place in the summary is not known: not shown changed)
+  struct Shown {
+    uint8_t stat;
+    uint32_t at;
+  };
+  static const Shown kShown[] = {{bh::MS_ATK, 0x10}, {bh::MS_ATK, 0x14}, {bh::MS_DEF, 0x18}, {bh::MS_INT, 0x20}};
+  for (const Shown& s : kShown) {
+    float was = gc::rdf(b, out + s.at);
+    double now = was;
+    if (std::isfinite(was) && bh::ev_modifiers(s.stat, h, -1, &now) && std::isfinite(now) && now != was)
+      gc::wrf(b, out + s.at, (float)now);
+  }
+}
+
+// menu: the menu footer 823E4AB0 is drawn once per frame by each menu screen; its return address names the screen
+// (the equipment screen 823EA0C8's; the others by their caller until a game run labels them). Character Select:
+// 82412880 (its draw). The second argument (the character or save slot) is nil in this build.
+// hod.menu_footer (bh_menuitems.h): the footer 823E4AB0 (item r3, left / right value u32* r4 / r5, show left / right
+// u8* r6 / r7; it answers the layout in r3): after it, the mod's row as the game's layout 1 ("LV. n" left, "MP n"
+// right; a hidden side's show byte 0), as nathan.h's E8
+static void behaviour_footer_row(void* c, uint8_t* b, uint32_t item, uint32_t left, uint32_t right, uint32_t show_l,
+                                 uint32_t show_r) {
+  int32_t lv = -1, mp = -1;
+  if (!bh::menu_item_get(bh::MI_FOOTER, item, &lv, &mp)) return;
+  if (!hubcore::block_ok(b, left, 4) || !hubcore::block_ok(b, right, 4) || !hubcore::block_ok(b, show_l & ~3u, 4) ||
+      !hubcore::block_ok(b, show_r & ~3u, 4))
+    return;
+  gc::wr(b, left, lv < 0 ? 0 : (uint32_t)lv);
+  hubcore::wr8(b, show_l, lv >= 0);
+  gc::wr(b, right, mp < 0 ? 0 : (uint32_t)mp);
+  hubcore::wr8(b, show_r, mp >= 0);
+  reg(c, 3) = 1;
+}
+static void behaviour_menu_footer(const hub::Next& next, void* c, uint8_t* b) {
+  if (bh::ev_has(bh::EV_MENU)) {
+    uint32_t ret = (uint32_t)lr_of(c);
+    int s = ret == 0x823EA31C ? bh::MS_EQUIP : ret == 0x823E6560 ? bh::MS_823E6340 : ret == 0x823F42B0 ? bh::MS_823F4090
+          : ret == 0x824347FC ? bh::MS_82434480 : ret == 0x8243A924 ? bh::MS_8243A600 : -1;
+    if (s >= 0) bh::ev_menu((uint8_t)s, -1);
+  }
+  uint32_t item = (uint32_t)reg(c, 3), left = (uint32_t)reg(c, 4), right = (uint32_t)reg(c, 5),
+           show_l = (uint32_t)reg(c, 6), show_r = (uint32_t)reg(c, 7);
+  next(c, b);
+  behaviour_footer_row(c, b, item, left, right, show_l, show_r);
+}
+// hod.item_text (bh_menuitems.h): the item description 823C90C0 (item r3 -> text id r3, -1 none): the mod's text id
+static void behaviour_item_text(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t item = (uint32_t)reg(c, 3);
+  next(c, b);
+  int32_t id = -1, unused = 0;
+  if (bh::menu_item_get(bh::MI_TEXT, item, &id, &unused)) reg(c, 3) = (uint64_t)(uint32_t)id;
+}
+static void behaviour_select_draw(const hub::Next& next, void* c, uint8_t* b) {
+  if (bh::ev_has(bh::EV_MENU)) bh::ev_menu(bh::MS_SELECT, -1);
+  next(c, b);
+}
+// DSS G7: the Martial Arts page's update 823ED2E0 (r3 the page; it sets its rows' widgets, then returns): the `menu`
+// event (screen "martial"), then the mods' retained rows (bh_menutext.h, hod.menu_text("martial.<art>")): each of its
+// rows k < min(page+0xB8, 5) whose item word page+0xC4+4k is 0x8AD + art (0-63) gets that text on its two text widgets
+// through their own set-text (label, text, 1): vtable entry 2 of the label *(*(page + 4 * *(table + 4k)) + 0x10), tables
+// 821D34B4 / 821D356C, as nathan.h's E9 (the exe's own table covers the 11 base arts). "{attack}": the attack button's
+// glyph by the save's byte 0 (game 82223348 + 0x1018; 2 without a save), as the compiled row.
+static const uint32_t kBhMartialWidgets[2] = {0x821D34B4u, 0x821D356Cu};
+static const uint8_t kBhButtonGlyph[9] = {0x41, 0x42, 0x58, 0x59, 0x5F, 0x60, 0x5D, 0x5E, 0x3C};
+static const uint32_t kBhMartialItem0 = 0x8AD, kBhFnGameCtx = 0x82223348;
+static void behaviour_martial_rows(void* c, uint8_t* b, uint32_t page) {
+  if (!page || !hubcore::block_ok(b, page + 0xB8, 0x20)) return;
+  uint32_t count = gc::rd(b, page + 0xB8), s = 0;
+  int glyph = -1;
+  for (uint32_t k = 0; k < count && k < 5; k++) {
+    uint32_t item = gc::rd(b, page + 0xC4 + 4 * k);
+    if (item < kBhMartialItem0 || item >= kBhMartialItem0 + (uint32_t)bh::kMartialArts) continue;
+    char text[bh::kMenuTextBytes + 1];   // ("{attack}" comes as 1: the glyph read only for a row that has it)
+    if (!bh::menu_martial_text((int)(item - kBhMartialItem0), 1, text)) continue;
+    for (int i = 0; text[i]; i++) {
+      if (text[i] != 1) continue;
+      if (glyph < 0) {
+        uint64_t a[1] = {0}, g = 0;
+        uint32_t save = hub::call(c, b, kBhFnGameCtx, a, 1, &g) && (uint32_t)g ? (uint32_t)g + 0x1018 : 0;
+        uint8_t button = save && hubcore::block_ok(b, save, 4) ? hubcore::rd8(b, save) : 2;
+        glyph = button <= 8 ? kBhButtonGlyph[button] : ' ';
+      }
+      text[i] = (char)glyph;
+    }
+    if (!s && !(s = hub::block("behaviour-menu", 0x100, c, b))) return;
+    uint32_t at = s + 0x20 * k;   // (a row of its own: the widget may keep the pointer)
+    for (int i = 0; i <= bh::kMenuTextBytes; i++) {
+      hubcore::wr8(b, at + i, (uint8_t)text[i]);
+      if (!text[i]) break;
+    }
+    for (uint32_t table : kBhMartialWidgets) {
+      uint32_t slot = page + gc::rd(b, table + 4 * k) * 4;
+      uint32_t widget = hubcore::block_ok(b, slot, 4) ? gc::rd(b, slot) : 0;
+      uint32_t holder = widget && hubcore::block_ok(b, widget + 0x10, 4) ? gc::rd(b, widget + 0x10) : 0;
+      uint32_t label = holder && hubcore::block_ok(b, holder, 4) ? gc::rd(b, holder) : 0;
+      uint32_t vt = label && hubcore::block_ok(b, label, 4) ? gc::rd(b, label) : 0;
+      uint32_t fn = vt && hubcore::block_ok(b, vt + 8, 4) ? gc::rd(b, vt + 8) : 0;
+      if (!fn) continue;
+      uint64_t a[3] = {label, at, 1};
+      hub::call(c, b, fn, a, 3);
+    }
+  }
+}
+static void behaviour_martial_page(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t page = (uint32_t)reg(c, 3);
+  next(c, b);
+  if (bh::ev_has(bh::EV_MENU)) bh::ev_menu(bh::MS_MARTIAL, -1);
+  behaviour_martial_rows(c, b, page);
+}
+// The strikes' collider methods (hub thunks in each strike's vtable copy; shieldrod.h's thunk_prepare/attack)
+static bool behaviour_strike_ours(uint8_t* b, uint32_t col) {
+  return hubcore::block_ok(b, col, gc::kColliderBytes) && gc::rd(b, col + 0x190) == kBhStrikeTag &&
+         gc::rd(b, col) == col + gc::kColliderTable;
+}
+static bool behaviour_strike_live(uint8_t* b, uint32_t col, float* life) {
+  uint32_t owner = gc::entity_of(b, gc::rd(b, col + 0xA4));   // (its handle: +0x194 alone may be stale)
+  if (!owner || owner != gc::rd(b, col + 0x194) || !(gc::rd(b, owner + 8) & 2) || !gc::alive(b, owner))
+    return false;
+  return bh::strike_live(gc::rd(b, col + 0x184), owner, life);
+}
+// +0x1C prepare (r3 collider, f1 seconds): age it (its life), submit if not yet
+static void behaviour_strike_prepare(void* c, uint8_t* b) {
+  uint32_t col = (uint32_t)reg(c, 3);
+  if (!behaviour_strike_ours(b, col)) return;
+  float life = .12f;
+  if (!behaviour_strike_live(b, col, &life)) return hubcore::wr8(b, col + 0x17, 1);
+  uint32_t status = gc::rd(b, col + 0x18C);
+  if (status & 2) return hubcore::wr8(b, col + 0x17, 1);
+  float dt = (float)behaviour_f1(c);
+  if (!(dt > 0 && dt <= .1f)) dt = 1.0f / 60;
+  float age = gc::rdf(b, col + 0x188) + dt;
+  gc::wrf(b, col + 0x188, age);
+  if (age > life || !gc::in_stage(b, gc::rdf(b, col + 0x2C), gc::rdf(b, col + 0x30)))
+    return hubcore::wr8(b, col + 0x17, 1);
+  if (status & 1) return;   // (submitted when made)
+  if (uint32_t target = gc::rd(b, col + 0x19C)) {   // (G11: re-centred on the target's box, or wait)
+    float x = gc::rdf(b, col + 0x2C), y = gc::rdf(b, col + 0x30), ax, ay;
+    int hw = (int)gc::rd(b, col + 0x1A8), hh = (int)gc::rd(b, col + 0x1AC);
+    if (!behaviour_box_alive(b, target) ||
+        !bhbox::aim(target, x, y, (float)hw, (float)hh, gc::rdf(b, col + 0x1B0), GetTickCount64(), &ax, &ay) ||
+        !gc::in_stage(b, ax, ay))
+      return;
+    gc::wrf(b, col + 0x2C, ax), gc::wrf(b, col + 0x30, ay);
+  }
+  uint64_t args[2] = {col, col + 0x1A0};
+  hub::call(c, b, gc::kFnColliderSubmit, args, 2);
+  gc::wr(b, col + 0x18C, 1);
+}
+// +0x24 attack (r3 collider): the game's resolve 823C4E00 once; an enemy hurt record met = strike_touched
+static void behaviour_strike_attack(void* c, uint8_t* b) {
+  uint32_t col = (uint32_t)reg(c, 3);
+  if (!behaviour_strike_ours(b, col)) return;
+  if (!behaviour_strike_live(b, col, nullptr)) return hubcore::wr8(b, col + 0x17, 1);
+  uint32_t status = gc::rd(b, col + 0x18C);
+  if (!(status & 1) || (status & 2)) return;
+  gc::wr(b, col + 0x18C, status | 2);
+  uint32_t request = gc::rd(b, col + 0xAC);
+  if (request == 0xFFFFFFFFu) return;
+  uint32_t mask = 0x40000000u, flags = gc::rd(b, col + 0xB0);
+  if (flags & 0x80000000u) {
+    uint32_t game = gc::call1(c, b, gc::kFnGame, 0);
+    mask = game && gc::rd(b, game + 0xFB8) == 2 ? 15 : 12;
+  } else if (flags & 0x40000000u) {
+    mask = 3;
+  }
+  if (!hubcore::gzero(b, col + 0x1C0, 16)) return;
+  uint64_t a1[3] = {col + 0x1C0, request, mask}, r3 = 0;
+  hub::call(c, b, gc::kFnResolve, a1, 3, &r3);
+  if (!hubcore::gzero(b, col + 0x1D0, 16)) return;
+  uint64_t a2[3] = {col + 0x1D0, request, 0x40000000u | 0x20u | 2u};
+  r3 = 0;
+  hub::call(c, b, gc::kFnResolve, a2, 3, &r3);
+  uint32_t struck = gc::rd(b, col + 0x1D0), sf = struck ? gc::rd(b, struck + 4) : 0;
+  if ((uint32_t)r3 && struck && (sf & 0x18) && !(sf & 2) && !(gc::rdf(b, col + 0x110) < 0))   // (a hurt record; G5:
+    bh::strike_touch(gc::rd(b, col + 0x184));                                               //  never an ally strike)
+}
+// 823C4C40 shape registration, outside the collision lock (order 10): the held shield's guard rectangle
+static void behaviour_guard_shape(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t shape = (uint32_t)reg(c, 3), flags = (uint32_t)reg(c, 4), source = (uint32_t)reg(c, 6), owner = (uint32_t)reg(c, 7);
+  bool shield = (uint32_t)lr_of(c) == gc::kGuardShapeCaller && flags == 0x80000010u && source == owner &&
+                hubcore::guest_object(shape) && gc::rd(b, shape) == gc::kGuardShapeVtable;
+  float bd[4] = {};
+  for (int i = 0; shield && i < 4; i++) bd[i] = gc::rdf(b, shape + 8 + i * 4);
+  next(c, b);
+  if (shield && (uint32_t)reg(c, 3) != 0xFFFFFFFFu) behaviour_guard_seen(b, owner, bd);
+}
+// 823C4C40 inside the collision lock (order 95): enemy shape centres from each shape's own getter (vtable +12), for
+// nearest_enemy; and (Familiars G3/G11) every enemy hurt record's bounds into bh_boxes.h's table (records with flag 0x8,
+// not 0x2: the compiled familiars.h filter; no game call, the bounds read from the shape)
+static void behaviour_target_shape(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t shape = (uint32_t)reg(c, 3), flags = (uint32_t)reg(c, 4), source = (uint32_t)reg(c, 6), owner = (uint32_t)reg(c, 7);
+  uint32_t caller = (uint32_t)lr_of(c);
+  next(c, b);
+  if ((uint32_t)reg(c, 3) == 0xFFFFFFFFu || !(flags & 0x1D) || (flags & 2)) return;
+  uint32_t oe = gc::entity_of(b, owner), handle = oe && (gc::rd(b, oe + 8) & 4) ? owner : source;
+  uint32_t o = gc::entity_of(b, handle);
+  if (!o || !(gc::rd(b, o + 8) & 4) || (gc::rd(b, o + 8) & 0x1A) || !hubcore::guest_object(shape)) return;
+  if ((flags & 8) && bh::g_wants_boxes.load(std::memory_order_relaxed)) {
+    float v[6];
+    if (int kind = gc::shape_bounds(b, shape, v)) {
+      bhbox::Bounds bd;
+      bd.kind = kind, bd.x0 = v[0], bd.y0 = v[1], bd.x1 = v[2], bd.y1 = v[3], bd.cx = v[4], bd.cy = v[5];
+      bhbox::record(handle, caller, flags, bd, GetTickCount64());
+    }
+  }
+  if (!bh::g_wants_targets.load(std::memory_order_relaxed)) return;
+  uint32_t vt = gc::rd(b, shape), getter = hubcore::guest_object(vt) ? gc::rd(b, vt + 12) : 0;
+  uint32_t s = hub::block("behaviour-target", 16, c, b);
+  if (getter < 0x82000000 || getter >= 0x90000000 || !s || s == hub::kRefused) return;
+  gc::wrf(b, s, NAN), gc::wrf(b, s + 4, NAN);
+  uint64_t args[2] = {s, shape};
+  if (hub::call(c, b, getter, args, 2)) behaviour_target_seen(b, handle, gc::rdf(b, s), gc::rdf(b, s + 4));
+}
+// Mod save data (behaviour/bh_store.h, spec v0.22 D; design MOD_SAVE_DATA_DESIGN.md §8b.1/§8b.8): the save manager is
+// the global 0x82931EB8 (+0x20 the last job's Win32 result, +0xE8 the cached XCONTENT_DATA of dchd_savedata, 0 when
+// no save is known). Installed only when the start's stores.txt is good (Spec::when).
+static constexpr uint32_t kSaveMgr = 0x82931EB8;
+// 8259E7B8(mgr, op, arg): queues a save job (direct calls, the game thread); op 2 = write the save
+static void behaviour_save_request(const hub::Next& next, void* c, uint8_t* b) {
+  if ((uint32_t)reg(c, 4) == 2) bh::store_on_request();
+  next(c, b);
+}
+// 8259CC08: op 2's run method (the job pool's worker): the game's write; the stores follow it
+static void behaviour_save_write(const hub::Next& next, void* c, uint8_t* b) {
+  bool fresh = ld32(b, kSaveMgr + 0xE8) == 0;   // (a write with no save known makes a new save, §8b.1)
+  next(c, b);
+  bh::store_on_written(ld32(b, kSaveMgr + 0x20) == 0, fresh);
+}
+// 8259CF98: op 3's run method (the worker): the game's load; the stores load after a good one
+static void behaviour_save_load(const hub::Next& next, void* c, uint8_t* b) {
+  next(c, b);
+  if (ld32(b, kSaveMgr + 0x20) == 0) bh::store_on_loaded();
+}
+// 8247FE00: the title's constructor (it resets the save model): unwritten store changes go, not ready
+static void behaviour_title_made(const hub::Next& next, void* c, uint8_t* b) {
+  bh::store_on_title();
+  next(c, b);
+}
+static bool behaviour_store_when() { return bh::store_wanted(); }
+// (installed at boot only for mods that use them: their Lua names them, or their WASM imports them)
+static bool behaviour_strike_when() { return bh::g_wants_strikes.load(); }
+static bool behaviour_guard_when() { return bh::g_wants_guard.load(); }
+static bool behaviour_target_when() { return bh::g_wants_targets.load() || bh::g_wants_boxes.load(); }
+static bool behaviour_lock_when() {
+  return bh::g_wants_strikes.load() || bh::g_wants_targets.load() || bh::g_wants_boxes.load();
+}
+#endif
+
+static const hub::Spec kSpecs[] = {
+#ifdef HOD_FEATURE_BEHAVIOUR
+    {"behaviour", 0x8244FFF8, 0xB60, 0x9C97FCE4040584BCull, 5, &behaviour_player_update, "player update"},
+    {"behaviour", 0x82447D40, 0x1C00, 0x42131F583BB779C4ull, 5, &behaviour_module_update, "module update (speed, jump)"},
+    {"behaviour", 0x82449C30, 0x1C60, 0xECB6F6AF6C240C89ull, 5, &behaviour_body_rate, "body rate (attack_speed)"},
+    {"behaviour", 0x824699B8, 0x8E0, 0x1FF6CE0A0D6738B0ull, 5, &behaviour_weapon_scope, "weapon frame (attack_speed)"},
+    {"behaviour", 0x823D31C8, 0x6F0, 0xD445ECC6435AF97Cull, 5, &behaviour_weapon_rate, "sprite advance (attack_speed)"},
+    {"behaviour", 0x82469D18, 0x1B70, 0xDC0FC6DD351804C0ull, 5, &behaviour_weapon_scope, "weapon collision query (weapon_clip)",
+     &behaviour_wclip_when},
+    {"behaviour", 0x823D4098, 0xAF0, 0x4042D0DBE628C5A9ull, 5, &behaviour_weapon_clip_query, "frame for time (weapon_clip)",
+     &behaviour_wclip_when},
+    {"behaviour", 0x825BDD98, 0xDB0, 0x9E45D4BD3F7A1C5Eull, 5, &behaviour_obj_insert, "object tree insert"},
+    {"behaviour", 0x824495E8, 0x1B40, 0xD88E260317CC8857ull, 5, &behaviour_input, "player input builder"},
+    {"behaviour", 0x8244BF10, 0x3590, 0x7B211E618DEE2AC8ull, 5, &behaviour_player_hurt, "incoming damage"},
+    {"behaviour", 0x82246DF0, 0x4E40, 0x26A72C5CDB30B829ull, 5, &behaviour_enemy_hp, "enemy HP"},
+    {"behaviour", 0x8245F478, 0x500, 0x782680435A405C53ull, 5, &behaviour_damage_scale, "damage scale"},
+    {"behaviour", 0x8244E3C8, 0x560, 0xA361B421CCD8DE99ull, 5, &behaviour_mp_gain, "MP gain"},
+    {"behaviour", 0x8246C408, 0x2B0, 0x5BD5D93A97B09442ull, 5, &behaviour_attack, "attack flags"},
+    {"behaviour", 0x8245D008, 0x730, 0xFA9CF4DDD817E879ull, 5, &behaviour_mastery, "mastery award"},
+    {"behaviour", 0x825BD700, 0x250, 0x6F46FAD681492A4Cull, 5, &behaviour_obj_destroy, "base entity destructor"},
+    {"behaviour", 0x82247990, 0x1600, 0x42CCEF783F5775E1ull, 5, &behaviour_enemy_kill, "enemy kill"},
+    {"behaviour", 0x824474D8, 0xE20, 0x05EDCEBE35584136ull, 5, &behaviour_late_update, "player late update"},
+    {"behaviour", 0x8244CA98, 0x1D10, 0x664AC13DAE06C0F1ull, 5, &behaviour_cast, "spawn event (cast)"},
+    {"behaviour", 0x82487EF8, 0x950, 0x50C81F3FEC986804ull, 5, &behaviour_factory, "skill factory"},
+    {"behaviour", 0x8245A400, 0x11C0, 0xB22713893704894Dull, 5, &behaviour_equip_set, "equip setter"},
+    {"behaviour", 0x8248D998, 0x9E0, 0x9B76F749D780B7CFull, 5, &behaviour_skill_load, "skill module preload"},
+    {"behaviour", 0x8245B100, 0x43D0, 0xF86C38C637168322ull, 5, &behaviour_item_apply, "item apply (item_use)",
+     &behaviour_items_when},
+    {"behaviour", 0x82460F40, 0x1B30, 0x9F49DF6B3979797Cull, 5, &behaviour_item_message, "item message 260 (pickup)",
+     &behaviour_items_when},
+    {"behaviour", 0x82459050, 0x460, 0xEF05D2A7FD1579EBull, 5, &behaviour_inventory_add, "inventory add (pickup)",
+     &behaviour_items_when},
+    {"behaviour", 0x824476B8, 0x2F80, 0xB36FFF222A9B2629ull, 5, &behaviour_owner_draw, "owner draw (body scope, art)",
+     &behaviour_owner_draw_when},
+    {"behaviour", 0x823D2648, 0x32F0, 0x22EE0E6D69576403ull, 5, &behaviour_frame_draw, "sprite frame draw",
+     &behaviour_draw_when},
+    {"behaviour", 0x82452658, 0x420, 0xAC47593A9EAD8AB1ull, 5, &behaviour_str_total, "STR total"},
+    {"behaviour", 0x824526D0, 0x420, 0x6CC4C5E01F68B257ull, 5, &behaviour_stat_total<bh::MS_INT>, "INT total"},
+    {"behaviour", 0x82451AA8, 0x860, 0xA265E2F0B19EE1B2ull, 5, &behaviour_stat_total<bh::MS_DEF>, "physical DEF"},
+    {"behaviour", 0x822300F0, 0x360, 0x5CDC7B28D1C971CCull, 5, &behaviour_stat_total<bh::MS_LCK>, "LCK total"},
+    {"behaviour", 0x824519C8, 0x6C0, 0x5CFAB0E6778996FAull, 5, &behaviour_stat_total<bh::MS_ATK>, "weapon attack value"},
+    {"behaviour", 0x8245D9A0, 0x2B00, 0x51BAB8A207D70602ull, 5, &behaviour_status_summary, "status summary"},
+    {"behaviour", 0x823E4AB0, 0x10B0, 0x66507802B263956Aull, 5, &behaviour_menu_footer, "menu footer"},
+    {"behaviour", 0x82412880, 0x15E0, 0x1A1E62DAD576B48Dull, 5, &behaviour_select_draw, "Character Select draw"},
+    {"behaviour", 0x823C90C0, 0xC20, 0xC49E480E91A38729ull, 5, &behaviour_item_text, "item description (item_text)"},
+    {"behaviour", 0x823ED2E0, 0x700, 0x1B1176073E7525C9ull, 5, &behaviour_martial_page, "Martial Arts page (G7)"},
+    // (strikes, guard boxes, enemy centres: bh_strike.h; with hubcore.h's collision lock and request guard, as the
+    //  ports that make colliders; a handler shared at one order runs once)
+    {"behaviour", 0x823C4C40, 0x8D0, 0x47B6892A5C21A373ull, 10, &behaviour_guard_shape, "shape register (guard box)",
+     &behaviour_guard_when},
+    {"behaviour", 0x823C4C40, 0x8D0, 0x47B6892A5C21A373ull, 90, &hubcore::collision_locked, "shape register (lock)",
+     &behaviour_lock_when},
+    {"behaviour", 0x823C4C40, 0x8D0, 0x47B6892A5C21A373ull, 95, &behaviour_target_shape, "shape register (targets, boxes)",
+     &behaviour_target_when},
+    {"behaviour", 0x82250B78, 0x1B20, 0x72F1156FB2DE7336ull, 50, &behaviour_standin_made, "DLC stand-in made (enemies)",
+     &behaviour_enemies_when},
+    {"behaviour", 0x8248E1C8, 0x2280, 0x450B011CD7088814ull, 50, &behaviour_shot_made, "skill shot made (shots, D2)",
+     &behaviour_shots_when},
+    {"behaviour", 0x8248DB90, 0x2650, 0x0D68523B433C24ADull, 50, &behaviour_shot_made, "DLL shot made (shots)",
+     &behaviour_shots_when},
+    {"behaviour", 0x823C5098, 0x19B0, 0xBFC70FABED9E472Eull, 90, &hubcore::collision_locked, "collision lists (lock)",
+     &behaviour_lock_when},
+    {"behaviour", 0x823C4EC8, 0x9C0, 0xF1B7571623851CBDull, 10, &hubcore::request_guard, "request guard",
+     &behaviour_strike_when},
+    // (mod save data, bh_store.h: only with a good stores.txt)
+    {"behaviour", 0x8259E7B8, 0xD00, 0x2FE277DD53CA6D1Aull, 50, &behaviour_save_request, "save request (stores)",
+     &behaviour_store_when},
+    {"behaviour", 0x8259CC08, 0x15E0, 0xA50FDD17E28A573Full, 50, &behaviour_save_write, "save write (stores)",
+     &behaviour_store_when},
+    {"behaviour", 0x8259CF98, 0x1CC0, 0x07111B719C157D68ull, 50, &behaviour_save_load, "save load (stores)",
+     &behaviour_store_when},
+    {"behaviour", 0x8247FE00, 0x9C0, 0xD281C4BDDDCA5498ull, 50, &behaviour_title_made, "title made (stores)",
+     &behaviour_store_when},
+#endif
+#ifdef HOD_THREAD_CENSUS
+    {"census", 0x8244BF10, 0x3590, 0x7B211E618DEE2AC8ull, 1, &census::at<0x8244BF10>, "census incoming damage", &census::when_boot},
+    {"census", 0x82246DF0, 0x4E40, 0x26A72C5CDB30B829ull, 1, &census::at<0x82246DF0>, "census enemy HP"},
+    {"census", 0x824519C8, 0x6C0, 0x5CFAB0E6778996FAull, 1, &census::at<0x824519C8>, "census stat getter 824519C8"},
+    {"census", 0x82451AA8, 0x860, 0xA265E2F0B19EE1B2ull, 1, &census::at<0x82451AA8>, "census physical DEF"},
+    {"census", 0x82452658, 0x420, 0xAC47593A9EAD8AB1ull, 1, &census::at<0x82452658>, "census attack/STR"},
+    {"census", 0x8246C408, 0x2B0, 0x5BD5D93A97B09442ull, 1, &census::at<0x8246C408>, "census attack build"},
+    {"census", 0x8244E3C8, 0x560, 0xA361B421CCD8DE99ull, 1, &census::at<0x8244E3C8>, "census MP gain"},
+    {"census", 0x8245D008, 0x730, 0xFA9CF4DDD817E879ull, 1, &census::at<0x8245D008>, "census mastery"},
+    {"census", 0x8246D8E8, 0x430, 0xD475C1667A30C4C4ull, 1, &census::at<0x8246D8E8>, "census subweapon cost"},
+    {"census", 0x823C4C40, 0x8D0, 0x47B6892A5C21A373ull, 1, &census::at<0x823C4C40>, "census shape register"},
+    {"census", 0x823C5098, 0x19B0, 0xBFC70FABED9E472Eull, 1, &census::at<0x823C5098>, "census collision lists"},
+    {"census", 0x824823A0, 0x2220, 0x2CD18B7197A443DEull, 1, &census::at<0x824823A0>, "census collider prepare"},
+    {"census", 0x824827F0, 0x1530, 0x0A8EA83661C757C6ull, 1, &census::at<0x824827F0>, "census collider attack"},
+    {"census", 0x8244CA98, 0x1D10, 0x664AC13DAE06C0F1ull, 1, &census::at<0x8244CA98>, "census spawn event"},
+    {"census", 0x8244FFF8, 0xB60, 0x9C97FCE4040584BCull, 1, &census::at<0x8244FFF8>, "census player update"},
+    {"census", 0x824476B8, 0x2F80, 0xB36FFF222A9B2629ull, 1, &census::at<0x824476B8>, "census owner draw"},
+#endif
+    {"hubtest", 0x8244FFF8, 0xB60, 0x9C97FCE4040584BCull, 50, &hubtest_player_update, "player update"},
+    {"hubtestcell", 0x823C31D8, 0x5C0, 0xFA9F7C194CD06211ull, 50, &hubtestcell_cell_read, "cell read"},
+    // the collision guard on its own (hubcore.h): booted by the proxy without HOD_FEATURES whenever it registered a game
+    // mod's module (Nathan's player module, the CotM shot modules), as Dana's core keeps it on for every mod: a game
+    // started without the Mod Loader's Start (Steam, a shortcut) still has those modules' colliders (release review)
+    {"collision-guard", 0x823C4C40, 0x8D0, 0x47B6892A5C21A373ull, 90, &hubcore::collision_locked, "shape register (lock)"},
+    {"collision-guard", 0x823C5098, 0x19B0, 0xBFC70FABED9E472Eull, 90, &hubcore::collision_locked, "collision lists (lock)"},
+    {"collision-guard", 0x823C4EC8, 0x9C0, 0xF1B7571623851CBDull, 10, &hubcore::request_guard, "request guard"},
+    // the Nathan port (nathan.h; orders as Dana's hub: outermost on the shared chains); its settings are read at boot
+#ifndef HOD_RETIRED_NATHAN
+    {"nathan-dss", 0x8244CA98, 0x1D10, 0x664AC13DAE06C0F1ull, 10, &nathan::spawn_event, "spawn event", &nathan::boot_settings},
+    {"nathan-dss", 0x8245BCA8, 0x720, 0x766F7EDDFCBA485Aull, 50, &nathan::heart_pickup, "heart pickup"},
+    {"nathan-dss", 0x823C90C0, 0xC20, 0xC49E480E91A38729ull, 50, &nathan::item_text, "item description"},
+    {"nathan-dss", 0x823E4AB0, 0x10B0, 0x66507802B263956Aull, 50, &nathan::menu_footer, "menu footer"},
+    {"nathan-dss", 0x823ED2E0, 0x700, 0x1B1176073E7525C9ull, 50, &nathan::martial_page, "Martial Arts page"},
+    {"nathan-dss", 0x8245D008, 0x730, 0xFA9CF4DDD817E879ull, 50, &nathan::mastery, "mastery award"},
+    {"nathan-dss", 0x8245D9A0, 0x2B00, 0x51BAB8A207D70602ull, 10, &nathan::status_summary, "status summary"},
+    {"nathan-dss", 0x8244BF10, 0x3590, 0x7B211E618DEE2AC8ull, 20, &nathan::incoming, "incoming damage"},
+    {"nathan-dss", 0x82451AA8, 0x860, 0xA265E2F0B19EE1B2ull, 10, &nathan::physical_defense, "physical DEF"},
+    {"nathan-dss", 0x82452658, 0x420, 0xAC47593A9EAD8AB1ull, 62, &nathan::attack_value, "attack value"},   // (after Arma Custos's 61, Dana's relative order)
+#endif  // HOD_RETIRED_NATHAN
+    // (Dana's core puts these on for every mod: his DSS colliders go through the same collision lists. Without them a
+    //  Nathan-only start crashed in 823C4EC8 reading a stale request, release test 2026-11-24)
+#ifndef HOD_RETIRED_NATHAN
+    {"nathan-dss", 0x823C4C40, 0x8D0, 0x47B6892A5C21A373ull, 90, &hubcore::collision_locked, "shape register (lock)"},
+    {"nathan-dss", 0x823C5098, 0x19B0, 0xBFC70FABED9E472Eull, 90, &hubcore::collision_locked, "collision lists (lock)"},
+    {"nathan-dss", 0x823C4EC8, 0x9C0, 0xF1B7571623851CBDull, 10, &hubcore::request_guard, "request guard"},
+#endif  // HOD_RETIRED_NATHAN
+    // (batch 2: the DSS art's frame remap, layers and whip clips (the clips 2..32 come with the art build's whip
+    // sprite), installed only with the art sections of nathan-dss.dat; the contact callback runs without the art,
+    // except Black Dog's aura contacts)
+#ifndef HOD_RETIRED_NATHAN
+    {"nathan-dss", 0x824476B8, 0x2F80, 0xB36FFF222A9B2629ull, 10, &nathan::owner_draw, "owner draw (draw scope)",
+     &nathan::art_when},
+    {"nathan-dss", 0x823D2648, 0x32F0, 0x22EE0E6D69576403ull, 50, &nathan::frame_draw, "sprite frame draw", &nathan::art_when},
+    {"nathan-dss", 0x824699B8, 0x8E0, 0x1FF6CE0A0D6738B0ull, 50, &nathan::weapon_scope, "weapon animation start", &nathan::art_when},
+    {"nathan-dss", 0x82469D18, 0x1B70, 0xDC0FC6DD351804C0ull, 50, &nathan::weapon_scope, "weapon collision query", &nathan::art_when},
+    {"nathan-dss", 0x823D31C8, 0x6F0, 0xD445ECC6435AF97Cull, 50, &nathan::whip_clip, "clip start", &nathan::art_when},
+    {"nathan-dss", 0x823D4098, 0xAF0, 0x4042D0DBE628C5A9ull, 50, &nathan::whip_clip, "clip query", &nathan::art_when},
+    {"nathan-dss", 0x82412880, 0x15E0, 0x1A1E62DAD576B48Dull, 50, &nathan::select_draw, "Character Select draw", &nathan::art_when},
+    {"nathan-dss", 0x823D7170, 0x370, 0x36ADFC73C0A2553Eull, 50, &nathan::palette_lookup, "palette lookup", &nathan::art_when},
+    {"nathan-dss", 0x82484918, 0x1610, 0x8FF1A3F59FE02683ull, 50, &nathan::contact, "contact callback"},
+#endif  // HOD_RETIRED_NATHAN
+    // the card icon (cardicon.h; legacy card-icon.txt, Nathan only since K7 C3: the Mod Loader writes its settings; Familiars uses menu-icons below)
+#ifndef HOD_RETIRED_NATHAN
+    {"card-icon", 0x823E0410, 0x390, 0x23E7C1BC5B945B49ull, 50, &cardicon::slot_frame, "icon frame", &cardicon::boot_settings},
+    {"card-icon", 0x823E6958, 0x860, 0xF45038F63D5BF635ull, 50, &cardicon::column_216, "icon column", &cardicon::boot_settings},
+    {"card-icon", 0x823EA810, 0xB50, 0xB5E13D40F1392C5Full, 50, &cardicon::column_456, "icon column", &cardicon::boot_settings},
+    {"card-icon", 0x823ED418, 0x8B0, 0x9E10DDBB86314B7Dull, 50, &cardicon::column_216, "icon column", &cardicon::boot_settings},
+    {"card-icon", 0x823F46A8, 0x860, 0xD37FEE722C2F9688ull, 50, &cardicon::column_224, "icon column", &cardicon::boot_settings},
+    {"card-icon", 0x823F47C8, 0x860, 0xC6F2B43F5B5D4EA5ull, 50, &cardicon::column_224, "icon column", &cardicon::boot_settings},
+#endif  // HOD_RETIRED_NATHAN
+    // the engine kind menu_icons (spec v0.28 D; the same handlers: one chain entry when both are named)
+    {"menu-icons", 0x823E0410, 0x390, 0x23E7C1BC5B945B49ull, 50, &cardicon::slot_frame, "icon frame", &cardicon::boot_settings},
+    {"menu-icons", 0x823E6958, 0x860, 0xF45038F63D5BF635ull, 50, &cardicon::column_216, "icon column", &cardicon::boot_settings},
+    {"menu-icons", 0x823EA810, 0xB50, 0xB5E13D40F1392C5Full, 50, &cardicon::column_456, "icon column", &cardicon::boot_settings},
+    {"menu-icons", 0x823ED418, 0x8B0, 0x9E10DDBB86314B7Dull, 50, &cardicon::column_216, "icon column", &cardicon::boot_settings},
+    {"menu-icons", 0x823F46A8, 0x860, 0xD37FEE722C2F9688ull, 50, &cardicon::column_224, "icon column", &cardicon::boot_settings},
+    {"menu-icons", 0x823F47C8, 0x860, 0xC6F2B43F5B5D4EA5ull, 50, &cardicon::column_224, "icon column", &cardicon::boot_settings},
+    // hidden warp mirrors (hiddenwarp.h): the legacy switch hidden-warp, Enhanced Level Editor Features' three tags
+    {"hidden-warp", 0x823ADF68, 0x2A0, 0x52B787C7B2AF72C7ull, 50, &hiddenwarp::params, "warp mirror parameters", &hiddenwarp::boot_tags},
+    {"hidden-warp", 0x823AEBF8, 0x5B30, 0xE243D7A787734FF2ull, 50, &hiddenwarp::draw, "warp mirror draw", &hiddenwarp::boot_tags},
+    {"hidden-warp", 0x82461BF8, 0x6F0, 0x6A8FBD997589DC29ull, 50, &hiddenwarp::prompt, "warp mirror prompt", &hiddenwarp::boot_tags},
+    {"hidden-warp", 0x825A0E88, 0x3F0, 0xE1455B417D1AC985ull, 50, &hiddenwarp::prompt_text, "button prompt text", &hiddenwarp::boot_tags},
+    // the engine kind gimmick_tags (spec v0.28 D; hidden-warp above is its one-release legacy switch, same handlers)
+    {"gimmick-tags", 0x823ADF68, 0x2A0, 0x52B787C7B2AF72C7ull, 50, &hiddenwarp::params, "warp mirror parameters", &hiddenwarp::boot_tags},
+    {"gimmick-tags", 0x823AEBF8, 0x5B30, 0xE243D7A787734FF2ull, 50, &hiddenwarp::draw, "warp mirror draw", &hiddenwarp::boot_tags},
+    {"gimmick-tags", 0x82461BF8, 0x6F0, 0x6A8FBD997589DC29ull, 50, &hiddenwarp::prompt, "warp mirror prompt", &hiddenwarp::boot_tags},
+    {"gimmick-tags", 0x825A0E88, 0x3F0, 0xE1455B417D1AC985ull, 50, &hiddenwarp::prompt_text, "button prompt text", &hiddenwarp::boot_tags},
+};
+
+static const hub::ThunkSpec kThunks[] = {
+    {"hubtest", "probe", &hubtest_thunk},
+#ifdef HOD_FEATURE_BEHAVIOUR
+    {"behaviour", "strike_prepare", &behaviour_strike_prepare},   // (the behaviour mods' strikes: +0x1C)
+    {"behaviour", "strike_attack", &behaviour_strike_attack},     // (and +0x24)
+    {"behaviour", "enemy_think", &behaviour_enemy_think},   // (the declared enemies' module vtable copies: s7 +28)
+    {"behaviour", "enemy_setup", &behaviour_enemy_setup},         // (s2 +8: setup field lines)
+    {"behaviour", "enemy_activate", &behaviour_enemy_activate},   // (s3 +12: activate field lines)
+    {"behaviour", "enemy_died", &behaviour_enemy_died},           // (s32 +128: died field lines)
+    {"behaviour", "enemy_bank", &behaviour_enemy_bank},           // (s103 +412: bank)
+    {"behaviour", "shot_think", &behaviour_shot_think},           // (the declared shots' copies: s9 +36)
+    {"behaviour", "shot_end_now", &behaviour_shot_end_now},       // (template zombie_soul's copies: s16 +64)
+    {"behaviour", "char_enter", &charhost_thunk_enter},     // (host characters' script-state slots: vt 0)
+    {"behaviour", "char_update", &charhost_thunk_update},   // (vt 1)
+    {"behaviour", "char_exit", &charhost_thunk_exit},       // (vt 2)
+    {"behaviour", "char_command", &charhost_thunk_command},   // (the martial query's ctrl vtable word)
+    {"behaviour", "char_setstate", &charhost_thunk_setstate},   // (setState's ctrl vtable word: `held` rules)
+#endif
+};
+
+}  // namespace features

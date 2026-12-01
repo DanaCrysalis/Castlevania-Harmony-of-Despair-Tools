@@ -1,0 +1,48 @@
+{
+  "base": "DLL_FCcrow",
+  "kind": "dlc",
+  "title": "R. Raven",
+  "summary": [
+    "Perches still until a player in its room comes within 128 px across and 80 px up/down (or until it is hit).",
+    "Then it hovers facing that player, and every 1.5 s (0.8 s on Hard) it acts, the first time at once.",
+    "If the player is close (in its room, within 80 px across and 48 px up/down) it dashes straight ahead 70% of the time: 96-144 px from a standstill, speeding up by 120 px/s each second (160 on Hard).",
+    "Otherwise it glides to a spot a little in front of the player (16-48 px short across, 16 px above to 32 px below), at most 64 px per axis per glide, in 1.5 s (0.8 s on Hard), speeding up across and slowing down up or down.",
+    "It flies through walls (no collision) and never goes back to its perch.",
+    "When it dies it stops and plays its death animation, then is removed."
+  ],
+  "states": [
+    {
+      "name": "perch",
+      "what": "still; wakes when a player in its room is within 128 px across and 80 px up/down, or when it is hit"
+    },
+    {
+      "name": "watch",
+      "what": "hovers still facing the player (animation 1); after 1.5 s (0.8 on Hard; at once just after waking) it acts: close (in its room, 80 px across, 48 px up/down) -> 70% dash, else glide"
+    },
+    {
+      "name": "glide",
+      "what": "picks a spot 16-48 px short of the player and 16 px above to 32 px below them, at most 64 px away per axis, and gets there in 1.5 s (0.8 on Hard): across from a standstill speeding up, up or down slowing to a stop"
+    },
+    {
+      "name": "dash",
+      "what": "straight ahead from a standstill, speeding up by 120 px/s each second (160 on Hard), until it has covered 96-144 px; then stops"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "stops, plays its death animation, then removes itself"
+    }
+  ],
+  "script": "# R. Raven (DLL_FCcrow): its own AI, written down (docs/research/ai_copies/DLL_FCcrow.md). Think 0x884917C0, state\n# +17600: 0 perch, 1 watch 0x88491988, 2 glide 0x88491AD8, 3 dash 0x88491CE8, 4 dying (its own); no collision.\nstate perch:                    # state 0\n    gravity off\n    walls off\n    velocity 0, 0\n    if hit or (players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 80):\n        ww = 1.5                # its wait between moves: 1.5 s, 0.8 on Hard\n        if hard_mode:\n            ww = 0.8\n        t = ww                  # from the perch its timer starts full: it acts at once\n        anim 1\n        goto watch_go\n\nstate watch:                    # state 1 (after a glide or a dash: its timer starts at 0)\n    t = 0\n    anim 1\n    goto watch_go\n\nstate watch_go:\n    velocity 0, 0\n    face player\n    t = t + frame_time\n    if t >= ww:\n        # 0x88492000: close = same room, |dx| < 80, |dy| < 48; then RandInt(0, 100) < 70 dashes\n        if players and room(player) == room and abs(dx(player)) < 80 and abs(dy(player)) < 48 and randint(0, 100) < 70:\n            goto dash\n        goto glide\n\nstate glide:                    # state 2: to a spot near the player in ww seconds\n    face player\n    side = 1\n    if dx(player) < 0:\n        side = -1\n    gx = dx(player) - side * random(16, 48)\n    gy = dy(player) + random(-16, 32)\n    gx = min(max(gx, -64), 64)  # at most 64 px per axis\n    gy = min(max(gy, -64), 64)\n    wx = 0                      # across: from a standstill, speeding up\n    ax = 2 * gx / (ww * ww)\n    wy = 2 * gy / ww            # up or down: slowing to a stop\n    ay = 0 - wy / ww\n    t = 0\n    goto glide_go\n\nstate glide_go:\n    t = t + frame_time\n    if t < ww:\n        wx = wx + ax * frame_time\n        wy = wy + ay * frame_time\n        velocity wx / 60, wy / 60\n    else:\n        velocity 0, 0\n        goto watch\n\nstate dash:                     # state 3: straight ahead, speeding up, 96-144 px\n    face player\n    side = 1\n    if dx(player) < 0:\n        side = -1\n    acc = 120\n    if hard_mode:\n        acc = 160\n    dt_end = sqrt(2 * random(96, 144) / acc)\n    wx = 0\n    t = 0\n    goto dash_go\n\nstate dash_go:\n    t = t + frame_time\n    if t < dt_end:\n        wx = wx + side * acc * frame_time\n        velocity wx / 60, 0\n    else:\n        velocity 0, 0\n        goto watch\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "It locks on to the player that woke it and follows that player while they live; the copy always goes after the nearest player."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCcrow.md (decoded 2026-11-29: think, states 0-3, the tests, death)",
+    "0x884917C0 think: state switch on +17600, target lock +17636 (reset to +17596 when gone, 0x88493AE0), a hit (+17618) in state 0 -> state 1; +17619 (OnDied) -> 4",
+    "0x88491EE8 state 0 test: the target's room == +545, |dx| < 128, |dy| < 80",
+    "0x88491988 state 1: wait 1.5 (0.8 with s16 / Hard; timer full when coming from state 0), animation 1, faces the target (0x88491E28); 0x88492000 same room, |dx| < 80, |dy| < 48, RandInt(0, 100) < 70 -> 3, else 2",
+    "0x88491AD8 state 2: goal = target + (-side*RandFloat(16, 48), RandFloat(-16, 32)), offset clamped to 64 per axis, T = 1.5 (0.8): vx 0, ax = 2dx/T^2, vy = 2dy/T, ay = -vy/T",
+    "0x88491CE8 state 3: ax = side*120 (160), for sqrt(2*RandFloat(96, 144)/a) s, then v = 0"
+  ]
+}

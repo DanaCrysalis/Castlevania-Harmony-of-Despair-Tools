@@ -1,0 +1,8 @@
+{
+  "base": "DLL_FCbat",
+  "settings": [
+    {"label": "Flight", "expr": "field(17640, u32)",
+     "what": "0 sine bob (its picture bobs 16 px as it flies), 1 straight dive (placement s4 0x88311588: bit 0 -> +17640 = 1)"}
+  ],
+  "sources": ["docs/research/ai_copies/DLL_FCbat.md"]
+}

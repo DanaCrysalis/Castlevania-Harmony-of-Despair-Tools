@@ -1,0 +1,18 @@
+{
+ "format": "hodmod",
+ "format_version": 1,
+ "id": "bench-wasm",
+ "uuid": "3d0c4159-ee86-4dae-b75d-4fbf00aeb22a",
+ "version": 1,
+ "title": "WASM benchmark (example)",
+ "summary": "An example for mod makers: a WebAssembly script that does the same fixed work every frame in five timed windows (math, array, host calls, divides, all) and logs when each starts and ends. Use it to compare wasm3 with the compiled tier. Not for normal play: it adds load. Source and build: examples/wasm on GitHub.",
+ "author": "HoD Map Editor",
+ "online": "safe",
+ "needs": ["behaviour"],
+ "behaviour": {
+  "api": 1,
+  "families": ["wrexxial"],
+  "scripts": [{"id": "bench", "wasm": "files/behaviour/main.wasm"}],
+  "data": {"settings": "files/behaviour/settings.json"}
+ }
+}

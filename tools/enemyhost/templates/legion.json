@@ -1,0 +1,10 @@
+{"schema": "hod-enemy-template/1", "name": "legion", "kind": "enemy",
+ "vt_slots": 309,
+ "module": {"file": "DLL_Region.dll", "package": "9CF520072EB8FA1F1BFFAE7F2C4CC375043CDA9658", "path": "dll/enemy/DLL_Region.dll",
+            "sha256": "74cf082123eb47dac18de664290f6785d2f0a1244767ebdcc566fac741d8917e"},
+ "sources": ["tools/cotmmodule/src/cerbs_module.cpp (the draw setup's 31 sprite layers, slot 32's corpse mask)"],
+ "think": "0x12548", "think_words": ["0x7D8802A6", "0x4800861D", "0x3981FFB8", "0x48013D59", "0x9421FEA0", "0x3B200000", "0xFF400890", "0x7C7F1B78"],
+ "alloc": "0x31564",
+ "pointers": {"layers": "0x2C8"}, "sprite": "layers",
+ "fields": {"corpse_mask": ["u32", "0x44C4"]},
+ "arrays": {"layer": {"pointer": "layers", "count": 31, "stride": "0x84", "fields": {"shown": ["u8", "0x29"]}}}}

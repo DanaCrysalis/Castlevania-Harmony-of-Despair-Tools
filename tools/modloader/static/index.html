@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HoD Mod Loader</title>
+<link rel="stylesheet" href="/loader.css">
+</head>
+<body>
+<header id="top">
+  <h1>Mod Loader <span class="muted">Harmony of Despair</span> <span id="ver" class="muted small"></span></h1>
+  <span id="game-state" class="pill"></span>
+  <button id="set-code" class="pill code hidden" type="button" title="">set ····-····</button>
+  <span class="grow"></span>
+  <button id="btn-play" class="primary" title="Check the installed chapters, start the game, then check that they all loaded (the way to play with mods)">▶ Start the game</button>
+  <button id="btn-wait-cancel" class="ghost hidden" type="button" title="Start is waiting for a build on this PC and then starts the game by itself: Cancel calls it off">Cancel the waiting start</button>
+  <button id="btn-export" class="ghost" title="Save the chapters (with their package and chapter numbers) and the game mods that are on, so others can set up the same">Export list…</button>
+  <button id="btn-import" class="ghost" title="Set up the chapters and game mods of someone else's mod list (.hodlist)">Import list…</button>
+  <button id="btn-online" class="ghost" title="Play online with a room code over Steam (nobody sees anyone's IP)">Online…</button>
+  <a id="btn-hodmods" class="small" href="/hodmods" target="_blank" title="Look inside any game mod (.hodmod), read-only: files, code, pictures, sounds">HoD Mods</a>
+  <button id="btn-saves" class="ghost" title="Choose what to reset of what the save keeps for mods: custom chapters, music choices, new characters, mod items, kill counts, mod save data">Clear Save Data Options…</button>
+  <button id="btn-settings" class="ghost" title="Game location">Settings…</button>
+</header>
+<div id="snd-banner" role="status" class="hidden"></div>
+<div id="tl-banner" role="status" class="hidden"></div>
+<div id="gf-banner" role="status" class="hidden"></div>
+
+<main class="panes">
+  <section id="pkgs-pane" class="pane">
+    <div class="pane-head"><h2>Packages</h2><span id="pkg-count" class="muted small"></span><span class="grow"></span>
+      <button id="btn-undo" class="ghost" title="Forget the changes below (nothing is installed until Install)">Undo changes</button>
+      <button id="btn-apply" class="primary" title="Install, move and take out mods as planned below">Install</button></div>
+    <div class="cols"><span>#</span><span>Package</span><span>Chapter</span><span></span></div>
+    <ol id="pkgs" class="list"></ol>
+    <div id="plan-note" class="small"></div>
+  </section>
+
+  <div id="arrows">
+    <button id="btn-add-plan" title="Put the selected chapter in the next free package, or turn the selected game mod on (when you click Install)">◀</button>
+    <button id="btn-out-plan" title="Take the selected chapter out of the packages, or turn the selected game mod off (when you click Install)">▶</button>
+    <span class="gap"></span>
+    <button id="btn-up" title="Move the selected chapter to an earlier package number, or the selected game mod up (↑)">▲</button>
+    <button id="btn-down" title="Move the selected chapter to a later package number, or the selected game mod down (↓)">▼</button>
+  </div>
+
+  <section id="mods-pane" class="pane">
+    <div class="pane-head"><h2>Mods</h2><span class="muted small">game mods (.hodmod) and chapters made with the level editor (.hodchapter)</span><span class="grow"></span><button id="btn-add" class="ghost">Add…</button></div>
+    <ul id="mods" class="list"></ul>
+    <div id="drop-hint">Drop <b>.hodchapter</b> or <b>.hodmod</b> files here, a <b>.hodlist</b> mod list, or a <b>.hodmusic</b> music pack</div>
+  </section>
+</main>
+<div id="row2" class="panes">
+  <section id="slots-pane" class="pane">
+    <div class="pane-head"><h2>Chapters</h2><span id="slot-count" class="muted small"></span></div>
+    <ol id="slots" class="list"></ol>
+  </section>
+  <div></div>
+  <section id="other-pane" class="pane">
+    <div class="pane-head"><h2>Other DLC</h2><span class="muted small">no chapter of their own</span></div>
+    <ul id="other" class="list"></ul>
+    <div class="pane-head sub"><h2>Music packs</h2><span class="muted small">.hodmusic, or an older pack (converted when added)</span><span class="grow"></span>
+      <button id="btn-music-add" class="ghost" title="Add a .hodmusic, or an older music pack: its Xbox content file or a zip holding it">Add…</button>
+      <button id="btn-music-folder" class="ghost" title="Add an older music pack that is already unpacked (a folder holding 000info and data)">Add folder…</button></div>
+    <ul id="music" class="list"></ul>
+  </section>
+</div>
+
+<footer id="statusbar"><span id="status"></span><button id="btn-credits" class="ghost credit" type="button" title="Who made what, everyone we thank, and the licenses of the tools, the docs and the parts from others">Credits &amp; License</button></footer>
+
+<div id="ctx" class="menu hidden"></div>
+
+<dialog id="dlg-setup">
+  <form method="dialog" onsubmit="return false">
+    <h3>Where is the game?</h3>
+    <p class="muted small">Choose the game's program (harmonyrecomp.exe, or Harmony of Despair.exe). The loader then finds the
+      folder where the game keeps its DLC and saves.</p>
+    <div class="row"><input id="su-exe" placeholder="C:\...\harmonyrecomp.exe"><button id="su-browse" type="button" class="ghost">Browse…</button></div>
+    <div id="su-cands"></div>
+    <div class="row"><input id="su-root" placeholder="folder with your DLC and saves (Wrexxial: the game's user folder)" title="The folder that holds a 0000000000000000 folder. On the Xbox 360 content layout, 0000000000000000 means 'all profiles': DLC lives under 0000000000000000\58410A7A\00000002 (58410A7A is the game's title ID, 00000002 is marketplace content), and each profile's saves live under its own ID folder."><button id="su-browse-root" type="button" class="ghost">Browse…</button></div>
+    <p id="su-msg" class="small warn"></p>
+    <h3>Game window</h3>
+    <div class="row"><select id="su-window" title="How the game's window opens">
+      <option value="default">As the game is set</option>
+      <option value="windowed">Windowed</option>
+      <option value="fullscreen">Fullscreen (borderless: covers the screen)</option>
+    </select><span id="su-window-msg" class="small"></span></div>
+    <p id="su-window-note" class="muted small"></p>
+    <h3>Save backups</h3>
+    <div class="row"><label for="su-keep">Keep the last</label><input id="su-keep" type="number" min="1" max="100" step="1" style="width:5em" title="How many save backups made before starts are kept (1-100)"><span>backups made before starts</span><span id="su-keep-msg" class="small"></span></div>
+    <p id="su-keep-note" class="muted small"></p>
+    <h3>Open in Explorer</h3>
+    <div class="row su-reveal" id="su-reveal">
+      <button type="button" class="ghost" data-reveal="saves" title="The save played last, selected in its folder (its profile's other saves are next to it)">Save files</button>
+      <button type="button" class="ghost" data-reveal="cache" title="The game's cache folder, next to its DLC and saves">Cache</button>
+      <button type="button" class="ghost" data-reveal="game" title="The game's folder, with its program selected">Game program</button>
+      <button type="button" class="ghost" data-reveal="game-logs" title="The game's own logs (one per start)">Game logs</button>
+      <button type="button" class="ghost" data-reveal="tools-logs" title="HoD Tools' logs (the level editor's Play log and others)">HoD Tools logs</button>
+    </div>
+    <p id="su-reveal-msg" class="muted small">Opens the folders of the game as saved here.</p>
+    <menu><button id="su-save" type="button" class="primary">Save</button><button id="su-cancel" type="button" class="ghost">Cancel</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-remove">
+  <form method="dialog" onsubmit="return false">
+    <h3 id="rm-title">Remove mod</h3>
+    <p id="rm-text" class="small"></p>
+    <menu>
+      <button id="rm-track" type="button" class="primary">Remove from the loader only</button>
+      <button id="rm-file" type="button" class="danger">Delete the file too</button>
+      <button id="rm-cancel" type="button" class="ghost">Cancel</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-hmopts">
+  <form method="dialog" onsubmit="return false">
+    <h3 id="ho-title">Game mod settings</h3>
+    <p id="ho-summary" class="muted small"></p>
+    <p id="ho-note" class="small ho-note" hidden></p>
+    <div id="ho-res" hidden></div>
+    <div id="ho-options"></div>
+    <menu>
+      <button id="ho-ok" type="button" class="primary">OK</button>
+      <button id="ho-lack" type="button" class="ghost hidden" title="The mod stays off; the rest of the list is set up. In an online room the host is told you can't use it.">I don't have it</button>
+      <button id="ho-cancel" type="button" class="ghost">Cancel</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-saves">
+  <form method="dialog" onsubmit="return false">
+    <h3>Clear Save Data Options</h3>
+    <p class="muted small">Tick what to reset of what the save keeps for mods' content. Each line says what it
+      changes; the list under the groups shows everything ticked before you confirm. A copy of the save (and of any mod
+      save files) is kept first. Close the game before clearing.</p>
+    <div class="row"><label class="small">Save</label><select id="sv-file"></select></div>
+    <p id="sv-notes" class="small muted"></p>
+    <div id="sv-groups"></div>
+    <div id="sv-preview" class="small"></div>
+    <p id="sv-msg" class="small"></p>
+    <p class="muted small">Moving a save to another PC: Export it here, then Import it there (it brings the item, chapter
+      and enemy numbers it was played with, so the next Start updates it to that PC's numbers and nothing is lost).</p>
+    <menu><button id="sv-stores" type="button" class="ghost" title="Game mods' own progress, kept next to this save">Mod save data…</button><button id="sv-export" type="button" class="ghost">Export save</button><button id="sv-import" type="button" class="ghost">Import a save</button><button id="sv-clear" type="button" class="danger" disabled>Clear ticked…</button><button id="sv-close" type="button" class="ghost">Close</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-stores">
+  <form method="dialog" onsubmit="return false">
+    <h3>Mod save data</h3>
+    <p class="muted small">Game mods with scripts keep their own progress here, next to your game save, so every HoD
+      Tools install that plays this save sees it. Nothing here is deleted without a copy in its _backups folder
+      first. Close the game before changing anything.</p>
+    <div class="row"><label class="small">Profile</label><select id="st-profile"></select></div>
+    <p id="st-state" class="small"></p>
+    <div id="st-list"></div>
+    <pre id="st-view" class="small" hidden></pre>
+    <p id="st-msg" class="small"></p>
+    <menu><button id="st-export-all" type="button" class="ghost">Export profile</button><button id="st-import" type="button" class="ghost">Import…</button><button id="st-prune" type="button" class="ghost">Delete old backups</button><button id="st-close" type="button" class="ghost">Close</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-export">
+  <form method="dialog" onsubmit="return false">
+    <h3>Export the mod list</h3>
+    <p class="muted small">The chapters in your game, with their package and chapter numbers, and the game mods that are
+      on, with their order and options, each with a SHA-256 hash of its files. Others import it with
+      <b>Import list…</b> to set up exactly the same, which playing online together needs.</p>
+    <div id="ex-code" class="code-line"></div>
+    <ul id="ex-items" class="items"></ul>
+    <label class="small"><input type="checkbox" id="ex-files" checked> <span id="ex-files-label">Include the files</span></label>
+    <p id="ex-notes" class="small muted"></p>
+    <p id="ex-msg" class="small"></p>
+    <menu><button id="ex-save" type="button" class="primary">Save…</button><button id="ex-close" type="button" class="ghost">Close</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-import">
+  <form method="dialog" onsubmit="return false">
+    <h3>Import a mod list</h3>
+    <div id="im-head" class="small"></div>
+    <ul id="im-items" class="items"></ul>
+    <div id="im-changes" class="small"></div>
+    <label id="im-remove-row" class="small hidden"><input type="checkbox" id="im-remove"> <span id="im-remove-label"></span></label>
+    <p id="im-notes" class="small muted"></p>
+    <p id="im-msg" class="small"></p>
+    <menu><button id="im-install" type="button" class="primary">Install as in the list</button>
+      <button id="im-plan" type="button" class="ghost" title="Plan it below without installing: Install then does it">Only plan it</button>
+      <button id="im-close" type="button" class="ghost">Cancel</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-online">
+  <form method="dialog" onsubmit="return false">
+    <h3>Online</h3>
+    <p class="muted small">Play together with a room code. The game's traffic goes through Steam's relay servers
+      only, so nobody sees anyone's IP address. Everyone needs Steam running and signed in, and the same game
+      version and mods (<b>Export list…</b> / <b>Import list…</b>). From your first Host or Join until the Mod Loader
+      closes, Steam shows you as "Playing Spacewar". No firewall rule or port forwarding is needed.</p>
+    <p id="on-steam" class="small"></p>
+    <label class="small opt" title="While you play online, the Mod Loader compares the stage's enemies (which ones, alive or dead, HP) with the other players who have this on, and warns when they stay different. It only reads the game's memory: it changes nothing in the game and blocks nothing. Item drops and the stage timer are each player's own in HoD, so they are not compared.">
+      <input type="checkbox" id="on-desync"> Check for desyncs <span class="muted">(warns and logs; changes nothing in the game)</span></label>
+    <div id="on-desync-box" class="small hidden"></div>
+    <label class="small opt" title="On: the Mod Loaders in a room send each other a small heartbeat once a second, so Steam's relay route is ready before the game starts and the Route column can say how each connection is doing; game packets wait a moment when Steam can't send them at once instead of being dropped. Off: as before (no heartbeat, packets that can't go at once are dropped).">
+      <input type="checkbox" id="on-steady"> Steadier connection <span class="muted">(heartbeat and gentler sending; on by default)</span></label>
+    <div id="on-idle">
+      <div class="row"><button id="on-host" type="button" class="primary" title="Make a room and get its code">Host a room</button></div>
+      <div class="row"><input id="on-code" placeholder="room code, e.g. 0Z8KG-1234-ABCD" maxlength="20" spellcheck="false" autocomplete="off">
+        <button id="on-join" type="button" class="ghost">Join</button></div>
+    </div>
+    <div id="on-room" class="hidden">
+      <div class="row"><span class="small">Room code</span><span id="on-code-show" class="code-line on-code"></span>
+        <button id="on-copy" type="button" class="ghost" title="Copy the code to send to the others">Copy</button></div>
+      <label id="on-share-row" class="small opt hidden" title="Players in this room can then get the chapters and game mods they are missing from you, through Steam (your Mod Loader sends them a mod list with its files, as Export list… with files would). Only for this room; off again in the next one.">
+        <input type="checkbox" id="on-share"> Let players download my chapters and game mods</label>
+      <div id="on-match" class="small hidden"></div>
+      <table class="on-players"><thead><tr><th>Player</th><th title="Your stand-in address in the game (on your own PC; nobody's real IP)">Your address in the game</th><th>Ping</th><th>Route</th></tr></thead>
+        <tbody id="on-players"></tbody></table>
+      <p class="muted small">Start the game from here, then use Search in the game's online menu: the host's team shows up there.
+        Players who join later get a place too.</p>
+    </div>
+    <p id="on-msg" class="small"></p>
+    <menu><button id="on-launch" type="button" class="primary hidden" title="Write the online settings, start the Steam bridge, then start the game">▶ Start the game online</button>
+      <button id="on-leave" type="button" class="danger hidden">Leave the room</button>
+      <button id="on-close" type="button" class="ghost">Close</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-credits">
+  <form method="dialog" onsubmit="return false">
+    <h3>Credits &amp; License</h3>
+    <div id="cr-body" class="cr-body"><p class="muted small">Loading…</p></div>
+    <menu><button id="cr-close" type="button" class="primary">Close</button></menu>
+  </form>
+</dialog>
+
+<script src="/loader.js"></script>
+</body>
+</html>

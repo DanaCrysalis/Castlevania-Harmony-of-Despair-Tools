@@ -1,0 +1,50 @@
+{
+  "base": "imp",
+  "kind": "basegame",
+  "title": "Imp",
+  "summary": [
+    "A small flyer that ignores walls and gravity; its picture bobs 16 px up and down once a second.",
+    "It waits until a player in its own room comes within its placement's \"Sight\" range (x 16 px, 256 by default) across and up or down; with \"Idle\" 1 or 2 it bobs while it waits.",
+    "Awake, it steers after the player and stops 80-120 px away; close in, it slides sideways to keep a 30-70 px gap and stays about 48 px above them. It never flies faster than 100 px/s.",
+    "Every 7 s, when close, it picks one of three attacks of its own (1 in 3 each): a swoop at the spot where the player stood, a grab that holds a player it catches, or a shot.",
+    "When it dies it is knocked back, spins and fades out over a second."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "rolls its keep distance (80-120 px) and sideways gap (30-70 px), reads its wake range from its placement, and waits still or bobbing as its placement says (Idle 2 plays its sound first)"
+    },
+    {
+      "name": "wait / wait_bob",
+      "what": "still (or bobbing) until a player in its own room is within its range across and up or down"
+    },
+    {
+      "name": "notice",
+      "what": "turns to the player and plays its sound (only from the still wait)"
+    },
+    {
+      "name": "hover",
+      "what": "steers toward the player, slides sideways when too close, keeps 48 px above them, at most 100 px/s, bobbing; every 7 s when close it starts one of its three attacks"
+    },
+    {
+      "name": "its attacks (its own code)",
+      "what": "swoop: backs off slowing for 0.75 s, speeds past the spot where the player stood, brakes for 1 s; grab: wiggles, three pushes, dives for up to 4 s, catches within 10 px and holds until the player mashes free or 3 s; shot: slows for 0.5 s, fires, waits 1.5 s"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "knocked back with a sound, spins 5 turns a second and fades out over 1 s, then removes itself"
+    }
+  ],
+  "script": "# Imp (imp): its own AI, written down (docs/research/ai_copies/imp.md). Its waits, wake test and hover are its think's\n# states 0-4 below; its three attacks are its own code (attack own 1 / 2 / 3), so their moves, sounds and the grab are\n# exactly its own. Its death is always its own (a sound, knocked back, spinning and fading out over 1 s).\nstate start:                    # state 0: its keep distance and sideways gap (rolled once), its wake range\n    keep = random(80, 120)      # how close it comes\n    gap = random(30, 70)        # the sideways gap it keeps when close\n    wake = placement(2) * 16    # the level editor's \"Sight\" x 16 px; 0 means 256\n    if wake == 0:\n        wake = 256\n    phase = random(0, 1)        # (its bob's phase)\n    bob = 16                    # its bob: 16 px\n    if placement(1) == 1:       # \"Idle\": 1 hovers (bobbing) while it waits\n        goto wait_bob\n    if placement(1) == 2:       # 2: a sound, then the bobbing wait\n        sound 190   # SE_EN_INP_SHUTSUGEN\n        goto wait_bob\n    goto wait\n\nstate wait:                     # state 1: still, until a player in its room is close on both axes\n    velocity 0, 0\n    if players and abs(dx(player)) < wake and abs(dy(player)) < wake and room(player) == room(home):\n        goto notice\n\nstate wait_bob:                 # state 2: the same, bobbing; it wakes without a sound\n    velocity 0, 0\n    phase = phase + frame_time\n    offset 0, sin(phase * 360) * bob\n    if players and abs(dx(player)) < wake and abs(dy(player)) < wake and room(player) == room(home):\n        goto hover\n\nstate notice:                   # state 3: turns to the player, its sound, then hovers\n    face player\n    sound 190   # SE_EN_INP_SHUTSUGEN\n    goto hover\n\nstate hover:                    # state 4: its steering (accelerations in px/s each second), the 100 px/s cap, the bob\n    if not players:             # (its player gone: back to the bobbing wait)\n        goto wait_bob\n    face player\n    t = min(t, 7) + frame_time  # its attack timer, capped at 7\n    v_x = vx * 60               # (its velocity in px/s)\n    v_y = vy * 60\n    if distance(player) > keep: # too far: steers toward 1.2 x the offset to the player\n        ax = 1.2 * dx(player) - v_x\n        ay = 1.2 * dy(player) - v_y\n    elif abs(dx(player)) < gap: # too close sideways: pushes away from the player's side, keeps 48 px above them\n        ax = 150 * sign(-dx(player))\n        if dx(player) == 0:\n            ax = 150\n        if dy(player) < 48:\n            ay = ay - 150\n        else:\n            ay = -5 * v_y\n    else:                       # in place: brakes, keeps 48 px above the player, and attacks every 7 s\n        ax = -5 * v_x\n        if dy(player) < 48:\n            ay = -150\n        else:\n            ay = -5 * v_y\n        if t > 7:\n            t = 0\n            pick = randint(0, 15)   # its own roll: 1 in 3 each\n            if pick < 5:\n                attack own 2        # its swoop\n            elif pick < 10:\n                attack own 3        # its grab\n            else:\n                attack own 1        # its shot\n    v_x = v_x + ax * frame_time\n    v_y = v_y + ay * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > 100:                 # its speed, at most 100 px/s\n        v_x = v_x * 100 / s\n        v_y = v_y * 100 / s\n        s = 100\n    velocity v_x / 60, v_y / 60\n    phase = phase + frame_time  # its bob: 16 px once a second, less the faster it flies\n    offset 0, sin(phase * 360) * bob * (200 - s) / 200\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Only with \"only my AI\" do its three attacks run exactly as its own (attack own 1 / 2 / 3); beside its own AI they do too, but then its own AI also attacks on its own timer.",
+    "Its fade-in when it wakes from the still wait (its picture's alpha over 2 s) is not in the script.",
+    "Online play: the grab's catch is sent to the other players' games by its own code, as in the original; the copy's other choices (when it wakes, which attack) send nothing, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/imp.md (decoded 2026-11-29: placement, activation, think states 0-10, the bob, the attacks, the death, the sound call)",
+    "0x8232B1C0 think, state +0xF3B0; 0x82329BA0 placement; 0x8232A210 activation; 0x8232D950 bob; 0x8232D668 attack pick; 0x8232A8E8 the shot and the catch; 0x8232DEA8 / 0x8232D23C death",
+    "docs/research/ENEMY_AI.md 4.5 (imp: no collision of its own)"
+  ]
+}

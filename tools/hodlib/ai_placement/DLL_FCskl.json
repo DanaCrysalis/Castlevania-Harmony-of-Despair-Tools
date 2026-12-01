@@ -1,0 +1,13 @@
+{
+  "base": "DLL_FCskl",
+  "settings": [
+    {
+      "label": "Ledges",
+      "expr": "field(17648, u8)",
+      "what": "1: turns back at ledges instead of jumping across (vt+16 0x88511598: placement bit 0 -> +17648)"
+    }
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCskl.md"
+  ]
+}

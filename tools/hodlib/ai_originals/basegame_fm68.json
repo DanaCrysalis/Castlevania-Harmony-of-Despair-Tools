@@ -1,0 +1,64 @@
+{
+  "base": "fm68",
+  "kind": "basegame",
+  "title": "Merman",
+  "summary": [
+    "On land it wanders at 40 px/s, turning at walls and ledges or every 4 s.",
+    "It notices a player within 180 px in its own room and walks toward them at 40 px/s, re-aiming once a second.",
+    "From 30 to 60 px away it stops for a long wind-up (about 1.85 s), spits, backs off at 100 px/s (slowing down) for 0.8 s, then recovers.",
+    "In water it swims at the surface, bobbing slowly, turns to the player every second and, after 2 s, leaps out (400 px/s up, about 130 px high) at a player within 40 px across above it."
+  ],
+  "states": [
+    {
+      "name": "wander (0)",
+      "what": "animation 0 looped, 40 px/s in a random direction; turns at a wall or ledge (its own check 8 px past its box) or when its 4 s timer runs out; looks for a player after 0.5 s, then every 0.25 s; in water -> swim"
+    },
+    {
+      "name": "approach (1)",
+      "what": "animation 0, 40 px/s toward the player, re-aimed every 1 s; turns at walls and ledges; player lost or under 30 px -> wander; 30-60 px -> wind up"
+    },
+    {
+      "name": "wind up (2)",
+      "what": "stops (velocity 0), animation 1 once; at its key 12 (about 1.85 s in) -> recoil"
+    },
+    {
+      "name": "spit and recoil (3)",
+      "what": "spits (its request +0xF3FC: the shot made by its vt+108), then backs off at 100 px/s away from the side it faces, slowing by 1.2 x speed per second; after 0.8 s -> recover"
+    },
+    {
+      "name": "recover (4)",
+      "what": "animation 2 once, stops; when it ends -> wander"
+    },
+    {
+      "name": "swim (6)",
+      "what": "in water: collision and gravity off, animation 3 looped, stays at the surface bobbing (15 px/s), turns toward the player every 1 s; a player seen within 40 px across after its 2 s timer -> leap"
+    },
+    {
+      "name": "leap (7)",
+      "what": "vy -400 px/s with collision off until it is out of the water, then lands"
+    },
+    {
+      "name": "dying (8) / gone (9)",
+      "what": "knocked back (100 px/s, 200 px/s up) with its death sprite, then removed"
+    }
+  ],
+  "script": "# Merman (fm68): its think 0x822DF750 -> 0x822E0F98 (state +0xF3A4), entry 0x822DF850 (jump table 0x821DEF00)\n# Its water states 6 / 7 follow `in_water` (the game's IsWaterAt at its position).\nstate wander:\n    # state 0: animation 0 looped, vx +-40 px/s, random side (random -50..49 above 0: right). No `anim 0` here: this\n    # copy runs beside its own AI (its attack works only there), whose own think plays its animations; an `anim 0`\n    # landing while its own walk had started its wind-up by itself froze it in its state 2 (it waits for key 12 of\n    # animation 1). The engine now ignores `anim` / `attack N` in its states 2-4 however the attack began\n    move stop\n    if chance(49):\n        face right\n    else:\n        face left\n    w = 0\n    goto wandering\n\nstate wandering:\n    # 0x822E0018: turn at a wall / ledge (its check 0x822E18E0) or when +0xF3BC (4.0 s) runs out\n    move forward 0.67\n    if wall_ahead or ledge_ahead:\n        turn\n        w = time_in_state\n    if time_in_state - w >= 4:\n        turn\n        w = time_in_state\n    if in_water:\n        goto swim\n    # looks for a player after 0.5 s, then every 0.25 s: within 180 px and in the same room (0x822E1640, 0x823C3150)\n    if time_in_state > 0.5:\n        every 0.25:\n            if distance(player) <= 180 and room(player) == room:\n                goto approach\n\nstate approach:\n    # state 1 (0x822E0190): 40 px/s toward the player, re-aimed every 1 s\n    face player\n    goto approaching\n\nstate approaching:\n    move forward 0.67\n    every 1:\n        face player\n    if wall_ahead or ledge_ahead:\n        turn\n    if in_water:\n        goto swim\n    d = distance(player)\n    if d > 180 or d < 30 or room(player) != room:\n        goto wander\n    if d < 60:\n        goto wind_up\n\nstate wind_up:\n    # attack own: its own next state 2 (+0xF3A8). State 2 stops it (velocity 0) and plays animation 1 once; at its key 12\n    # (about 1.85 s) state 3. Nothing here plays an animation meanwhile: its state 2 waits on its own animation 1\n    # (another one would freeze it there), and the engine ignores `anim` / `attack N` while its own attack runs (its\n    # states 2-4, also when its own walk started it)\n    move stop\n    attack own\n    wait 1.85\n    goto recoil\n\nstate recoil:\n    # state 3: its spit (+0xF3FC, made by its vt+108) at its start, and it backs off at 100 px/s (away from the side it\n    # faces), slowing by 1.2 x its speed a second, for 0.8 s (its own code moves it: the AI's moves wait)\n    wait 0.8\n    goto recover\n\nstate recover:\n    # state 4: animation 2 once (0.6 s), velocity 0; wander when it ends\n    wait 0.6\n    goto wander\n\nstate swim:\n    # state 6 (0x822E0558): collision and gravity off, at the water's surface, bobbing: vy = 15 x sin(phase) px/s,\n    # the phase a quarter turn a second; it faces the player every 1 s; after 2 s, a player within 40 px across and\n    # above it -> leap (state 7). Out of the water -> wander\n    walls off\n    gravity off\n    if not in_water:\n        walls on\n        gravity on\n        goto wander\n    phase = phase + 90 * frame_time\n    velocity 0, 15 * sin(phase) / 60\n    every 1:\n        face player\n    if time_in_state > 2 and abs(dx(player)) <= 40 and dy(player) < 0:\n        goto leap\n\nstate leap:\n    # state 7 (0x822E0970): out at 400 px/s up, collision off, the game's gravity (600 px/s each second) slowing it:\n    # about 130 px high; it lands on a floor (collision back on once it falls) or drops back into the water\n    walls off\n    leap_vy = -400\n    velocity 0, leap_vy / 60\n    goto leaping\n\nstate leaping:\n    leap_vy = leap_vy + 600 * frame_time\n    velocity 0, leap_vy / 60\n    if leap_vy > 0:\n        walls on\n        if in_water:\n            goto swim\n        gravity on\n        move stop\n        if on_ground:\n            goto wander\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its spit (the wind-up, the shot, the back-off and the recovery) is left to its own code (attack own), which also carries the object it holds in front of it.",
+    "Its own wall and ledge check looks 8 px past its body; the copy's wall and ledge checks look just ahead.",
+    "In water it is held at the surface by its own code; the copy only bobs where it is. How the leap ends (when its collision comes back) was not fully read: the copy turns walls back on once it falls.",
+    "Its splash when it falls in, and its animations: the copy runs beside its own AI, which plays them.",
+    "Its death knock-back is its own code."
+  ],
+  "sources": [
+    "docs/research/ai_copies/fm68.md (2026-11-29: the room check, the swim and the leap)",
+    "0x822DF750 think: faces by vx in states 0 / 1, 0x822E1640 sight (180.0), 0x822E0F98 state switch",
+    "0x822DF850 state entry (jump table 0x821DEF00): 0.5 / 4.0 timers, random -50..50, 40.0 px/s, 100.0 px/s, vy -400.0, death -200.0",
+    "0x822E0018 wander: 0.5 / 0.25 s checks, own check 0x822E18E0, 4.0 s turn",
+    "0x822E0190 approach: 1 s re-aim, 30.0 / 60.0 px",
+    "0x822E1198 / 0x822E1224 / 0x822E1290: frame 12, -1.2 decay, 0.8 s, animation end",
+    "0x822E0558 swim (phase += pi/2 dt, vy = 15 sin, 40 px, the surface snap 0x823C2D80), 0x822E0970 leap (600 x gravity scale)",
+    "docs/research/ENEMY_AI.md 4.5 (fm68's turn and own check)"
+  ]
+}

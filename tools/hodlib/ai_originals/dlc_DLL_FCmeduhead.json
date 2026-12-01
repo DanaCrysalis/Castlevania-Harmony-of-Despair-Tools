@@ -1,0 +1,51 @@
+{
+  "base": "DLL_FCmeduhead",
+  "kind": "dlc",
+  "title": "R. Medusa",
+  "summary": [
+    "A Medusa Head: it uses the patrol box from its placement as its lane and never looks at the players; it flies through walls.",
+    "At the start it jumps, hidden and harmless, to the nearer side edge of that box and waits there longer the farther it had to go (1 s for every 45 px).",
+    "Then it flickers into view for 1 second and flies straight across at 90 px/s; its touch hurts from then on.",
+    "Its picture weaves 48 px up and down in a 2-second wave (1.5 s on Hard) while its body stays level.",
+    "Past the far edge it flickers out for 0.3 s, then reappears at a random side edge of the box at a random height inside it, with its HP refilled, and crosses again, for ever.",
+    "The copy can't read the patrol box: it uses a box centred on where it is placed (set `half` and `tall` in the script to the box's half width and height)."
+  ],
+  "states": [
+    {
+      "name": "start / hold",
+      "what": "state 0: hidden, harmless, moved to the nearer side edge of its box; waits (distance moved) / 45 s"
+    },
+    {
+      "name": "appear",
+      "what": "state 1: touch on, 90 px/s toward the far edge, flickers in (every other frame) for 1 s, the weave running"
+    },
+    {
+      "name": "cross",
+      "what": "state 2: 90 px/s, level, the picture weaving 48 px, until it passes the far edge"
+    },
+    {
+      "name": "respawn",
+      "what": "state 3: keeps flying and flickers for 0.3 s; then hidden, put at the left or right edge (50/50) at a random height in the box, HP full, back to appear"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4: stops, hides its body, plays its death picture once and removes itself"
+    }
+  ],
+  "script": "# R. Medusa = Medusa Head (DLL_FCmeduhead): its own AI, written down (docs/research/ai_copies/DLL_FCmeduhead.md).\n# Think 0x88811848, state +17600: 0 start 0x88811928, 1 appear 0x88811A78, 2 cross 0x88811B58, 3 respawn 0x88811C50,\n# 4 dying (its own code). No collision; it never looks at the players.\n# Its lane is its placement's patrol box, which the script can't read. Stand-in: a box centred on where it is placed,\n# `half` px to each side and `tall` px high: set them to the box's half width and height.\nstate start:                    # activation 0x88811650 and state 0\n    gravity off\n    walls off\n    hide\n    harmless on\n    velocity 0, 0\n    half = 160                  # (stand-in) half the patrol box's width, px\n    tall = 0                    # (stand-in) the patrol box's height, px\n    period = 2                  # its weave: 48 px up and down every 2 s (1.5 s on Hard), from a random phase\n    if hard_mode:\n        period = 1.5\n    phase = random(0, period)\n    offset 0, sin(phase * 360 / period) * 48\n    ox = -dx(home)              # (its x from the box's middle)\n    if ox < 0:                  # nearer the left edge: it goes there and will fly right\n        side = 1\n        face right\n        delay = (ox + half) / 45\n        teleport -half - ox, 0\n    else:                       # else the right edge, flying left\n        side = -1\n        face left\n        delay = (half - ox) / 45\n        teleport half - ox, 0\n    goto hold\n\nstate hold:                     # hidden, harmless, for (distance it moved to the edge) / 45 s\n    wait delay\n    goto appear\n\nstate appear:                   # state 1: touch on, 90 px/s across, flickers in for 1 s\n    harmless off\n    velocity side * 1.5, 0\n    vis = 0\n    goto appear_loop\n\nstate appear_loop:\n    phase = phase + frame_time\n    if phase > period:\n        phase = phase - period\n    offset 0, sin(phase * 360 / period) * 48\n    if time_in_state >= 1:\n        show\n        goto cross\n    vis = 1 - vis\n    if vis == 1:\n        show\n    else:\n        hide\n\nstate cross:                    # state 2: 90 px/s, level, until it is past the far edge\n    velocity side * 1.5, 0\n    phase = phase + frame_time\n    if phase > period:\n        phase = phase - period\n    offset 0, sin(phase * 360 / period) * 48\n    ox = -dx(home)\n    if side > 0 and ox > half:\n        goto respawn\n    if side < 0 and ox < -half:\n        goto respawn\n\nstate respawn:                  # state 3: flickers out for 0.3 s (still flying, still hurting)\n    phase = phase + frame_time\n    if phase > period:\n        phase = phase - period\n    offset 0, sin(phase * 360 / period) * 48\n    if time_in_state >= 0.3:\n        hide\n        ox = -dx(home)\n        oy = -dy(home)\n        ny = random(-tall / 2, tall / 2)   # a random height inside the box\n        if randint(0, 10000) < 5000:       # 50/50: the left edge flying right, or the right edge flying left\n            side = 1\n            face right\n            teleport -half - ox, ny - oy\n        else:\n            side = -1\n            face left\n            teleport half - ox, ny - oy\n        heal\n        goto appear\n    vis = 1 - vis\n    if vis == 1:\n        show\n    else:\n        hide\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its lane is the patrol box from its placement, which our AI language can't read: the copy uses a box centred where it is placed, 320 px wide and flat unless you change `half` and `tall` in the script."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCmeduhead.md (decoded 2026-11-29: activation, think states 0-4, weave)",
+    "0x88811848 think: state switch on +17600; part 0 offset copied to part 1 each frame",
+    "0x88811650 activation: parts hidden, touch box off (+17480 = 1), weave period 2 (1.5 when s16 = +560, Hard), phase RandFloat(0, period)",
+    "0x88811928 state 0: x = nearer patrol box edge (+17508 / +17516, against their middle), delay = distance x 0.0222 s, side +1 / -1, hidden",
+    "0x88811A78 state 1: +17480 = 0, vx = side*90, 1 s visibility flicker (+17628)",
+    "0x88811B58 state 2: vx = side*90 until x passes +17516 (side +1) / +17508 (side -1)",
+    "0x88811C50 state 3: 0.3 s flicker, RandInt(0, 10000) < 5000: x = +17508 side +1, else +17516 side -1; y = RandFloat(+17512, +17520); HP = max (s138 with +492)",
+    "0x88811EC8 weave: phase += dt mod period; part 0 offset y = 48 sin(2 pi phase / period)",
+    "no sounds queued (no s95 / s96 calls in its code)"
+  ]
+}

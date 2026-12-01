@@ -1,0 +1,307 @@
+{
+ "rom": "AAME",
+ "rate": 22050,
+ "channels": 1,
+ "sounds": {
+  "s101": {
+   "format": "m4a-song",
+   "song": 101,
+   "seconds": 10.0
+  },
+  "s102": {
+   "format": "m4a-song",
+   "song": 102,
+   "seconds": 10.0
+  },
+  "s103": {
+   "format": "m4a-song",
+   "song": 103,
+   "seconds": 10.0
+  },
+  "s104": {
+   "format": "m4a-song",
+   "song": 104,
+   "seconds": 10.0
+  },
+  "s105": {
+   "format": "m4a-song",
+   "song": 105,
+   "seconds": 10.0
+  },
+  "s106": {
+   "format": "m4a-song",
+   "song": 106,
+   "seconds": 10.0
+  },
+  "s107": {
+   "format": "m4a-song",
+   "song": 107,
+   "seconds": 10.0
+  },
+  "s108": {
+   "format": "m4a-song",
+   "song": 108,
+   "seconds": 10.0
+  },
+  "s120": {
+   "format": "m4a-song",
+   "song": 120,
+   "seconds": 10.0
+  },
+  "s300": {
+   "format": "m4a-song",
+   "song": 300,
+   "seconds": 10.0
+  },
+  "s322": {
+   "format": "m4a-song",
+   "song": 322,
+   "seconds": 10.0
+  },
+  "s349": {
+   "format": "m4a-song",
+   "song": 349,
+   "seconds": 10.0
+  },
+  "s350": {
+   "format": "m4a-song",
+   "song": 350,
+   "seconds": 10.0
+  },
+  "s351": {
+   "format": "m4a-song",
+   "song": 351,
+   "seconds": 10.0
+  },
+  "s352": {
+   "format": "m4a-song",
+   "song": 352,
+   "seconds": 10.0
+  },
+  "s353": {
+   "format": "m4a-song",
+   "song": 353,
+   "seconds": 10.0
+  },
+  "s354": {
+   "format": "m4a-song",
+   "song": 354,
+   "seconds": 10.0
+  },
+  "s418": {
+   "format": "m4a-song",
+   "song": 418,
+   "seconds": 10.0
+  },
+  "s419": {
+   "format": "m4a-song",
+   "song": 419,
+   "seconds": 10.0
+  },
+  "s420": {
+   "format": "m4a-song",
+   "song": 420,
+   "seconds": 10.0
+  },
+  "s421": {
+   "format": "m4a-song",
+   "song": 421,
+   "seconds": 10.0
+  },
+  "s422": {
+   "format": "m4a-song",
+   "song": 422,
+   "seconds": 10.0
+  },
+  "s109": {
+   "format": "m4a-song",
+   "song": 109,
+   "seconds": 10.0
+  },
+  "s207": {
+   "format": "m4a-song",
+   "song": 207,
+   "seconds": 10.0
+  },
+  "s208": {
+   "format": "m4a-song",
+   "song": 208,
+   "seconds": 10.0
+  },
+  "s224": {
+   "format": "m4a-song",
+   "song": 224,
+   "seconds": 10.0
+  },
+  "s324": {
+   "format": "m4a-song",
+   "song": 324,
+   "seconds": 10.0
+  },
+  "s326": {
+   "format": "m4a-song",
+   "song": 326,
+   "seconds": 10.0
+  },
+  "s329": {
+   "format": "m4a-song",
+   "song": 329,
+   "seconds": 10.0
+  },
+  "s331": {
+   "format": "m4a-song",
+   "song": 331,
+   "seconds": 10.0
+  },
+  "s332": {
+   "format": "m4a-song",
+   "song": 332,
+   "seconds": 10.0
+  }
+ },
+ "banks": [
+  {
+   "name": "VX_NATHN",
+   "twin": {
+    "name": "VXJ_NATHN",
+    "cues": "vxj"
+   },
+   "to": "package:data/sound/",
+   "volume": 90,
+   "category": 9,
+   "cues": [
+    {
+     "name": "VX_NAT_S101",
+     "sound": "s101"
+    },
+    {
+     "name": "VX_NAT_S102",
+     "sound": "s102"
+    },
+    {
+     "name": "VX_NAT_S103",
+     "sound": "s103"
+    },
+    {
+     "name": "VX_NAT_S104",
+     "sound": "s104",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S105",
+     "sound": "s105"
+    },
+    {
+     "name": "VX_NAT_S106",
+     "sound": "s106",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S107",
+     "sound": "s107"
+    },
+    {
+     "name": "VX_NAT_S108",
+     "sound": "s108"
+    },
+    {
+     "name": "VX_NAT_S120",
+     "sound": "s120"
+    },
+    {
+     "name": "VX_NAT_S300",
+     "sound": "s300"
+    },
+    {
+     "name": "VX_NAT_S322",
+     "sound": "s322"
+    },
+    {
+     "name": "VX_NAT_S349",
+     "sound": "s349"
+    },
+    {
+     "name": "VX_NAT_S350",
+     "sound": "s350"
+    },
+    {
+     "name": "VX_NAT_S351",
+     "sound": "s351"
+    },
+    {
+     "name": "VX_NAT_S352",
+     "sound": "s352"
+    },
+    {
+     "name": "VX_NAT_S353",
+     "sound": "s353"
+    },
+    {
+     "name": "VX_NAT_S354",
+     "sound": "s354"
+    },
+    {
+     "name": "VX_NAT_S418",
+     "sound": "s418",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S419",
+     "sound": "s419",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S420",
+     "sound": "s420",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S421",
+     "sound": "s421",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S422",
+     "sound": "s422",
+     "category": 23
+    },
+    {
+     "name": "VX_NAT_S109",
+     "sound": "s109"
+    },
+    {
+     "name": "VX_NAT_S207",
+     "sound": "s207"
+    },
+    {
+     "name": "VX_NAT_S208",
+     "sound": "s208"
+    },
+    {
+     "name": "VX_NAT_S224",
+     "sound": "s224"
+    },
+    {
+     "name": "VX_NAT_S324",
+     "sound": "s324"
+    },
+    {
+     "name": "VX_NAT_S326",
+     "sound": "s326"
+    },
+    {
+     "name": "VX_NAT_S329",
+     "sound": "s329"
+    },
+    {
+     "name": "VX_NAT_S331",
+     "sound": "s331"
+    },
+    {
+     "name": "VX_NAT_S332",
+     "sound": "s332"
+    }
+   ]
+  }
+ ]
+}

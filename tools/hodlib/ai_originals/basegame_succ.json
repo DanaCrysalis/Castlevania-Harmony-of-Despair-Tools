@@ -1,0 +1,50 @@
+{
+  "base": "succ",
+  "kind": "basegame",
+  "title": "Yorick",
+  "summary": [
+    "Walks along the floor at a steady pace (35 px/s), turning toward the player about once a second if it is walking away from them.",
+    "Hops a little when its own check of the ground just ahead says so.",
+    "Twice a second, with a player in its room within 200 px across and 100 px up or down and while on the ground, it usually attacks.",
+    "Most attacks: it stops, faces the player and plays its attack animation once through, then walks on.",
+    "Sometimes (about one in five) it kicks its skull at the player instead, with a kick sound (its own attack).",
+    "When destroyed it breaks into five falling pieces (its own code)."
+  ],
+  "states": [
+    {
+      "name": "walk (1)",
+      "what": "35 px/s ahead, turns toward the player every 1 s when walking away, hops at its own cell check; every 0.5 s, a player in its room in its 200 x 100 px box: 2 in 3 an attack (4 in 5 of those) or a kick"
+    },
+    {
+      "name": "attack (4)",
+      "what": "stops, faces the player, animation 1 once, then walks again"
+    },
+    {
+      "name": "kick (3, its own code)",
+      "what": "stops, faces the player, animation 1; at its 6th frame its kick sound, an effect and its skull kicked ahead; then walks again"
+    },
+    {
+      "name": "back off (6)",
+      "what": "animation 2, started by its own event handler about its skull"
+    },
+    {
+      "name": "dying",
+      "what": "breaks into five falling pieces with a sound (its own code)"
+    }
+  ],
+  "script": "# Yorick (succ): its own AI, written down (docs/research/ai_copies/succ.md). Think 0x82356AE0 (state +0xF3A4).\n# Its kick (state 3: its skull kicked ahead with its kick sound) is its own code: attack own 1. Its death is always its\n# own (it breaks into five falling pieces). Walk speed 35 px/s (+0xF418) = 0.58 px a frame.\nstate start:                       # state 0: walk direction set, then state 1\n    goto walk_in\n\nstate walk_in:                     # (entering state 1: animation 0)\n    anim 0\n    goto walk\n\nstate walk:                        # state 1\n    move forward 0.58\n    every 1:                       # every 1 s (+0xF428) it turns toward the player if walking away from them\n        face player\n    if wall_ahead and on_ground:   # its own cell check 10 px ahead: on the ground it hops (200 px/s up)\n        jump 24\n    every 0.5:                     # every 0.5 s: a player in its room within 200 px across and 100 px up/down\n        if on_ground and players and room(player) == room and abs(dx(player)) < 200 and abs(dy(player)) < 100:\n            if randint(0, 3) != 0:     # its own rolls: 2 in 3 ...\n                if randint(0, 5) != 0: # ... then 4 in 5 an attack, else its kick\n                    goto attack\n                goto kick\n\nstate attack:                      # state 4: stops, faces the player, plays animation 1 once through\n    move stop\n    face player\n    anim 1\n    goto attack_end\n\nstate attack_end:\n    if anim_done:\n        face player\n        goto walk_in\n\nstate kick:                        # state 3: animation 1; at its 6th frame its kick sound and its skull (its own code)\n    move stop\n    face player\n    attack own 1   # state 3: its own kick (the skull at frame 6)\n    wait 0.7\n    goto walk_in\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its kick is left to its own code (attack own 1), which works only beside its own AI.",
+    "Its backing off (animation 2) is started by its own handler when something happens to its skull; the language has no way to see that.",
+    "Its hop: its own test of the ground cells 10 px ahead is read only roughly; a wall in front and a 24 px jump stand in for its 200 px/s hop.",
+    "A 12 px condition in front of its attack test was not decoded, and its extra gravity in the air (240 px/s²) is not applied."
+  ],
+  "sources": [
+    "docs/research/ai_copies/succ.md (decoded 2026-11-29: target box with its room, the kick, sounds, the attack the proxy needs)",
+    "0x82356AE0 think: switch on +0xF3A4 (0 start, 1 walk, 2 reset, 3 kick, 4 attack, 6 back off)",
+    "0x82357628 state 1; 0x82358150 vt+0xB0 box 200/100 and room; 0x823570A0 state 4; 0x82357294 state 3 (frame 6: sub_82358960, sound 0xAA)",
+    "0x82356C20 state 6, 0x82355E58 vt+0x6C sets it; 0x82358428 death pieces",
+    "docs/research/ENEMY_AI.md 4.5 (face class; airborne add 240.0 not applied)"
+  ]
+}

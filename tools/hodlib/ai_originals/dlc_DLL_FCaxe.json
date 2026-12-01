@@ -1,0 +1,45 @@
+{
+  "base": "DLL_FCaxe",
+  "kind": "dlc",
+  "title": "R. Axe-Man",
+  "summary": [
+    "Stands still until a player in its room comes within 256 px (across and up/down), or until it is hit.",
+    "Then it always faces the player and shuffles in short steps: 0.2 s standing, 0.2 s stepping at 40 px/s.",
+    "Each step goes toward the player when they are more than 96 px away, and backs away when they are closer.",
+    "A wall or ledge in the way stops that step, and the next step goes the other way.",
+    "Every 5 seconds (2.5 on Hard; the first time at a random moment) it throws an axe from head or foot height, 50/50.",
+    "If the player stays out of its room or the 256 px range for 5 seconds, it stops and waits again (a hit starts those 5 seconds over).",
+    "When it dies it stops and plays its death animation, then is removed."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "stands; wakes when a player in its room is within 256 px across and up/down, or when it is hit"
+    },
+    {
+      "name": "active",
+      "what": "rolls its first step (0-0.2 s) and first throw (0-5 s, 0-2.5 on Hard) moments"
+    },
+    {
+      "name": "act",
+      "what": "faces the player every frame; stands 0.2 s, then picks a step (toward the player beyond 96 px, else away; after a blocked step the other way) and steps 0.2 s at 40 px/s, stopped by a wall or ledge; throws an axe every 5 s (2.5 on Hard); 5 s without the player in range sends it back to idle"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "stops, plays its death animation, then removes itself"
+    }
+  ],
+  "script": "# R. Axe-Man (DLL_FCaxe): its own AI, written down (docs/research/ai_copies/DLL_FCaxe.md). Think 0x88091A10, state\n# +17600: 0 idle (inline), 1 active 0x88091B80 (sub-state +17604: 0 stand, 1 step right, 2 step left), 2 dying (its own).\nstate start:\n    velocity 0, vy\n    goto idle\n\nstate idle:                     # state 0: still until a player in its room is within 256 px, or a hit (OnDamaged +17623)\n    velocity 0, vy\n    if hit or (players and room(player) == room and abs(dx(player)) < 256 and abs(dy(player)) < 256):\n        goto active\n\nstate active:                   # state 1's entry\n    every_t = 5                 # its throw interval: 5 s, 2.5 on Hard\n    if hard_mode:\n        every_t = 2.5\n    st = random(0, 0.2)         # +17608: the step timer starts partway\n    throwt = random(0, every_t) # +17632: the throw timer starts partway\n    lost = 0                    # +17636\n    nextd = 0                   # +17628: the next step's side (1 right, 2 left), forced after a blocked step\n    sub = 0\n    goto act\n\nstate act:\n    face player                 # +17612: it always faces the player (also while it backs away)\n    st = st + frame_time\n    if sub == 0:                # stand 0.2 s, then the step's side\n        wx = 0\n        if st > 0.2:\n            if nextd == 0:\n                if dx(player) > 96:\n                    nextd = 1   # far: toward the player\n                elif dx(player) <= -96:\n                    nextd = 2\n                elif dx(player) < 0:\n                    nextd = 1   # close: away from the player\n                else:\n                    nextd = 2\n            sub = nextd\n            nextd = 0\n            st = 0\n            stuck = 0\n            lastx = 0 - dx(home)\n    else:                       # step 0.2 s at 40 px/s; a wall or a ledge on its way stops it and turns the next step\n        sd = 1\n        if sub == 2:\n            sd = -1\n        fd = 1\n        if dx(player) < 0:\n            fd = -1\n        if stuck == 0:\n            if sd == fd and (wall_ahead or ledge_ahead):\n                stuck = 1       # (stepping toward the player: its own probes)\n            if sd != fd and st > 0.05 and abs(0 - dx(home) - lastx) < 0.2:\n                stuck = 1       # (backing away: it faces the other way, so a step that does not move is a wall)\n            if stuck == 1:\n                nextd = 1\n                if sd > 0:\n                    nextd = 2\n        lastx = 0 - dx(home)\n        wx = sd * 40\n        if stuck == 1:\n            wx = 0\n        if st > 0.2:\n            sub = 0\n            st = 0\n    velocity wx / 60, vy\n    # its 5 s with no player in range (its room, 256 px) sends it back to idle; a hit starts them over\n    if hit or (players and room(player) == room and abs(dx(player)) < 256 and abs(dy(player)) < 256):\n        lost = 0\n    else:\n        lost = lost + frame_time\n        if lost > 5:\n            goto idle\n    throwt = throwt + frame_time\n    if throwt > every_t:        # an axe: the game's axe shot (type 0, id 61), thrown the way it faces\n        throwt = 0\n        shoot \"axe\"\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its axe starts 5 or 23 px above its feet (50/50); the copy's axe starts where the engine puts shots, at the front of its body.",
+    "Backing away from the player it faces the other way, so it can't look for a ledge behind it: the copy stops at walls there but may back off a ledge."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCaxe.md (decoded 2026-11-29: think, state 1, the throw, death)",
+    "0x88091A10 think: state +17600; +17624 (OnDied 0x880920D8) -> 2; +17623 (OnDamaged 0x880920C8) -> state 1 and lost timer +17636 = 0; idle wake +545 == +544, |dx| < 256, |dy| < 256; floor probe at side*4, 15 each frame",
+    "0x88091B80 state 1: s16 (vt+64, Hard) throw interval 2.5 else 5; RandFloat(0, 0.2) step timer, RandFloat(0, interval) throw timer; sub-states +17604 with 0.2 s timers, 40 px/s, 96 px rule, forced side +17628 after a blocked step (wall +608/+612, no floor +600); faces the player (+17612) each frame; 5 s lost timer +17636",
+    "0x88091EF0 throw: RandInt(0, 100) < 50 -> 23 px up else 5 px, ShotReq type 0 id 61, velocity 0, flip from +17612, pushed with 0x88093C60",
+    "0x88092018 state 2 dying: v = 0, part+173 = 1, vt+652, removed when part+172"
+  ]
+}

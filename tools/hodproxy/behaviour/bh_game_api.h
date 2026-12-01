@@ -1,0 +1,1196 @@
+// bh_game_api.h: the first character calls (spec §4 fields, §5.2; the proof's first part, spec step 3), included by
+// bh_api.h inside namespace bh. Through the game bridge (bh_game.h).
+// Lua:
+//   hod.get(p, field) and the sugar p.<field> -> a player's field, nil when the handle is stale or the field can't be
+//     read now: "hp", "hp_max", "mp" (numbers), "is_local", "alive" (booleans), "index" (the player number),
+//     "x", "y" (the world position the game draws it at), "facing" (1 right, -1 left), "scale_x", "scale_y" (its
+//     body sprite's scale: the cast art draws at it, bh_draw_api.h),
+//     "equip.0".."equip.14" (hod.get only: the item id in that equipment slot, 0 = empty), "guard" (the hand
+//     guarding: 0, 1, or -1), "held" (this machine's player: its held game buttons, the input event's bits; 0 for
+//     others), "int" (the INT total by the game's getter, int modifiers included: a game call, nil outside a scope),
+//     "character" (the character id the game runs the player as: the select screen's number, a host seat's own id;
+//     Familiars G9), "body.frame" (the frame the game drew the body sprite with last; nil right after its animation
+//     restarted; Familiars G1). p.body is a table {frame = ...} (nil when the frame can't be read); hod.get takes
+//     "body.frame". Players only in this engine build; an unknown field raises.
+//   hod.players, hod.spend_mp, hod.restore_mp, hod.floor_push, hod.wall, hod.stage_size: the Shield Rod's calls
+//     (SHIELD_ROD_BEHAVIOUR_PLAN.md part A; their rules above api_players).
+//   hod.heal(p, hp) -> bool: the game's own recovery (green number, online sync) of hp HP (> 0, ≤ 1e6), deferred to
+//     p's drain (the end of its update, after the game's); this machine's live players only (false otherwise, and
+//     dropped at the drain if p died or went away meanwhile). The game's recovery drops fractions.
+//   hod.add_mastery(p, kind, index, points) -> bool: points (1-16) mastery points of skill (kind, index) through the
+//     game's own award (its rate, Master Ring), one call per point, deferred like heal; this machine's players only.
+//   hod.skill_power(p, kind, index, level) -> number or nil: the game's power formula of skill (kind, index) at level
+//     (0-based: 0 = level 1) for p (negative = a heal, as the game's), called now; nil outside a hook that runs game
+//     code on this worker (a player's update, its frame/tick handlers, timers, a cast) or when p can't be read.
+//   hod.equip(p, slot, item) -> bool (DSS G2, Card Swap's write): item id 1-8330 (0: the slot's default item, as the
+//     equip menu's "remove") into equipment slot 0-14, deferred to p's drain like heal; this machine's live player only
+//     (false otherwise). At the drain the bridge does the equip menu's commit: item 0 = the slot's default, unchecked
+//     (the menu's), any other item first the game's check 8245A000 (owned, the slot takes that item's kind, the
+//     character may use it); then its setter 8245A400 (the slot, the skill preload, this machine's save-model loadout).
+//     A refusal is logged (the first time, then at powers of two); the equip event sees the changed slot at the next
+//     update (not checked in game yet).
+//   Kinds: every cast kind 1-11 or a name of hod.cast_kinds (the launcher's table, Familiars G7b / audit A4);
+//   add_mastery only the kinds the game's mastery counts (subweapon, glyph, spirit, beast). The deferred calls are
+//   pending until the outermost entry ends (kept if it ended cleanly, v0.14).
+// WASM: get_num, heal, add_mastery, skill_power (at the end of this file; the proof's third part), and part A's
+// players, spend_mp, restore_mp, floor_push, wall, stage_size.
+#pragma once
+// (included by bh_api.h inside namespace bh)
+
+static const int kGetCost = 8, kGameCallCost = 64;   // instructions per call
+static const int kFieldInt = 250;   // "int": not a read but the game's INT getter (a game call: nil outside a scope)
+static const int kFieldAtk = 251;   // "atk": the game's attack value of the weapon in equipment slot 0 (two game calls:
+                                    //  its row, then 824519C8 with it, as Dana's MeleePower; nil outside a scope or
+                                    //  with that slot empty; H5 Q3)
+static const int kFieldWeaponAtk = 252;   // "weapon_atk" (DSS step 4): the same weapon's ATK alone, 8245D178 (the
+                                          //  row's collection-scaled ATK, no STR share): magic power's P
+static inline bool field_is_call(int field) { return field == kFieldInt || field == kFieldAtk || field == kFieldWeaponAtk; }
+
+struct PlayerFieldName {
+  const char* name;
+  uint8_t field, type;   // type: 0 number, 1 boolean, 2 integer, 3 handle (shots' owner)
+};
+static const PlayerFieldName kPlayerFields[] = {{"hp", PF_HP, 0},       {"hp_max", PF_HP_MAX, 0}, {"mp", PF_MP, 0},
+                                                {"is_local", PF_LOCAL, 1}, {"alive", PF_ALIVE, 1}, {"index", PF_NUMBER, 2},
+                                                {"x", PF_X, 0},          {"y", PF_Y, 0},           {"facing", PF_FACING, 2},
+                                                {"scale_x", PF_SCALE_X, 0}, {"scale_y", PF_SCALE_Y, 0},
+                                                {"guard", PF_GUARD, 2},  {"held", PF_HELD, 2},     {"int", kFieldInt, 0},
+                                                {"atk", kFieldAtk, 0},   {"weapon_atk", kFieldWeaponAtk, 0},
+                                                {"character", PF_CHARACTER, 2},
+                                                {"body.frame", PF_BODY_FRAME, 2}, {"playtime", PF_PLAYTIME, 2}};
+
+// The field id of name (n bytes), or -1. equip: "equip.<0-14>" accepted
+static int player_field_of(const char* name, size_t n, bool equip, uint8_t* type) {
+  for (const auto& f : kPlayerFields)
+    if (strlen(f.name) == n && !memcmp(f.name, name, n)) {
+      *type = f.type;
+      return f.field;
+    }
+  if (equip && n >= 7 && n <= 8 && !memcmp(name, "equip.", 6)) {
+    int v = 0;
+    for (size_t i = 6; i < n; i++) {
+      if (name[i] < '0' || name[i] > '9') return -1;
+      v = v * 10 + (name[i] - '0');
+    }
+    if ((n == 8 && name[6] == '0') || v > 14) return -1;
+    *type = 2;
+    return PF_EQUIP0 + v;
+  }
+  return -1;
+}
+
+// Phase 2: the live player object of h (0: stale or not a player)
+static uint32_t player_guest(uint64_t h, int32_t* owner = nullptr) {
+  HandleSlot hs;
+  if (!h || !handle_get(g_handles, h, K_PLAYER, &hs)) return 0;
+  if (owner) *owner = hs.owner;
+  return (uint32_t)hs.ref;
+}
+
+// A player's field, or the INT total by the game's getter (outside the engine section: no engine lock across a call)
+static bool player_field_read(uint32_t g, int field, double* v) {
+  if (!field_is_call(field)) return game_field(g, field, v);
+  if (field == kFieldInt) {
+    uint64_t args[1] = {g};
+    return game_call(GF_INT_TOTAL, args, 1, nullptr, nullptr, v) && std::isfinite(*v);
+  }
+  double id = 0;
+  uint64_t a[2] = {0, 0}, row = 0;
+  if (!game_field(g, PF_EQUIP0, &id) || !(id > 0 && id < 65536)) return false;   // (an empty slot: no weapon)
+  a[0] = (uint64_t)(uint32_t)id;
+  if (!game_call(GF_ITEM_ROW, a, 1, nullptr, &row) || (int32_t)(uint32_t)row < 0) return false;
+  a[0] = g, a[1] = (uint32_t)row;
+  return game_call(field == kFieldWeaponAtk ? GF_WEAPON_BASE_ATK : GF_WEAPON_ATK, a, 2, nullptr, nullptr, v) &&
+         std::isfinite(*v);
+}
+
+static int push_player_field(lua_State* L, uint64_t h, int field, uint8_t type) {
+  bh_engine_enter(L);
+  uint32_t g = player_guest(h);
+  double v = 0;
+  bool ok = g && !field_is_call(field) && game_field(g, field, &v);
+  bh_engine_leave(L);
+  if (g && field_is_call(field)) ok = player_field_read(g, field, &v);
+  if (!ok) lua_pushnil(L);
+  else if (type == 1) lua_pushboolean(L, v != 0);
+  else if (type == 2) lua_pushinteger(L, (lua_Integer)v);
+  else lua_pushnumber(L, v);
+  return 1;
+}
+
+// --- enemies' fields (any enemy: the exe stand-in's base-class fields) and the calls on a mod's own enemies -----------
+static const PlayerFieldName kEnemyFields[] = {{"x", EF_X, 0},           {"y", EF_Y, 0},           {"vx", EF_VX, 0},
+                                               {"vy", EF_VY, 0},         {"facing", EF_FACING, 2}, {"hp", EF_HP, 0},
+                                               {"hp_max", EF_HP_MAX, 0}, {"alive", EF_ALIVE, 1},
+                                               {"target_x", EF_TARGET_X, 0}, {"target_y", EF_TARGET_Y, 0},
+                                               {"death_ticks", EF_DEATH_TICKS, 2},
+                                               {"on_floor", EF_ON_FLOOR, 2}, {"wall_left", EF_WALL_LEFT, 2},
+                                               {"wall_right", EF_WALL_RIGHT, 2}};
+// The engine's own names first, then the catalogued fields of the enemy templates and base (spec v0.30 D: a field
+// code; read only on a declared enemy whose template has the name)
+static int enemy_field_of(const char* name, size_t n, uint8_t* type) {
+  for (const auto& f : kEnemyFields)
+    if (strlen(f.name) == n && !memcmp(f.name, name, n)) {
+      *type = f.type;
+      return f.field;
+    }
+  return tmpl_field_code(name, n, false, type);
+}
+// Phase 2: the live enemy object (the exe stand-in) of h (0: stale or not an enemy)
+static uint32_t enemy_guest(uint64_t h) {
+  HandleSlot hs;
+  if (!h || !handle_get(g_handles, h, K_ENEMY, &hs)) return 0;
+  return (uint32_t)hs.ref;
+}
+static int push_enemy_field(lua_State* L, uint64_t h, int field, uint8_t type) {
+  bh_engine_enter(L);
+  uint32_t g = enemy_guest(h);
+  double v = 0;
+  bool ok = g && game_enemy_field(g, field, &v);
+  bh_engine_leave(L);
+  if (!ok) lua_pushnil(L);
+  else if (type == 1) lua_pushboolean(L, v != 0);
+  else if (type == 2) lua_pushinteger(L, (lua_Integer)v);
+  else lua_pushnumber(L, v);
+  return 1;
+}
+// Phase 2: the stand-in of h when it is one of this mod's own declared enemies (0: not)
+static uint32_t own_enemy_guest(lua_State* L, uint64_t h) {
+  uint32_t g = enemy_guest(h);
+  int d = g ? game_enemy_decl(g) : -1;
+  return d >= 0 && d < g_nenemy_decls && g_enemy_decls[d].mod == lm_of(L)->mod->index ? g : 0;
+}
+// hod.enemy_move(e, vx, vy) -> bool: the velocity (px/s) of one of the mod's own enemies, alive or in its death sequence
+static int api_enemy_move(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_ENEMY);
+  if (!h) return luaL_error(L, "hod.enemy_move: the first argument must be an enemy");
+  double vx = luaL_checknumber(L, 2), vy = luaL_checknumber(L, 3);
+  if (!std::isfinite(vx) || !std::isfinite(vy) || fabs(vx) > 1e5 || fabs(vy) > 1e5)
+    return luaL_error(L, "hod.enemy_move: the speeds must be numbers from -100000 to 100000 (px/s)");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_enemy_guest(L, h);
+  double alive = 0, seq = 0;   // (alive, or in its death sequence: part B, a sequence may move it, e.g. a sink)
+  bool ok = g && ((game_enemy_field(g, EF_ALIVE, &alive) && alive == 1) || (game_enemy_field(g, EF_DEATH_TICKS, &seq) && seq > 0)) &&
+            game_enemy_op(g, EO_MOVE, vx, vy);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+// hod.enemy_kill(e) -> bool: one of the mod's own live enemies dies by the game's own path (drops, kill count)
+static int api_enemy_kill(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_ENEMY);
+  if (!h) return luaL_error(L, "hod.enemy_kill: the argument must be an enemy");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_enemy_guest(L, h);
+  double alive = 0;
+  bool ok = g && game_enemy_field(g, EF_ALIVE, &alive) && alive == 1 && game_enemy_op(g, EO_KILL);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+
+// --- enemy shots and declared shots (CotM plan parts C + D) ---------------------------------------------------------
+//   hod.enemy_shot(e, {id = n, category = 11, x =, y =, power = 1, attributes = 0x40000000, marker = 0}) -> bool: one
+//     shot request on one of the mod's own enemies (alive or in its death sequence), only from that enemy's own think or
+//     dying handlers: the exe fires it at its next drain from the shot registry (category, id; a preload line loads
+//     its art). x, y default to the enemy's position; power x its attack value; attributes: the touch word (whole
+//     number 0..0xFFFFFFFF); marker: handed to the shot (its `marker` field). The enemy's template must be named
+//     (option template bat|legion: the list grows with the template's allocator). false: not queued.
+//   s.x, s.y, s.vx, s.vy, s.marker, s.owner (hod.get(s, name)): a declared shot's fields (nil for other shots)
+//   hod.shot_move(s, vx, vy) -> bool: one of the mod's own shots' velocity (px/s; the exe moves it)
+//   hod.shot_end(s) -> bool: one of the mod's own shots ends at its next think by its template's end (option template
+//     legion_body)
+//   hod.ceiling_push(x, y) -> integer or nil: the stage ceiling's push-out at (x, y) (non-zero: a ceiling there), a
+//     game call as floor_push
+// --- part D2: the souls' and spells' shots (the skill factory's, 82487EF8 -> 8248E1C8; shot lines cover them too) ---
+//   s.owner: the enemy or player that owns the shot (a player only once the engine has seen it this stage), else nil
+//   s.level (integer, module +0x204), s.struck (integer: changes when the game records a new contact on the shot),
+//   s.ends (integer) with a template that has an end_now slot (zombie_soul), else nil
+//   (spec v0.30 D) e.<name>, s.<name>, hod.get(h, "<name>"): the catalogued fields of the declaration's template and
+//     base (tools/enemyhost/catalogue.json; hod.get also takes elements, "floor_probe[2]", "layer[0].shown") and the
+//     templates' signs (zombie_soul's s.dir, 1/-1); nil when the template doesn't match or the bytes can't be read.
+//     s.state, s.wall_left, s.wall_right and s.dir keep their names as catalogued fields and a sign
+//   hod.shot_place(s, x, y) -> bool: one of the mod's own shots' position, now (pixels)
+//   hod.shot_keep(s, on) -> bool: (template zombie_soul) while on, the template's "end now" (vtable s16, e.g. on a hit)
+//     is swallowed and counted in s.ends; the script ends the shot itself (hod.shot_end)
+//   hod.spawn_shot(s, {kind, id, x = s.x, y = s.y, dir = s.dir or 1, level = s.level}) -> shot or nil: a shot from the
+//     game's skill factory (kind 0..11, id 0..0xFFFF), owned by s's owner (its hits are that player's or enemy's);
+//     only from s's own shot_think handlers; a shot of a declared module thinks from the next frame
+static const PlayerFieldName kShotFields[] = {{"x", SF_X, 0},          {"y", SF_Y, 0},           {"vx", SF_VX, 0},
+                                              {"vy", SF_VY, 0},        {"marker", SF_MARKER, 2}, {"owner", SF_OWNER, 3},
+                                              {"level", SF_LEVEL, 2},  {"struck", SF_STRUCK, 2}, {"ends", SF_ENDS, 2}};
+static int shot_field_of(const char* name, size_t n, uint8_t* type) {
+  for (const auto& f : kShotFields)
+    if (strlen(f.name) == n && !memcmp(f.name, name, n)) {
+      *type = f.type;
+      return f.field;
+    }
+  return tmpl_field_code(name, n, true, type);
+}
+// Phase 2: the live shot object (the exe wrapper) of h (0: stale or not a shot)
+static uint32_t shot_guest(uint64_t h) {
+  HandleSlot hs;
+  if (!h || !handle_get(g_handles, h, K_SHOT, &hs)) return 0;
+  return (uint32_t)hs.ref;
+}
+static int push_shot_field(lua_State* L, uint64_t h, int field, uint8_t type) {
+  bh_engine_enter(L);
+  uint32_t g = shot_guest(h);
+  double v = 0;
+  bool ok = g && game_shot_decl(g) >= 0 && game_shot_field(g, field, &v);
+  uint64_t owner = 0;
+  if (ok && type == 3) {   // (the owner enemy's handle, made as its think would; else a player the engine has seen)
+    uint32_t e = v > 0 && v <= 4294967295.0 ? (uint32_t)v : 0;
+    owner = e ? obj_get(e, K_ENEMY) : 0;
+    double cv = 0;
+    if (!owner && game_shot_field(g, SF_CASTER, &cv) && cv > 0 && cv <= 4294967295.0) {
+      Kind have = K_NONE;
+      uint64_t ph = obj_find((uint32_t)cv, &have);
+      owner = have == K_PLAYER ? ph : 0;
+    }
+  }
+  bh_engine_leave(L);
+  if (!ok || (type == 3 && !owner)) lua_pushnil(L);
+  else if (type == 3) lm_push_handle(L, owner);
+  else if (type == 2) lua_pushinteger(L, (lua_Integer)v);
+  else lua_pushnumber(L, v);
+  return 1;
+}
+// Phase 2: the wrapper of h when it is one of this mod's own declared shots (0: not)
+static uint32_t own_shot_guest(lua_State* L, uint64_t h) {
+  uint32_t g = shot_guest(h);
+  int d = g ? game_shot_decl(g) : -1;
+  return d >= 0 && d < g_nenemy_decls && g_enemy_decls[d].shot && g_enemy_decls[d].mod == lm_of(L)->mod->index ? g : 0;
+}
+// An optional number field of table idx (absent: def); false: there but not a finite number in [lo, hi]
+static bool opt_num(lua_State* L, int idx, const char* k, double def, double lo, double hi, double* out) {
+  int t = lua_getfield(L, idx, k);
+  bool ok = true;
+  if (t == LUA_TNIL) *out = def;
+  else {
+    int isnum = 0;
+    double v = lua_tonumberx(L, -1, &isnum);
+    ok = t == LUA_TNUMBER && isnum && std::isfinite(v) && v >= lo && v <= hi;
+    *out = v;
+  }
+  lua_pop(L, 1);
+  return ok;
+}
+// An optional whole-number field (absent: def); false: there but not an integer in [lo, hi]
+static bool opt_int(lua_State* L, int idx, const char* k, lua_Integer def, lua_Integer lo, lua_Integer hi, lua_Integer* out) {
+  int t = lua_getfield(L, idx, k);
+  bool ok = true;
+  if (t == LUA_TNIL) *out = def;
+  else {
+    int isint = 0;
+    lua_Integer v = lua_tointegerx(L, -1, &isint);
+    ok = t == LUA_TNUMBER && isint && v >= lo && v <= hi;
+    *out = v;
+  }
+  lua_pop(L, 1);
+  return ok;
+}
+static int api_enemy_shot(lua_State* L) {
+  const char* fn = "hod.enemy_shot";
+  uint64_t h = lm_to_handle(L, 1, K_ENEMY);
+  if (!h) return luaL_error(L, "%s: the first argument must be an enemy", fn);
+  luaL_checktype(L, 2, LUA_TTABLE);
+  lua_pushnil(L);
+  while (lua_next(L, 2)) {   // (only known names: a typo is an error, not a silent default)
+    const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
+    if (!k || (strcmp(k, "id") && strcmp(k, "category") && strcmp(k, "x") && strcmp(k, "y") && strcmp(k, "power") &&
+               strcmp(k, "attributes") && strcmp(k, "marker")))
+      return luaL_error(L, "%s: unknown request field '%s'", fn, k ? k : "?");
+    lua_pop(L, 1);
+  }
+  lua_Integer id = 0, cat = 0, attrs = 0, marker = 0;
+  double x = 0, y = 0, power = 0;
+  bool has_id = lua_getfield(L, 2, "id") != LUA_TNIL;
+  lua_pop(L, 1);
+  if (!has_id) return luaL_error(L, "%s: the request needs an id", fn);
+  if (!opt_int(L, 2, "id", 0, 0, kMaxShotId, &id)) return luaL_error(L, "%s: id must be a whole number 0..0xFFFF", fn);
+  if (!opt_int(L, 2, "category", 11, 0, kMaxShotCategory, &cat)) return luaL_error(L, "%s: category must be 0..11", fn);
+  if (!opt_int(L, 2, "attributes", 0x40000000, 0, 0xFFFFFFFFll, &attrs) || !opt_int(L, 2, "marker", 0, 0, 0xFFFFFFFFll, &marker))
+    return luaL_error(L, "%s: attributes and marker must be whole numbers 0..0xFFFFFFFF", fn);
+  if (!opt_num(L, 2, "power", 1, 0, 1000, &power)) return luaL_error(L, "%s: power must be a number 0..1000", fn);
+  bool has_x = lua_getfield(L, 2, "x") != LUA_TNIL;
+  lua_pop(L, 1);
+  bool has_y = lua_getfield(L, 2, "y") != LUA_TNIL;
+  lua_pop(L, 1);
+  if (!opt_num(L, 2, "x", 0, -2e9, 2e9, &x) || !opt_num(L, 2, "y", 0, -2e9, 2e9, &y))
+    return luaL_error(L, "%s: x and y must be numbers (at most 2e9 away)", fn);
+  lm_charge(L, kGameCallCost);
+  bh_engine_enter(L);
+  uint32_t g = own_enemy_guest(L, h);
+  double alive = 0, seq = 0, ex = 0, ey = 0;
+  bool ok = g && ((game_enemy_field(g, EF_ALIVE, &alive) && alive == 1) || (game_enemy_field(g, EF_DEATH_TICKS, &seq) && seq > 0));
+  if (ok && !has_x) ok = game_enemy_field(g, EF_X, &ex), x = ex;
+  if (ok && !has_y) ok = game_enemy_field(g, EF_Y, &ey), y = ey;
+  bh_engine_leave(L);
+  if (ok) {   // (a game call: outside the engine's own locks)
+    EnemyShotReq r = {(uint32_t)cat, (uint32_t)id, x, y, power, (uint32_t)attrs, (uint32_t)marker};
+    ok = game_enemy_shot(g, r);
+  }
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_shot_move(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "hod.shot_move: the first argument must be a shot");
+  double vx = luaL_checknumber(L, 2), vy = luaL_checknumber(L, 3);
+  if (!std::isfinite(vx) || !std::isfinite(vy) || fabs(vx) > 1e5 || fabs(vy) > 1e5)
+    return luaL_error(L, "hod.shot_move: the speeds must be numbers from -100000 to 100000 (px/s)");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  bool ok = g && game_shot_op(g, SO_MOVE, vx, vy);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_shot_end(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "hod.shot_end: the argument must be a shot");
+  const char* how = lua_isnoneornil(L, 2) ? nullptr : luaL_checkstring(L, 2);
+  if (how && strcmp(how, "die")) return luaL_error(L, "hod.shot_end: the second argument must be \"die\" or nil");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  bool ok = g && game_shot_op(g, SO_END, how ? 1 : 0);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+
+// --- part E: sprites, the boss start, a shot's own mode ----------------------------------------------------------------
+//   hod.enemy_sprite(e, {anim, flip, shown, palette}) -> bool: one of the mod's own enemies (template bat: its sprite
+//     +0x2B8; legion: layer 0 of +0x2C8); only the keys given change; anim restarts the animation (send changes only)
+//   hod.shot_sprite(s, {anim, flip, shown, rotation, scale_x, scale_y, hide_layers}) -> bool: one of the mod's own shots
+//     (template legion_body or zombie_soul: the body sprite +0x258); anim is applied only when it differs;
+//     hide_layers = true hides the setup's extra layers (+0x268..+0x26C)
+//   hod.enemy_boss_start(e) -> bool: the stand-in's boss mark (+62 = 1: the fight and its music start), alive only
+//   hod.shot_mode(s, "beside"|"instead"|nil) -> bool: this shot's think mode from its next think (nil: its line's)
+//   hod.shot_end(s, "die") (template legion_body): the body's death spray (state 2) instead of gone at once (4)
+static int sprite_table(lua_State* L, const char* fn, bool shot, SpriteSet* out) {
+  luaL_checktype(L, 2, LUA_TTABLE);
+  *out = SpriteSet{};
+  lua_pushnil(L);
+  while (lua_next(L, 2)) {
+    const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
+    int t = lua_type(L, -1);
+    auto bad = [&](const char* what) { return luaL_error(L, "%s: %s must be %s", fn, k, what); };
+    if (!k) return luaL_error(L, "%s: the keys must be names", fn);
+    if (!strcmp(k, "anim") || (!shot && !strcmp(k, "palette"))) {
+      int isint = 0;
+      lua_Integer v = lua_tointegerx(L, -1, &isint);
+      if (t != LUA_TNUMBER || !isint || v < 0 || v > 0xFFFF) return bad("a whole number 0..0xFFFF");
+      if (k[0] == 'a') out->has |= SS_ANIM, out->anim = (uint32_t)v;
+      else out->has |= SS_PALETTE, out->palette = (uint16_t)v;
+    } else if (!strcmp(k, "flip") || !strcmp(k, "shown") || (shot && !strcmp(k, "hide_layers"))) {
+      if (t != LUA_TBOOLEAN) return bad("a boolean");
+      bool v = lua_toboolean(L, -1);
+      if (k[0] == 'f') out->has |= SS_FLIP, out->flip = v;
+      else if (k[0] == 's') out->has |= SS_SHOWN, out->shown = v;
+      else if (v) out->has |= SS_HIDE_LAYERS;
+    } else if (shot && (!strcmp(k, "rotation") || !strcmp(k, "scale_x") || !strcmp(k, "scale_y"))) {
+      double v = t == LUA_TNUMBER ? lua_tonumber(L, -1) : NAN;
+      bool rot = k[0] == 'r';
+      if (!std::isfinite(v) || (rot ? fabs(v) > 1000 : (v < 0 || v > 100)))
+        return bad(rot ? "a number from -1000 to 1000 (radians)" : "a number 0..100");
+      if (rot) out->has |= SS_ROT, out->rot = (float)v;
+      else if (k[6] == 'x') out->has |= SS_SX, out->sx = (float)v;
+      else out->has |= SS_SY, out->sy = (float)v;
+    } else {
+      return luaL_error(L, "%s: unknown key '%s'", fn, k);
+    }
+    lua_pop(L, 1);
+  }
+  return 0;
+}
+static int api_enemy_sprite(lua_State* L) {
+  const char* fn = "hod.enemy_sprite";
+  uint64_t h = lm_to_handle(L, 1, K_ENEMY);
+  if (!h) return luaL_error(L, "%s: the first argument must be an enemy", fn);
+  SpriteSet s;
+  sprite_table(L, fn, false, &s);
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_enemy_guest(L, h);
+  bool ok = g && game_enemy_sprite(g, s);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_shot_sprite(lua_State* L) {
+  const char* fn = "hod.shot_sprite";
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "%s: the first argument must be a shot", fn);
+  SpriteSet s;
+  sprite_table(L, fn, true, &s);
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  bool ok = g && game_shot_sprite(g, s);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_enemy_boss_start(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_ENEMY);
+  if (!h) return luaL_error(L, "hod.enemy_boss_start: the argument must be an enemy");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_enemy_guest(L, h);
+  double alive = 0;
+  bool ok = g && game_enemy_field(g, EF_ALIVE, &alive) && alive == 1 && game_enemy_op(g, EO_BOSS_START);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_shot_mode(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "hod.shot_mode: the first argument must be a shot");
+  const char* m = lua_isnoneornil(L, 2) ? nullptr : luaL_checkstring(L, 2);
+  int mode = !m ? 0 : !strcmp(m, "beside") ? 1 : !strcmp(m, "instead") ? 2 : -1;
+  if (mode < 0) return luaL_error(L, "hod.shot_mode: the mode must be \"beside\", \"instead\" or nil");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  bool ok = g && game_shot_op(g, SO_MODE, mode);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_shot_place(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "hod.shot_place: the first argument must be a shot");
+  double x = luaL_checknumber(L, 2), y = luaL_checknumber(L, 3);
+  if (!std::isfinite(x) || !std::isfinite(y) || fabs(x) > 2e9 || fabs(y) > 2e9)
+    return luaL_error(L, "hod.shot_place: x and y must be numbers (at most 2e9 away)");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  bool ok = g && game_shot_op(g, SO_PLACE, x, y);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_shot_keep(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "hod.shot_keep: the first argument must be a shot");
+  luaL_checktype(L, 2, LUA_TBOOLEAN);
+  bool on = lua_toboolean(L, 2);
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  bool ok = g && game_shot_op(g, SO_KEEP, on ? 1 : 0);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_spawn_shot(lua_State* L) {
+  const char* fn = "hod.spawn_shot";
+  uint64_t h = lm_to_handle(L, 1, K_SHOT);
+  if (!h) return luaL_error(L, "%s: the first argument must be a shot", fn);
+  luaL_checktype(L, 2, LUA_TTABLE);
+  lua_pushnil(L);
+  while (lua_next(L, 2)) {   // (only known names)
+    const char* k = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
+    if (!k || (strcmp(k, "kind") && strcmp(k, "id") && strcmp(k, "x") && strcmp(k, "y") && strcmp(k, "dir") && strcmp(k, "level")))
+      return luaL_error(L, "%s: unknown field '%s'", fn, k ? k : "?");
+    lua_pop(L, 1);
+  }
+  bool has_kind = lua_getfield(L, 2, "kind") != LUA_TNIL;
+  lua_pop(L, 1);
+  bool has_id = lua_getfield(L, 2, "id") != LUA_TNIL;
+  lua_pop(L, 1);
+  if (!has_kind || !has_id) return luaL_error(L, "%s: kind and id are needed", fn);
+  lua_Integer kind = 0, id = 0, dir = 0, level = -1;
+  double x = 0, y = 0;
+  if (!opt_int(L, 2, "kind", 0, 0, kMaxShotCategory, &kind)) return luaL_error(L, "%s: kind must be 0..11", fn);
+  if (!opt_int(L, 2, "id", 0, 0, kMaxShotId, &id)) return luaL_error(L, "%s: id must be a whole number 0..0xFFFF", fn);
+  if (!opt_int(L, 2, "dir", 0, -1, 1, &dir) || (lua_getfield(L, 2, "dir") != LUA_TNIL && dir == 0))
+    return luaL_error(L, "%s: dir must be 1 or -1", fn);
+  lua_pop(L, 1);
+  if (!opt_int(L, 2, "level", -1, 0, 98, &level)) return luaL_error(L, "%s: level must be a whole number 0..98", fn);
+  bool has_x = lua_getfield(L, 2, "x") != LUA_TNIL;
+  lua_pop(L, 1);
+  bool has_y = lua_getfield(L, 2, "y") != LUA_TNIL;
+  lua_pop(L, 1);
+  if (!opt_num(L, 2, "x", 0, -2e9, 2e9, &x) || !opt_num(L, 2, "y", 0, -2e9, 2e9, &y))
+    return luaL_error(L, "%s: x and y must be numbers (at most 2e9 away)", fn);
+  lm_charge(L, kGameCallCost);
+  bh_engine_enter(L);
+  uint32_t g = own_shot_guest(L, h);
+  double v = 0;
+  bool ok = g != 0;
+  if (ok && !has_x) ok = game_shot_field(g, SF_X, &v), x = v;
+  if (ok && !has_y) ok = game_shot_field(g, SF_Y, &v), y = v;
+  uint8_t dt = 0;
+  int dir_code = tmpl_field_code("dir", 3, true, &dt);   // (the template's `dir` sign, if it has one)
+  if (ok && !dir) dir = dir_code >= 0 && game_shot_field(g, dir_code, &v) && v < 0 ? -1 : 1;
+  if (ok && level < 0) level = game_shot_field(g, SF_LEVEL, &v) && v >= 0 && v <= 98 ? (lua_Integer)v : 0;
+  bh_engine_leave(L);
+  uint32_t w = 0;
+  if (ok) {   // (a game call: outside the engine's own locks)
+    ShotSpawn r = {(uint32_t)kind, (uint32_t)id, x, y, (int32_t)dir, (uint32_t)level};
+    w = game_spawn_shot(g, r);
+  }
+  uint64_t nh = 0;
+  if (w) {
+    bh_engine_enter(L);
+    nh = obj_get_early(w, K_SHOT);   // (its spawn event, drained later, adopts this handle)
+    bh_engine_leave(L);
+  }
+  if (nh) lm_push_handle(L, nh);
+  else lua_pushnil(L);
+  return 1;
+}
+
+static int api_get(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_NONE);
+  size_t n = 0;
+  const char* name = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &n) : nullptr;
+  if (!h) return luaL_error(L, "hod.get: the first argument must be a handle");
+  if (!name) return luaL_error(L, "hod.get: the field must be a name");
+  if (handle_kind(h) == K_ENEMY) {
+    uint8_t type = 0;
+    int field = enemy_field_of(name, n, &type);
+    if (field < 0) return luaL_error(L, "hod.get: unknown enemy field '%s'", name);
+    lm_charge(L, kGetCost);
+    return push_enemy_field(L, h, field, type);
+  }
+  if (handle_kind(h) == K_SHOT) {
+    uint8_t type = 0;
+    int field = shot_field_of(name, n, &type);
+    if (field < 0) return luaL_error(L, "hod.get: unknown shot field '%s'", name);
+    lm_charge(L, kGetCost);
+    return push_shot_field(L, h, field, type);
+  }
+  if (handle_kind(h) != K_PLAYER) return luaL_error(L, "hod.get: only players', enemies' and shots' fields are in this engine build");
+  uint8_t type = 0;
+  int field = player_field_of(name, n, true, &type);
+  if (field < 0) {   // (a host character's fields: bh_character.h)
+    lm_charge(L, kGetCost);
+    int r = char_get_field(L, h, name, n);
+    if (r >= 0) return r;
+    return luaL_error(L, "hod.get: unknown player field '%s'", name);
+  }
+  lm_charge(L, kGetCost);
+  return push_player_field(L, h, field, type);
+}
+
+// p.<field>: the handles' shared resolver (nil for anything it doesn't know: other kinds, other names)
+static int handle_field_get(lua_State* L, uint64_t h, const char* key, size_t n, int) {
+  uint8_t type = 0;
+  if (handle_kind(h) == K_ENEMY) {
+    int ef = memchr(key, '[', n) ? -1 : enemy_field_of(key, n, &type);
+    if (ef < 0) {
+      lua_pushnil(L);
+      return 1;
+    }
+    lm_charge(L, kGetCost);
+    return push_enemy_field(L, h, ef, type);
+  }
+  if (handle_kind(h) == K_SHOT) {
+    int sf = memchr(key, '[', n) ? -1 : shot_field_of(key, n, &type);
+    if (sf < 0) {
+      lua_pushnil(L);
+      return 1;
+    }
+    lm_charge(L, kGetCost);
+    return push_shot_field(L, h, sf, type);
+  }
+  if (handle_kind(h) == K_PLAYER && n == 4 && !memcmp(key, "body", 4)) {   // (p.body: {frame = ...}, Familiars G1)
+    lm_charge(L, kGetCost);
+    push_player_field(L, h, PF_BODY_FRAME, 2);
+    if (lua_isnil(L, -1)) return 1;
+    lua_createtable(L, 0, 1);
+    lua_insert(L, -2);
+    lua_setfield(L, -2, "frame");
+    return 1;
+  }
+  int field = handle_kind(h) == K_PLAYER ? player_field_of(key, n, false, &type) : -1;
+  if (field < 0) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lm_charge(L, kGetCost);
+  return push_player_field(L, h, field, type);
+}
+
+// --- the deferred character actions (run at the player's drain, no mod lock held) -----------------------------------
+// (CO_CURE: Familiars G6, index the status; CO_EQUIP: DSS G2, index the slot, points the item id)
+// (CO_DRAIN: hod.drain_hp, amount the HP; CO_CLEAR: hod.clear_enemy_shots, amount the radius, index / points dx / dy)
+enum CharOp : uint8_t { CO_HEAL = 0, CO_MASTERY, CO_MP, CO_CURE, CO_EQUIP, CO_DRAIN, CO_CLEAR };
+struct CharAction {
+  uint64_t player;
+  double amount;   // heal, drain: HP; clear: the radius
+  int32_t gkind, index, points;
+  uint8_t op;
+};
+static_assert(sizeof(CharAction) <= kDeferPayload, "CharAction fits a deferred payload");
+
+static void char_action_run(Mod& m, int, void* payload, bool run) {
+  if (!run) return;   // (nothing held)
+  CharAction a;
+  memcpy(&a, payload, sizeof a);
+  uint32_t g = player_guest(a.player);
+  double local = 0, alive = 0;
+  if (!g || !game_field(g, PF_LOCAL, &local) || local != 1 || !game_field(g, PF_ALIVE, &alive) || alive != 1) return;
+  if (a.op == CO_HEAL) {
+    uint64_t args[1] = {g};
+    game_call(GF_RECOVER, args, 1, &a.amount);
+  } else if (a.op == CO_CURE) {   // (only a status p has: the Remedy call, as familiars.h's Faerie cure)
+    uint64_t q[2] = {g, (uint64_t)(uint32_t)a.index}, r3 = 0;
+    if (!game_call(GF_HAS_STATUS, q, 2, nullptr, &r3) || !(r3 & 0xFF)) return;
+    uint64_t args[3] = {g, (uint64_t)(uint32_t)a.index, 0};
+    double zero = 0;
+    game_call(GF_CURE_STATUS, args, 3, &zero);
+  } else if (a.op == CO_DRAIN) {
+    uint64_t args[1] = {g};
+    game_call(GF_DRAIN_HP, args, 1, &a.amount);
+  } else if (a.op == CO_CLEAR) {
+    uint64_t args[4] = {g, (uint64_t)(uint32_t)a.amount, (uint64_t)(uint32_t)a.index, (uint64_t)(uint32_t)a.points};
+    game_call(GF_CLEAR_SHOTS, args, 4);
+  } else if (a.op == CO_MP) {
+    uint64_t args[4] = {g, 0, 0, 1};   // (no popup source, muted: shieldrod.h's leech)
+    game_call(GF_HEARTS, args, 4, &a.amount);
+  } else if (a.op == CO_EQUIP) {   // (the menu's checks and setter, by the bridge; a refusal is logged, rarely)
+    double id = 0;
+    uint64_t r3 = 0;
+    bool asked = game_field(g, PF_CHARACTER, &id) && id >= 1 && id <= 15;
+    if (asked) {
+      uint64_t args[4] = {g, (uint64_t)id, (uint64_t)(uint32_t)a.index, (uint64_t)(uint32_t)a.points};
+      asked = game_call(GF_EQUIP, args, 4, nullptr, &r3);
+    }
+    if (!asked || !(r3 & 0xFF)) {
+      static std::atomic<uint32_t> refused{0};
+      uint32_t k = refused.fetch_add(1, std::memory_order_relaxed) + 1;
+      if (!(k & (k - 1)))   // (the first time, then at each power of two)
+        mod_log(m, "hod.equip: item %d not equipped in slot %d (%s; %u time(s) this run)", (int)a.points, (int)a.index,
+                asked ? "the game refused it: not owned, not that slot's kind, or not this character's" :
+                        "no game call here, or no character id 1-15", (unsigned)k);
+    }
+  } else {
+    double eh = 0;
+    if (!game_field(g, PF_HANDLE, &eh) || !(eh > 0)) return;
+    uint64_t args[3] = {(uint64_t)eh, (uint64_t)(uint32_t)a.gkind, (uint64_t)(uint32_t)a.index};
+    for (int i = 0; i < a.points; i++)
+      if (!game_call(GF_ADD_MASTERY, args, 3)) break;
+  }
+}
+
+// Heal / add_mastery: queued for p's own drain when p is this machine's live player. pending: a Lua entry's (kept or
+// dropped when its outermost entry ends, v0.14); a WASM entry's are queued settled: its only stop is a trap, which turns
+// the mod off, and the drain drops an off mod's actions
+static bool char_action_put(Mod& m, const CharAction& a, bool pending) {
+  int32_t owner = -1;
+  uint32_t g = player_guest(a.player, &owner);
+  double local = 0, alive = 0;
+  return g && owner >= 0 && owner < kOwnerGlobal && game_field(g, PF_LOCAL, &local) && local == 1 &&
+         game_field(g, PF_ALIVE, &alive) && alive == 1 &&
+         defer_action(m.defer, owner, char_action_run, &a, sizeof a, pending, g_stage_gen.load());
+}
+// Phase 2 of the Lua calls
+static bool char_action_queue(lua_State* L, const CharAction& a) {
+  LuaMod* lm = lm_of(L);
+  bh_engine_enter(L);
+  bool ok = char_action_put(*lm->mod, a, true);
+  bh_engine_leave(L);
+  return ok;
+}
+
+static int skill_kind_arg(lua_State* L, int idx, const char* fn) {
+  int kind = cast_kind_of(L, idx);
+  if (!kind) luaL_error(L, "%s: kind must be a cast kind (1-11 or a name of hod.cast_kinds)", fn);
+  int gk = game_skill_kind(kind);
+  if (gk < 0) luaL_error(L, "%s: kind %d has no game skill kind", fn, kind);
+  return gk;
+}
+static int32_t int_arg(lua_State* L, int idx, lua_Integer lo, lua_Integer hi, const char* fn, const char* what) {
+  int isint = 0;
+  lua_Integer v = lua_tointegerx(L, idx, &isint);
+  if (!isint || v < lo || v > hi) luaL_error(L, "%s: %s must be a whole number from %d to %d", fn, what, (int)lo, (int)hi);
+  return (int32_t)v;
+}
+
+static int api_heal(lua_State* L) {
+  const char* fn = "hod.heal";
+  CharAction a = {};
+  a.op = CO_HEAL;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  int isnum = 0;
+  a.amount = lua_tonumberx(L, 2, &isnum);
+  if (!isnum || !(a.amount > 0 && a.amount <= 1e6)) return luaL_error(L, "%s: hp must be a number above 0, at most 1e6", fn);
+  lm_charge(L, kGameCallCost);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+
+// hod.drain_hp(p, hp) -> bool (DSS step 4, Jupiter + Black Dog): p's HP lowered by hp at p's drain, never below 1 (no
+// popup, no hurt event, no death); this machine's live player only
+static int api_drain_hp(lua_State* L) {
+  const char* fn = "hod.drain_hp";
+  CharAction a = {};
+  a.op = CO_DRAIN;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  int isnum = 0;
+  a.amount = lua_tonumberx(L, 2, &isnum);
+  if (!isnum || !(a.amount > 0 && a.amount <= 1e6)) return luaL_error(L, "%s: hp must be a number above 0, at most 1e6", fn);
+  lm_charge(L, kGameCallCost);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+
+// hod.clear_enemy_shots(p, radius [, dx, dy]) -> bool (DSS step 4, Jupiter + Unicorn's holy barrier): at p's drain,
+// every enemy shot within radius (1-256 px) of p's position + (dx, dy) (each -256..256) is ended as the compiled
+// barrier ends them (its +0x17 byte); this machine's live player only
+static int api_clear_enemy_shots(lua_State* L) {
+  const char* fn = "hod.clear_enemy_shots";
+  CharAction a = {};
+  a.op = CO_CLEAR;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  a.amount = int_arg(L, 2, 1, 256, fn, "radius");
+  a.index = lua_isnoneornil(L, 3) ? 0 : int_arg(L, 3, -256, 256, fn, "dx");
+  a.points = lua_isnoneornil(L, 4) ? 0 : int_arg(L, 4, -256, 256, fn, "dy");
+  lm_charge(L, kGameCallCost);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+
+static int api_add_mastery(lua_State* L) {
+  const char* fn = "hod.add_mastery";
+  CharAction a = {};
+  a.op = CO_MASTERY;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  a.gkind = skill_kind_arg(L, 2, fn);
+  if (!game_mastery_kind(a.gkind)) return luaL_error(L, "%s: that kind earns no mastery (subweapon, glyph, spirit, beast)", fn);
+  a.index = int_arg(L, 3, 0, 65535, fn, "index");
+  a.points = int_arg(L, 4, 1, 16, fn, "points");
+  lm_charge(L, kGameCallCost * a.points);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+
+// hod.equip(p, slot, item) -> bool (DSS G2: Card Swap's write; the read half is hod.owned / hod.get(p, "equip.N"))
+static const int32_t kMaxItemId = 0x208A;   // (the save's item bytes: ids 1-8330, as hod.owned)
+static int api_equip(lua_State* L) {
+  const char* fn = "hod.equip";
+  CharAction a = {};
+  a.op = CO_EQUIP;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  a.index = int_arg(L, 2, 0, 14, fn, "slot");
+  a.points = int_arg(L, 3, 0, kMaxItemId, fn, "item");
+  lm_charge(L, kGameCallCost * 3);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+
+static int api_skill_power(lua_State* L) {
+  const char* fn = "hod.skill_power";
+  uint64_t h = lm_to_handle(L, 1, K_PLAYER);
+  if (!h) return luaL_error(L, "%s: the first argument must be a player", fn);
+  int gk = skill_kind_arg(L, 2, fn);
+  int32_t index = int_arg(L, 3, 0, 65535, fn, "index"), level = int_arg(L, 4, 0, 255, fn, "level");
+  lm_charge(L, kGameCallCost);
+  bh_engine_enter(L);
+  uint32_t g = player_guest(h);
+  double eh = 0, power = 0;
+  bool ok = g && game_field(g, PF_HANDLE, &eh) && eh > 0;
+  bh_engine_leave(L);
+  if (ok) {   // (the game call outside the engine section: no engine lock is held across it)
+    uint64_t args[4] = {(uint64_t)(uint32_t)gk, (uint64_t)(uint32_t)index, (uint64_t)eh, (uint64_t)(uint32_t)level};
+    uint64_t r3 = 0;
+    ok = game_call(GF_SKILL_POWER, args, 4, nullptr, &r3, &power) && std::isfinite(power);
+  }
+  if (ok) lua_pushnumber(L, power);
+  else lua_pushnil(L);
+  return 1;
+}
+
+// --- Shield Rod's calls (SHIELD_ROD_BEHAVIOUR_PLAN.md part A) ----------------------------------------------------------
+//   hod.players() -> {p, ...}: the stage's live players the engine has seen (its handles; the game's player list)
+//   hod.spend_mp(p, mp) -> bool: inside p's own update (its handlers there, not deferred: hod.deferred(p) false), for
+//     this machine's live player with at least mp MP: MP -= mp now (true); otherwise nothing (false). mp > 0, ≤ 1e6
+//   hod.restore_mp(p, mp) -> bool: the game's MP gain (hearts, muted) of mp, deferred to p's drain like heal
+//   hod.floor_push(x, y) -> integer or nil: the stage floor's push-out at (x, y) (< 0: the floor is that far up; the
+//     game's movers' probe); hod.wall(x, y) -> bool or nil: a wall at (x, y); both game calls (nil outside a hook that
+//     runs game code here, or without a stage)
+//   hod.stage_size() -> w, h (pixels) or nil
+static bool api_is_deferred(uint64_t h);   // (bh_api.h)
+static const int kMaxListPlayers = 16;
+static uint32_t players_now(uint64_t* out) {   // (phase 2: the player list read, each object's engine handle)
+  uint32_t g[kMaxListPlayers];
+  int n = game_players(g, kMaxListPlayers), m = 0;
+  for (int i = 0; i < n; i++) {
+    Kind k = K_NONE;
+    uint64_t h = obj_find(g[i], &k);
+    if (h && k == K_PLAYER) out[m++] = h;
+  }
+  return (uint32_t)m;
+}
+static int api_players(lua_State* L) {
+  lm_charge(L, kGetCost * 6);
+  uint64_t h[kMaxListPlayers];
+  bh_engine_enter(L);
+  uint32_t n = players_now(h);
+  bh_engine_leave(L);
+  lua_createtable(L, (int)n, 0);
+  for (uint32_t i = 0; i < n; i++) {
+    lm_push_handle(L, h[i]);
+    lua_rawseti(L, -2, (lua_Integer)i + 1);
+  }
+  return 1;
+}
+
+// Phase 2 of spend_mp: p's own live local player, in its own update, with the MP
+static bool spend_mp_now(uint64_t h, double mp) {
+  if (api_is_deferred(h)) return false;
+  uint32_t g = player_guest(h);
+  double local = 0, alive = 0, have = 0;
+  if (!g || !game_field(g, PF_LOCAL, &local) || local != 1 || !game_field(g, PF_ALIVE, &alive) || alive != 1 ||
+      !game_field(g, PF_MP, &have) || !(have >= mp))
+    return false;
+  return game_set_mp(g, have - mp);
+}
+static double mp_arg(lua_State* L, int idx, const char* fn) {
+  int isnum = 0;
+  double v = lua_tonumberx(L, idx, &isnum);
+  if (!isnum || !(v > 0 && v <= 1e6)) luaL_error(L, "%s: mp must be a number above 0, at most 1e6", fn);
+  return v;
+}
+static int api_spend_mp(lua_State* L) {
+  const char* fn = "hod.spend_mp";
+  uint64_t h = lm_to_handle(L, 1, K_PLAYER);
+  if (!h) return luaL_error(L, "%s: the first argument must be a player", fn);
+  double mp = mp_arg(L, 2, fn);
+  lm_charge(L, kGetCost * 4);
+  bh_engine_enter(L);
+  bool ok = spend_mp_now(h, mp);
+  bh_engine_leave(L);
+  lua_pushboolean(L, ok);
+  return 1;
+}
+static int api_restore_mp(lua_State* L) {
+  const char* fn = "hod.restore_mp";
+  CharAction a = {};
+  a.op = CO_MP;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  a.amount = mp_arg(L, 2, fn);
+  lm_charge(L, kGameCallCost);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+
+// The stage probes (x, y as the game's ints; false: no call now)
+static bool probe_xy(double x, double y, uint64_t* a) {
+  if (!std::isfinite(x) || !std::isfinite(y) || std::fabs(x) > 2e9 || std::fabs(y) > 2e9) return false;
+  a[0] = (uint32_t)(int32_t)std::floor(x), a[1] = (uint32_t)(int32_t)std::floor(y), a[2] = 0, a[3] = 0;
+  return true;
+}
+static bool floor_push_now(double x, double y, int32_t* out) {
+  uint64_t a[4], r3 = 0;
+  if (!probe_xy(x, y, a) || !game_call(GF_FLOOR_PUSH, a, 4, nullptr, &r3)) return false;
+  *out = (int32_t)(uint32_t)r3;
+  return true;
+}
+static bool wall_now(double x, double y, bool* out) {
+  uint64_t a[4], r3 = 0, r3b = 0;
+  if (!probe_xy(x, y, a) || !game_call(GF_WALL_LEFT, a, 4, nullptr, &r3)) return false;
+  if ((uint32_t)r3) return *out = true, true;
+  if (!game_call(GF_WALL_RIGHT, a, 4, nullptr, &r3b)) return false;
+  *out = (uint32_t)r3b != 0;
+  return true;
+}
+static void xy_args(lua_State* L, const char* fn, double* x, double* y) {
+  int nx = 0, ny = 0;
+  *x = lua_tonumberx(L, 1, &nx), *y = lua_tonumberx(L, 2, &ny);
+  if (!nx || !ny || !std::isfinite(*x) || !std::isfinite(*y) || std::fabs(*x) > 2e9 || std::fabs(*y) > 2e9)
+    luaL_error(L, "%s: x and y must be numbers (at most 2e9 away)", fn);
+}
+static int api_floor_push(lua_State* L) {
+  double x, y;
+  xy_args(L, "hod.floor_push", &x, &y);
+  lm_charge(L, kGameCallCost);
+  int32_t v = 0;
+  if (floor_push_now(x, y, &v)) lua_pushinteger(L, v);
+  else lua_pushnil(L);
+  return 1;
+}
+static int api_ceiling_push(lua_State* L) {
+  double x, y;
+  xy_args(L, "hod.ceiling_push", &x, &y);
+  lm_charge(L, kGameCallCost);
+  uint64_t a[4], r3 = 0;
+  if (probe_xy(x, y, a) && game_call(GF_CEILING_PUSH, a, 4, nullptr, &r3)) lua_pushinteger(L, (int32_t)(uint32_t)r3);
+  else lua_pushnil(L);
+  return 1;
+}
+static int api_wall(lua_State* L) {
+  double x, y;
+  xy_args(L, "hod.wall", &x, &y);
+  lm_charge(L, kGameCallCost * 2);
+  bool v = false;
+  if (wall_now(x, y, &v)) lua_pushboolean(L, v);
+  else lua_pushnil(L);
+  return 1;
+}
+static int api_stage_size(lua_State* L) {
+  lm_charge(L, kGetCost);
+  double w = 0, h = 0;
+  if (!game_stage_size(&w, &h)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushnumber(L, w);
+  lua_pushnumber(L, h);
+  return 2;
+}
+
+// --- WebAssembly (the same rules; players are WASM handles, kinds the cast kinds: glyph 6) -----------------------------
+//   get_num(h, name ptr, len) -> f64: hod.get's field of a player, an enemy or a shot (booleans 1/0; spec v0.30 D:
+//     the catalogued template fields too), NaN when the handle is stale or the field can't be read now; an unknown
+//     name traps
+//   heal(p, f64 hp) -> i32; add_mastery(p, kind, index, points) -> i32: 1 queued (deferred to p's drain, as Lua's), 0 not
+//   skill_power(p, kind, index, level) -> f64: NaN outside a hook that runs game code here, or when p can't be read
+// A non-player, a kind without a game skill kind or a value out of range traps. Deferred actions from a WASM entry are
+// queued settled (char_action_put).
+
+static uint64_t wg_player(int32_t wh) {
+  uint64_t h = wh ? handle_of_wasm(wh) : 0;
+  return h && handle_kind(h) == K_PLAYER ? h : 0;
+}
+
+m3ApiRawFunction(wapi_get_num) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArgMem(const char*, name);
+  m3ApiGetArg(int32_t, len);
+  if (len < 1 || len > 48) m3ApiTrap("hod.get_num: a field name of 1-48 bytes");
+  m3ApiCheckMem(name, (size_t)len);
+  uint64_t h = wh ? handle_of_wasm(wh) : 0;
+  if (wh && !h) {   // (stale: nil, as Lua's; the name must still be a field of some kind)
+    uint8_t t = 0;
+    if (player_field_of(name, (size_t)len, true, &t) < 0 && enemy_field_of(name, (size_t)len, &t) < 0 &&
+        shot_field_of(name, (size_t)len, &t) < 0)
+      m3ApiTrap("hod.get_num: unknown field");
+    if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+    m3ApiReturn(std::nan(""));
+  }
+  Kind kind = h ? handle_kind(h) : K_NONE;
+  if (kind != K_PLAYER && kind != K_ENEMY && kind != K_SHOT)
+    m3ApiTrap("hod.get_num: the first argument must be a player, an enemy or a shot");
+  uint8_t type = 0;
+  int field = kind == K_PLAYER ? player_field_of(name, (size_t)len, true, &type)
+              : kind == K_ENEMY ? enemy_field_of(name, (size_t)len, &type)
+                                : shot_field_of(name, (size_t)len, &type);
+  if (field < 0) m3ApiTrap(kind == K_PLAYER ? "hod.get_num: unknown player field"
+                           : kind == K_ENEMY ? "hod.get_num: unknown enemy field" : "hod.get_num: unknown shot field");
+  if (kind == K_SHOT && field == SF_OWNER) m3ApiTrap("hod.get_num: owner is a handle (Lua only)");
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  double v = 0;
+  if (kind == K_ENEMY) {
+    uint32_t g = enemy_guest(h);
+    if (!g || !game_enemy_field(g, field, &v)) m3ApiReturn(std::nan(""));
+    if (type == 1) v = v != 0 ? 1 : 0;
+    m3ApiReturn(v);
+  }
+  if (kind == K_SHOT) {
+    uint32_t g = shot_guest(h);
+    if (!g || game_shot_decl(g) < 0 || !game_shot_field(g, field, &v)) m3ApiReturn(std::nan(""));
+    m3ApiReturn(v);
+  }
+  uint32_t g = player_guest(h);
+  if (!g || !player_field_read(g, field, &v)) m3ApiReturn(std::nan(""));
+  if (type == 1) v = v != 0 ? 1 : 0;
+  m3ApiReturn(v);
+}
+
+static int wg_kind(int32_t kind) { return kind >= 1 && kind <= kCastKindMax ? game_skill_kind(kind) : -1; }
+
+m3ApiRawFunction(wapi_heal) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(double, hp);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  CharAction a = {};
+  a.op = CO_HEAL;
+  a.amount = hp;
+  if (!(hp > 0 && hp <= 1e6)) m3ApiTrap("hod.heal: hp must be above 0, at most 1e6");
+  if (!wh) m3ApiTrap("hod.heal: the first argument must be a player");
+  if (!(a.player = wg_player(wh))) m3ApiReturn(0);   // (stale)
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+
+// drain_hp(p, f64 hp) -> i32; clear_enemy_shots(p, radius, dx, dy) -> i32 (DSS step 4): 1 queued, 0 not (a remote copy,
+// a dead player or a stale handle); bad ranges trap
+m3ApiRawFunction(wapi_drain_hp) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(double, hp);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  CharAction a = {};
+  a.op = CO_DRAIN;
+  a.amount = hp;
+  if (!(hp > 0 && hp <= 1e6)) m3ApiTrap("hod.drain_hp: hp must be above 0, at most 1e6");
+  if (!wh) m3ApiTrap("hod.drain_hp: the first argument must be a player");
+  if (!(a.player = wg_player(wh))) m3ApiReturn(0);   // (stale)
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_clear_enemy_shots) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, radius);
+  m3ApiGetArg(int32_t, dx);
+  m3ApiGetArg(int32_t, dy);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  CharAction a = {};
+  a.op = CO_CLEAR;
+  a.amount = radius;
+  a.index = dx;
+  a.points = dy;
+  if (radius < 1 || radius > 256 || dx < -256 || dx > 256 || dy < -256 || dy > 256)
+    m3ApiTrap("hod.clear_enemy_shots: radius 1-256, dx and dy -256..256");
+  if (!wh) m3ApiTrap("hod.clear_enemy_shots: the first argument must be a player");
+  if (!(a.player = wg_player(wh))) m3ApiReturn(0);   // (stale)
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+
+m3ApiRawFunction(wapi_add_mastery) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, kind);
+  m3ApiGetArg(int32_t, index);
+  m3ApiGetArg(int32_t, points);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  CharAction a = {};
+  a.op = CO_MASTERY;
+  a.gkind = wg_kind(kind);
+  a.index = index;
+  a.points = points;
+  if (a.gkind < 0 || !game_mastery_kind(a.gkind)) m3ApiTrap("hod.add_mastery: kind must earn mastery (cast kind 2, 6, 7, 8)");
+  if (index < 0 || index > 65535 || points < 1 || points > 16) m3ApiTrap("hod.add_mastery: index 0-65535, points 1-16");
+  if (!wh) m3ApiTrap("hod.add_mastery: the first argument must be a player");
+  if (!(a.player = wg_player(wh))) m3ApiReturn(0);
+  if (!wm_pay(runtime, (uint64_t)kGameCallCost * (uint64_t)points)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+
+// equip(p, slot, item) -> i32: 1 queued (deferred to p's drain, as Lua's), 0 not (stale, a remote copy, dead)
+m3ApiRawFunction(wapi_equip) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, slot);
+  m3ApiGetArg(int32_t, item);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  CharAction a = {};
+  a.op = CO_EQUIP;
+  a.index = slot;
+  a.points = item;
+  if (slot < 0 || slot > 14 || item < 0 || item > kMaxItemId) m3ApiTrap("hod.equip: slot 0-14, item 0-8330");
+  if (!wh) m3ApiTrap("hod.equip: the first argument must be a player");
+  if (!(a.player = wg_player(wh))) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGameCallCost * 3)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+
+m3ApiRawFunction(wapi_skill_power) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, kind);
+  m3ApiGetArg(int32_t, index);
+  m3ApiGetArg(int32_t, level);
+  int gk = wg_kind(kind);
+  if (gk < 0) m3ApiTrap("hod.skill_power: kind must be a cast kind 1-11");
+  if (index < 0 || index > 65535 || level < 0 || level > 255) m3ApiTrap("hod.skill_power: index 0-65535, level 0-255");
+  if (!wh) m3ApiTrap("hod.skill_power: the first argument must be a player");
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t h = wg_player(wh);
+  uint32_t g = h ? player_guest(h) : 0;
+  double eh = 0, power = 0;
+  if (!g || !game_field(g, PF_HANDLE, &eh) || !(eh > 0)) m3ApiReturn(std::nan(""));
+  uint64_t args[4] = {(uint64_t)(uint32_t)gk, (uint64_t)(uint32_t)index, (uint64_t)eh, (uint64_t)(uint32_t)level};
+  uint64_t r3 = 0;
+  if (!game_call(GF_SKILL_POWER, args, 4, nullptr, &r3, &power) || !std::isfinite(power)) m3ApiReturn(std::nan(""));
+  m3ApiReturn(power);
+}
+
+// Part A's imports (SHIELD_ROD_BEHAVIOUR_PLAN.md):
+//   players(i32* dst, max) -> i32: up to max player handles written at dst (the count)
+//   spend_mp(p, f64 mp) -> i32 1 spent / 0 not; restore_mp(p, f64 mp) -> i32 1 queued / 0 not (mp > 0, ≤ 1e6: else a
+//   trap); floor_push(f64 x, f64 y) -> f64 (NaN: no call now); wall(f64 x, f64 y) -> i32 1 / 0, -1 no call now;
+//   stage_size(f64* dst) -> i32 1 (w, h written) / 0
+m3ApiRawFunction(wapi_players) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArgMem(int32_t*, dst);
+  m3ApiGetArg(int32_t, max);
+  if (max < 0 || max > kMaxListPlayers) m3ApiTrap("hod.players: max 0-16");
+  m3ApiCheckMem(dst, (size_t)max * 4);
+  if (!wm_pay(runtime, kGetCost * 6)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t h[kMaxListPlayers];
+  uint32_t n = players_now(h);
+  int32_t m = 0;
+  for (uint32_t i = 0; i < n && m < max; i++) {
+    int32_t w = wasm_handle(h[i]);
+    memcpy(dst + m++, &w, 4);
+  }
+  m3ApiReturn(m);
+}
+m3ApiRawFunction(wapi_spend_mp) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(double, mp);
+  if (!(mp > 0 && mp <= 1e6)) m3ApiTrap("hod.spend_mp: mp must be above 0, at most 1e6");
+  if (!wh) m3ApiTrap("hod.spend_mp: the first argument must be a player");
+  uint64_t h = wg_player(wh);
+  if (!h) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGetCost * 4)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(spend_mp_now(h, mp) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_restore_mp) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(double, mp);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  CharAction a = {};
+  a.op = CO_MP;
+  a.amount = mp;
+  if (!(mp > 0 && mp <= 1e6)) m3ApiTrap("hod.restore_mp: mp must be above 0, at most 1e6");
+  if (!wh) m3ApiTrap("hod.restore_mp: the first argument must be a player");
+  if (!(a.player = wg_player(wh))) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_floor_push) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  int32_t v = 0;
+  m3ApiReturn(floor_push_now(x, y, &v) ? (double)v : std::nan(""));
+}
+m3ApiRawFunction(wapi_wall) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  if (!wm_pay(runtime, kGameCallCost * 2)) m3ApiTrap(wm_pay_trap(runtime));
+  bool v = false;
+  m3ApiReturn(wall_now(x, y, &v) ? (v ? 1 : 0) : -1);
+}
+m3ApiRawFunction(wapi_stage_size) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArgMem(double*, dst);
+  m3ApiCheckMem(dst, 16);
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  double w = 0, h = 0;
+  if (!game_stage_size(&w, &h)) m3ApiReturn(0);
+  memcpy(dst, &w, 8);
+  memcpy(dst + 1, &h, 8);
+  m3ApiReturn(1);
+}

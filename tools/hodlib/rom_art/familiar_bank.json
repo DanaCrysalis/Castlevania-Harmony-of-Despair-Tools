@@ -1,0 +1,187 @@
+{
+ "rom": "SLUS_00067",
+ "rate": 44100,
+ "channels": 2,
+ "trim": false,
+ "fade": false,
+ "sounds": {
+  "s63f": {
+   "format": "sotn-sound",
+   "id": "0x63F"
+  },
+  "s64e": {
+   "format": "sotn-sound",
+   "id": "0x64E"
+  },
+  "s672": {
+   "format": "sotn-sound",
+   "id": "0x672"
+  },
+  "s68e": {
+   "format": "sotn-sound",
+   "id": "0x68E"
+  },
+  "s69d": {
+   "format": "sotn-sound",
+   "id": "0x69D"
+  },
+  "s6b0": {
+   "format": "sotn-sound",
+   "id": "0x6B0"
+  },
+  "s6c6": {
+   "format": "sotn-sound",
+   "id": "0x6C6"
+  },
+  "s885": {
+   "format": "sotn-sound",
+   "id": "0x885",
+   "bank": "SD_FAIRY"
+  },
+  "s886": {
+   "format": "sotn-sound",
+   "id": "0x886",
+   "bank": "SD_FAIRY"
+  },
+  "s887": {
+   "format": "sotn-sound",
+   "id": "0x887",
+   "bank": "SD_FAIRY"
+  },
+  "s891": {
+   "format": "sotn-sound",
+   "id": "0x891",
+   "bank": "SD_FAIRY"
+  },
+  "s8a3": {
+   "format": "sotn-sound",
+   "id": "0x8A3",
+   "bank": "SD_DEVIL"
+  },
+  "s8a4": {
+   "format": "sotn-sound",
+   "id": "0x8A4",
+   "bank": "SD_DEVIL"
+  },
+  "s8a5": {
+   "format": "sotn-sound",
+   "id": "0x8A5",
+   "bank": "SD_DEVIL"
+  },
+  "s8b2": {
+   "format": "sotn-sound",
+   "id": "0x8B2",
+   "bank": "SD_SWORD"
+  },
+  "s8b3": {
+   "format": "sotn-sound",
+   "id": "0x8B3",
+   "bank": "SD_SWORD"
+  },
+  "s8b6": {
+   "format": "sotn-sound",
+   "id": "0x8B6",
+   "bank": "SD_SWORD"
+  }
+ },
+ "banks": [
+  {
+   "name": "SE_FAMILIAR",
+   "to": "file:data/sound/",
+   "layout": "cvhd",
+   "category": 9,
+   "volume": 68,
+   "cues": [
+    {
+     "name": "SE_FM_063F",
+     "sound": "s63f"
+    },
+    {
+     "name": "SE_FM_064E",
+     "sound": "s64e"
+    },
+    {
+     "name": "SE_FM_0672",
+     "sound": "s672"
+    },
+    {
+     "name": "SE_FM_068E",
+     "sound": "s68e"
+    },
+    {
+     "name": "SE_FM_069D",
+     "sound": "s69d"
+    },
+    {
+     "name": "SE_FM_06B0",
+     "sound": "s6b0",
+     "volume": 56
+    },
+    {
+     "name": "SE_FM_06C6",
+     "sound": "s6c6"
+    },
+    {
+     "name": "SE_FM_0885",
+     "sound": "s885",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_0886",
+     "sound": "s886",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_0887",
+     "sound": "s887",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_0891",
+     "sound": "s891",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_08A3",
+     "sound": "s8a3",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_08A4",
+     "sound": "s8a4",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_08A5",
+     "sound": "s8a5",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_08B2",
+     "sound": "s8b2",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_08B3",
+     "sound": "s8b3",
+     "category": 30,
+     "volume": 90
+    },
+    {
+     "name": "SE_FM_08B6",
+     "sound": "s8b6",
+     "category": 30,
+     "volume": 90
+    }
+   ]
+  }
+ ]
+}

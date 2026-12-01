@@ -1,0 +1,2931 @@
+# Changelog
+
+What changed in each version of the HoD Level Editor and Mod Loader. The newest version is at the top; changes not
+in a release yet are under "Unreleased". The release package carries this file as CHANGELOG.txt.
+
+## 0.6.1-SUPERALPHA (2026-12-02)
+
+### Added
+- **The package carries the modding docs and the WebAssembly examples.** Beside the .hodmod reference and the build
+  guide, `docs\research\` now has the behaviour API spec, the ROM art recipes, the character host design, the item
+  slots spec and the chest pools notes, at the paths the reference names. `examples\wasm\` has the two WebAssembly
+  behaviour mods (Refectio and the speed test): built .hodmod files to add as they are, plus their C sources.
+- **Mod Loader: Add takes an update of a mod that comes with the tools** (Dana's request). A newer version of a
+  built-in mod (same uuid and id, higher version) can be added like any mod: it is used in the built-in's place, keeps
+  its settings, save data and item numbers, and stays in the Mod Loader's own folder, so a tools update doesn't
+  overwrite it; a tools update shipping the same or a newer version takes over again. The mod's line shows "built-in
+  v7, update v8 added", and its right-click menu removes the update. An update can't do anything built-in-only the
+  shipped version doesn't (no compiled mod code comes back through one). The tools now know their own mods by
+  uuid, id and version (`mods/shipped.json`), so a file copied over a shipped mod gets the same rules instead of the
+  built-in's powers.
+
+### Fixed
+- **Mod Loader: code writes into a character's module find every function** (fixes Dana's report). About a third of
+  a player module's functions (leaf functions, without unwind data) were refused as "not found in its library", so
+  `host-module-func` writes there never went in: Shanoa's weapon-glyph writes in dllShanoa among them. All 12 player
+  modules were checked on both Wrexxial v0.6.0 builds, and a new test resolves every mapped function each run.
+- Docs: the .hodmod reference now lists the player, enemy and shot fields, the `hod.draw` options and what the
+  `attack` and `cast` answers take, and three rules mod makers hit: item_slots row offsets start at 4, names in a mod
+  are lower-case letters, digits and `-`, and rom-sprite pack pages keep x flips only. The build guide no longer says
+  there is no generic converter.
+
+## 0.6.0-SUPERALPHA (2026-12-01)
+
+### Added
+- Mod format: a behaviour data file may be `{"computed": "package-text"}` in a mod with one package. The Mod Loader
+  writes `{"package": n, "text_bank": ...}` for it at each start, so a script can name texts in its package's banks.
+  A `menu_icons` row's `characters` may name one of the mod's own characters by reference
+  (`{"character": "<uuid>", "as": "id"}`), resolved to its seat at each start.
+- Examples: `examples/wasm/` has two WebAssembly behaviour mods with their C source, a prebuilt `main.wasm` and a
+  ready `.hodmod` each (Refectio, a glyph with its own item slot; the B5 benchmark), a packer (`pack_hodmod.py`, the
+  Mod Loader's own checks) and a README on building and installing WASM mods.
+- Mod Loader: WASM behaviour scripts are compiled for the HoD proxy's faster tier at Start (hodwasmprep + wamrc, the
+  WASM C3 step): a cache in the tools' own `loader_data\aotcache` (no work when nothing changed, a tampered file is
+  compiled again, 30-day pruning); a script that can't be compiled runs as before, with a note. A `.hodmod` holding
+  `.aot`, `.o`, `.dll` or `.exe` files is refused (game modules are made on the player's PC). In-game benchmark B5:
+  8.5x (math) and 15.6x (array) over wasm3.
+- Package: the compiled WASM tier ships. The HoD proxy (`tools\bin\hodproxy\dxgi.dll`) now has WAMR 2.4.6's AOT
+  runtime, and `tools\bin\wamr` holds `wamrc.exe` (WAMR's compiler, built with LLVM 20) and `hodwasmprep.exe` with
+  their license files (about 23 MB more in the zip). Without that folder, or with a broken tool, WASM mods run on
+  wasm3 as before, with a note at Start. (Build side: WAMR's runtime files are vendored in
+  `tools/hodproxy/behaviour/wamr/src`, `build_wamrc.cmd` builds wamrc without this PC's paths, `build_exe.py`
+  fills `tools/bin/wamr` and `make_package.py` refuses a package without it.)
+- Behaviour mods: `hod.body_override` takes `palette_of` (another loaded game resource's palette table, e.g. "p_wpf0")
+  for the body frames its `frame_map` names, at row `palette` (row 0 when left out); until that resource is loaded
+  those draws show the game's own frame and palette. WASM `body_override_palette`. Host Nathan's Pluto + Black Dog
+  Skeleton body frames use it, as the compiled Nathan's.
+- Behaviour mods: `hod.draw` / `hod.draw_quads` take `palette` (a palette row 0-255) and `palette_of` (the palette
+  table of another loaded game resource, e.g. the invisible weapon "p_wpf0", as the compiled Nathan's DSS effects);
+  WASM `draw_palette` / `draw_quads_palette`. Host Nathan's DSS effect frames and shadow echo can use them.
+- HoD proxy (dev/test): `HOD_BH_TIMING=<N>` times each behaviour handler's own CPU per runtime tier (Lua, wasm3, the
+  AOT tier) and logs a `<mod>: timing:` line every N stage frames, for the in-game B5 number at the 60 fps cap;
+  `stage_bench.py --timing N` sets it and `timing_report.py` turns two runs' logs into the AOT-over-wasm3 speed-up.
+- Behaviour mods: a data file may be `{"computed": "<feature id>"}`, that feature's settings the Mod Loader works out
+  at each start. The host Nathan's `dss-text` now uses `{"computed": "package-text"}` (his package's number and
+  its text banks), for his Attribute cards' descriptions.
+- Behaviour mods (HoD proxy, for host Nathan's DSS step 4): `p.weapon_atk` (the weapon's ATK without STR's share, the
+  magic power's base), `hod.drain_hp(p, hp)` (lowers HP, never below 1, no hurt) and `hod.clear_enemy_shots(p, radius
+  [, dx, dy])` (ends enemy shots near the player); Lua and WASM.
+- Behaviour mods (HoD proxy, for host Nathan's DSS): the `mastery` event is now sent (sub-weapon, glyph, spirit and
+  beast mastery awards to this machine's player; the answer replaces the points); the `attack` event takes
+  `scale = n` (the hit's damage x n, floored, at least 1); modifiers take `at_least` / `at_most` (also
+  `hod.set_modifier`, WASM `modifier_limits`); `input`, `attack`, `hurt` and `mastery` take the `character` filter.
+- Save backups before every start: the Mod Loader's Start and the level editor's Play copy every profile's saves (and the mod save data next to them) to loader_data\save_backups, keeping the last 10 (Settings → Save backups; backups made for a reason are not counted). Play now puts the save back exactly as it was once the game closes, also at the next Play, editor start or Mod Loader Start if the editor closed mid-Play.
+- WebAssembly mods' compiled tier, dev only (not in the release proxy; plan step C2): WAMR's AOT runtime in a dev proxy
+  build, used only when HOD_WASM_AOT_DIR names a folder of compiled modules; wasm3 stays the default and the fallback.
+  Offline the compute benchmark runs 9-18x faster; the in-game benchmark decides whether it ships.
+- Nathan on the character host (now the shipped Nathan, nathan.hodmod version 7; not tried in the game yet): his DSS card magic, part
+  one, as a Lua script: turning a pair on and off with RB, its MP cost and upkeep, the whip's poses, hit box and
+  element, the stat boosts, the damage defences and Pluto + Manticore's half sub-weapon cost. Shots, summons, the DSS
+  drawing, Card Swap, the menus and online play come next.
+- HoD proxy (for Nathan's Dual Set-up System on the character host; not tried in the game yet): behaviour scripts can
+  pick which animation of a host character's weapon plays for its attack, picture and hit boxes together
+  (`hod.weapon_clip`), hold a player in place for a while (`hod.anchor`), change an item's description and its menu
+  footer numbers (`hod.item_text`, `hod.menu_footer`), and block chosen buttons for a number of input reads
+  (`hod.input.suppress`), all also from WebAssembly.
+- HoD proxy (for Nathan's Martial Arts page on the character host; not tried in the game yet): behaviour scripts can
+  set the input row shown for a Martial Art on the pause menu's Martial Arts page (`hod.menu_text("martial.11",
+  "345{attack}")`, also from WebAssembly), with the attack button's own glyph, and react when that page is shown (the
+  `menu` event's new "martial" screen).
+- HoD proxy (for Nathan's Pluto shadow echo on the character host; not tried in the game yet): behaviour scripts can ask
+  where a player was and how its body was drawn a few updates ago (`hod.body_history(p, n)`, up to 47 back, also
+  from WebAssembly), for trailing echo effects.
+- HoD proxy (for Nathan's Uranus+Unicorn on the character host; not tried in the game yet): a behaviour script's attack
+  area can heal the other players instead of hurting enemies (`hod.strike` with a negative power and `team = "ally"`,
+  also from WebAssembly), the way the game's own healing attacks do. Enemies take nothing from it.
+- HoD proxy (for Nathan's Card Swap on the character host; not tried in the game yet): behaviour scripts can equip an item
+  for this machine's player (`hod.equip(p, slot, item)`, also from WebAssembly). It goes through the game's own
+  equip path, so only items the player owns and may use in that slot are equipped, and the loadout is kept like a
+  change made in the equipment menu.
+- HoD proxy (for Nathan's Dual Set-up System on the character host; not tried in the game yet): behaviour scripts can
+  change a player's natural MP regeneration (`hod.modifier{stat = "mp_regen"}`), make a host character's native
+  motions play other animations (`hod.motion_map`), and read this machine's play time of the player's character
+  (`p.playtime`). The MP gain source that was called "regen" is really the curse status's MP drain: it is now
+  "curse", and "regen" is refused with that reason.
+- HoD proxy (not tried in the game yet): a behaviour mod's body frame remap (`hod.body_override{frame_map}`) can now
+  use any frame of that body, checked against the body's own frame count as the game checks it, instead of only
+  frames the game had already drawn on it that stage. An empty frame (one the game never draws) is still refused.
+- **Characters can now be built on Maria Renard** (not tried in the game yet). Maria (her DLC, package 12) is a third
+  character host next to Simon and Soma: a mod's character with `"host": "maria"` plays on a copy of Maria's own
+  module made on your PC, with her walk, jump, shots, sub-weapon throw and beast summon, her armour and beasts opened
+  to its seat, and 14 states its scripts can fill. A Maria test character (`make_test_character.py --template maria`)
+  checks it. The HoD proxy still needs a small update before the game runs it.
+- **Characters can now be built on Charlotte Aulin** (not tried in the game yet). Charlotte (the base game) is
+  another character host: a mod's character with `"host": "charlotte"` plays on a copy of her own module made on your
+  PC. It keeps her walk, jump, book, spells and spell charge, her armour, book and spells are opened to its seat, and
+  13 states its scripts can fill. Its body sprite loads from the mod's own package, and new `spell` and
+  `spell_charge` groups turn her spell button and her spell charge off. Character host templates can now use a
+  record further into a character file that holds several characters (Charlotte's in the base game's), and list
+  spell and glyph tables. A Charlotte test character (`make_test_character.py --template charlotte`) checks it. The
+  HoD proxy still needs a small update before the game runs it.
+- **Test characters can turn the host's own moves off** (not tried in the game yet). `make_test_character.py
+  --native-off <groups>` lists any of the template's `native_off` groups in the test character's host entry; its title,
+  log line and file name say so. `--template charlotte --native-off spell,spell_charge` is the Charlotte spell check.
+- **Behaviour mods: data and binary files made from your own game files** (not tried in the game yet). A behaviour
+  block's `data` entry may name a resource recipe's output instead of a file the mod carries, and the new `bins` block
+  (up to 8 files, 32 MB) gives scripts binary files read with `hod.bytes`, carried or made by a recipe. The Mod Loader
+  makes them at each start from the same run as the mod's other files, so a mod never ships data taken from someone's
+  disc. The Shield Rod's spell data can now reach its script this way.
+- **Enemy Maker: sounds for enemies made from scratch** (not tried in the game yet). Their Sounds list imports any audio
+  file as clones' does; the script plays `sound "NAME"` (its own) and `sound N` (the game's); and its Behaviour tab picks
+- **Glyphs, Shield Rod and Familiars run as scripts now** (not tried in the game yet). The three mods that come with
+  the tools no longer use the HoD proxy's built-in glyph, Shield Rod and familiar code: Refectio, Arma Custos, the Shield
+  Rod's shield spells and the five familiars run as Lua scripts in the proxy's behaviour engine (the Enchanted row's card
+  icon is a menu icon). Their items, numbers, chests, art and save backup are exactly as before, so saves keep their
+  items. They need a HoD proxy with the behaviour engine and `hodkinds` (test builds for now; an older proxy says so).
+- **Mods you add can bring shot modules too** (not tried in the game yet). A mod's enemy kit may list shot modules
+  (`enemy_kit.shots`), each made by a `module-clone` recipe of the game's own shot templates in its kit package. The HoD
+  proxy's shot-module pool registers them (it must be a proxy with `hodshotmodules 3`: otherwise the mod says to update the
+  tools), and the Mod Loader writes each module's clone slot beside it. Names are `dllshot` and 1-13 letters or digits,
+  never an official module's, and two mods can't share a name or slot. Any other game module in a mod you add is still
+  refused. `tools/make_test_shot_mod.py` makes a small test mod for checking it in the game.
+- **Mods you add can bring enemies a level can place** (not tried in the game yet). A mod that is not one of the tools'
+  own may now have an `enemy_kit` block: its enemies are plain clones of the game's own enemy modules (module-clone
+  recipes), their pictures and sounds are files the mod carries. The Level Editor lists them ("added game mod"), a level
+  names them by the mod's and the enemy's UUID, and a chapter that places them needs that mod: Start says to add it in
+  Game mods and turn it on. Two mods can't share an enemy module name or clone slot, and the editor never gives a new
+  clone a mod's slot. Shot, soul and spell modules stay the tools' own mods' for now.
+- **Menu icons can use the frames a mod's own recipe computes** (not tried in the game yet). A behaviour `menu_icons`
+  frame may be written `"card-icon/card_frame"` instead of a number: the Mod Loader takes the number the mod's
+  card-icon-art recipe gives at each start (the mod needs no card-icon feature for it), so the compiled card-icon
+  feature can be retired.
+- **A character host's hold-to-continue rule can name a phase field** (not tried in the game yet). A `held` rule in a
+  behaviour character may carry `"phase": {"field", "held", "release"}`: a read-only control field of the host
+  (e.g. `attack_phase`) the HoD proxy sets while the button is held and at the release. The Mod Loader checks the
+  field and numbers against the host template. The Nathan host package does not use it yet.
+- **Behaviour enemies and shots can take their clone slot from the mod's enemy kit** (not tried in the game yet). A
+  behaviour `enemies` or `shots` entry may say `"slot": "auto"` with `"module": "<a module of the mod's enemy_kit>"`; it
+  gets that module's slot, and an explicit slot beside a `module` must match, so a typo can no longer leave an enemy
+  that never runs.
+  a sound for a hit and for its death, its Shots tab one for each projectile (its own or a game sound by number). The
+- **Characters can now be built on Shanoa** (not tried in the game yet). Shanoa (the base game) is another character
+  host: a mod's character with `"host": "shanoa"` plays on a copy of her own module made on your PC. It keeps her
+  walk, jump, glyph casting and Confodere, her armour, weapon and glyph tables are opened to its seat, and 14 states
+  its scripts can fill. Her weapon swings with the generic cast pose until a later change names the weapon index in her
+  attack states, and her weapon art is carried by the test character only. A Shanoa test character
+  (`make_test_character.py --template shanoa`) checks it. The HoD proxy still needs a small update before the game
+  runs it.
+- **A Shanoa-based character swings its own rapier, and her weapon art ships with the template** (not tried in the
+  game yet). Her attack states compare the weapon's number with her own Confodere's; a host character's copy of the
+  weapon has another number, so it used the generic cast pose. The host build now writes the character's own weapon
+  number into those compares (read from its package each time the host is built: a new generic `imm16` template
+  patch). Her weapon art is copied from your game under the name the game asks for at a host seat (a weapon art
+  `publish` map), so her test character no longer carries copies of it.
+- **The tools' own mods can describe their enemies in the manifest** (not tried in the game yet). A mod's new
+  `enemy_kit` block names one of its packages, the resource recipes that make its enemies' files (sprites, sounds, the
+  module clones), the enemies (name, stats, clone slot, template) and the package's shot modules. The Mod Loader makes
+  the kit and builds the host libraries on your PC for every built-in mod that has the block, not only the CotM enemies
+  (mods you add are refused for now: the editor places only the tools' own mods' enemies).
+  game itself loads its bank from its package once a stage and plays the sounds (the calls the game's DLC enemies use; no
+  proxy change). Adding, removing or renaming its sounds needs a new build. Tests: `hodlib/scratch/selftest_snd.py`,
+  `tests/ownsounds.js` (headless Edge).
+- **Mods can pull their own sprite art from the player's Order of Ecclesia or Circle of the Moon ROM.** A new resource recipe kind, `rom-sprite`, lets a .hodmod say which frames to take from the ROM (by NDS file path, or by CotM enemy index or ROM offsets), what to do with each one (move, flip, tilt, rotate, scale, crop, palette, hitbox, animations), and which sprite files come out, in the mod's package or as new game files. Nobody has to write Python for a new mod. The Mod Loader asks for the ROM as before and makes the files at Start; the mod carries no game art. A mod can also carry its own PNG pages as the art used when the player gives no ROM. The Refectio, Arma Custos and Poison Worm art are now written this way (`tools/hodlib/rom_art/`) and come out byte for byte as before; the Glyphs mod (version 6) uses `rom-sprite` and carries Refectio's own no-ROM art as PNG pages (its files are unchanged). Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.4; design: `docs/research/ROM_ART_RECIPES.md`; tests: `hodlib/test_romart.py`.
+- **Mods can pull their own sound banks from the player's Circle of the Moon or Order of Ecclesia ROM.** A new resource recipe kind, `rom-sound`, lets a .hodmod name sounds from the ROM: CotM songs by number, or OoE streams and waves by their names in the game's sound archive (for example Shanoa's voices). It also sets how each sound is converted (rate, mono or stereo, silence trim, fade-out, cut length, volume and normalising) and which XACT banks come out with which cue names, with an optional Japanese-voice twin. Banks go in the mod's package or in the game's `data/sound/`, and behaviour scripts play them with `hod.sound_bank` and `hod.sound`. Nathan's voice banks and the CotM enemies' voice banks are now written this way (`tools/hodlib/rom_art/nathan_bank.json`, `cotm_voices.json`) and come out byte for byte as before; the old kinds `cotm-nathan-bank` and `cotm-voice-banks` stay for one release and run the new kind. Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.5; design: `docs/research/ROM_ART_RECIPES.md` section 7; tests: `hodlib/test_romsound.py`.
+- **Any mod's character can get menu art from a portrait.** A new resource recipe kind, `character-menu-art`, makes a character's four menu pictures (character select, status screen, face panel and HUD face) from the mod's portrait, laid out like any official character's (for example Simon's, or the base game's Jonathan). Before, this only existed as Nathan's own `nathan-menu-art`, which is now the new kind with Simon's layout and gives the same files. The seat must always be given. Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.3; tests: `hodlib/test_character_menu_art.py`.
+- **A ROM art recipe can say in the mod's own words what its no-ROM art is.** `rom-sprite`'s fallback takes an optional `note` (plain text, up to 120 characters) for the Mod Loader to show the player. The Glyphs mod's Refectio carries "Dana's generated art for the Refectio glyph", so this text no longer has to be built into the loader. Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.4.
+- **Mods can pull their own sound banks from the player's Symphony of the Night disc.** `rom-sound` reads the SotN USA disc too (`"rom": "SLUS_00067"`): a sound is a DRA.BIN sound id, played as the game plays it (its scripts and the disc's own pitch code), from DRA.BIN's sounds or a familiar's `SERVANT/` bank. A bank can be written in the layout CVHDmods' SotN ports use (`"layout": "cvhd"`, each cue with its own volume). The Shield Rod's and the Familiars' sound banks are now this kind's data (`rom_art/shield_rod_bank.json`, `familiar_bank.json`) and come out byte for byte as before; their old recipe names still work for one release. Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.5. Tests: `hodlib/test_romsound.py`.
+- **Mods can put Symphony of the Night item icons into the game's icon sheets.** A new resource recipe kind, `rom-icon`, takes 16x16 icons from the player's SotN disc (a relic's icon, or any item icon by its number and palette) and puts each into a free cell of one of the game's four icon sheets; two mods' icons stack as with `item-icon-art`. The Familiars' card icon is now this kind's data (`rom_art/sotn_card_icon.json`), byte for byte as before; `sotn-card-icon` still works for one release. Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.6. Tests: `hodlib/test_font_icons.py`.
+- **The Lua Familiars' frame map can be made on the player's PC.** `sotn-familiar-art` with `{"behaviour": true}` makes the familiars' sprites as before and, in place of the compiled feature's familiars.dat, `art.json`: the same frame numbers, as a file a behaviour block's `data` names by recipe. A Lua build of the Familiars mod no longer has to carry art made from the builder's own disc. Tests: `hodlib/test_familiars_mod.py`.
+- **Mods can port any Symphony of the Night weapon's sprite.** A new resource recipe kind, `rom-weapon`, makes a HoD weapon sprite from a weapon slot of the player's SotN disc, by the rules HoD used for its own SotN clubs (frames, hitboxes and animations from the slot, shaped like a game sprite you name), into an official DLC package's weapon folder or the base game's. The Shield Rod's sprite is now this kind's data (`rom_art/shield_rod_sprite.json`), byte for byte as before; `sotn-rod-sprite` still works for one release. Guide: `docs/HODMOD_REFERENCE_FOR_AI.md` 7.7. Tests: `hodlib/test_romweapon.py`.
+- **The Familiars mod's Lua test build makes its frame map on the player's PC** (dev builds only, `make_hodmods.py --familiars-lua`): its behaviour data `art` is now the `sotn-familiar-art` recipe's `art.json`, the same bytes as the file it used to carry, so the build no longer holds anything made from the builder's own disc. Tests: `hodlib/test_familiars_mod.py`.
+- **HoD Mods: a read-only look inside any game mod (.hodmod).** A new page (the **HoD Mods** link at the top of the level
+  editor, Enemy Maker, Music tab and Mod Loader) opens a mod from the tools' list or from any file on your PC and shows its
+  header (name, id, version, author, kinds, what it changes), a folder tree with sizes, a code viewer with colours for Lua,
+  JSON, the .hodmod markup and text, C, WAT, Python, JavaScript and XML/HTML, pictures (PNG, JPG, GIF, BMP, WebP, DDS),
+  sound players (WAV, OGG, MP3; the game's XMA/XWB/WMA formats converted with ffmpeg), sprite files drawn frame by frame with animations (pages and palette from the mod, else the game's), sound banks (.xwb)
+  with a play button per track, and a hex view for everything else. The Mod Loader's game mod rows get a 🔍 button next to the gear that opens that mod there, read-only,
+  with an Edit… link into the tab. Looking never writes to the mod or the game.
+- **HoD Mods: the files outside the mod (its folder) are listed too.** Under the mod's own files the tab shows a second section, "Outside the mod (its folder)": the built resources the Mod Loader made from your game files and ROMs, the feature data and behaviour files it writes at Start, and the mod's package installed in your game copy, each with sizes. They open in the same viewers (code with line numbers, pictures and sprites, sounds and banks, hex) and are always read-only, also in the editing tab; when nothing is built it says "Not built yet: press Start in the Mod Loader once". Only the mod's own folders are reachable (no `..`, no links out). Tests: `hodlib/test_modview.py`, `test_modview_page.py`.
+- **HoD Mods: make and change game mods in the tab.** Opened from its own link, the tab edits a copy of any mod (a draft
+  in memory): code and text in the viewer, files and folders added, renamed and removed, the header fields (name, id,
+  version, author, description), **New mod** starters (a Lua behaviour script), **Check** with the Mod Loader's own reader
+  and **Save as…** to a new .hodmod the Mod Loader adds. Mods that come with the tools or were added in the Mod Loader are
+  never overwritten; a file you save over is kept as a backup. Tests: `hodlib/test_modview.py`, `test_modedit.py`,
+  `test_modview_page.py` (headless Edge).
+- **The HoD proxy runs the engine kinds: your own collision shapes, mirror tags and menu icons** (not tried in the
+  game yet). The proxy reads the tables the Mod Loader writes at each start: each stage's own collision shapes
+  (per room; any mod's shapes, solid, platform, hazard or water, answered at a fixed cost per collision check), the
+  warp mirror tags (not drawn, warp on touch, their own prompt text) and the Enchanted row's icon per character. The
+  half and quarter blocks answer exactly as before (checked point by point against the old code). Older Mod Loaders
+  keep working for one release (`HOD_COLLSHAPES=1` and `hidden-warp` still give the six blocks and the HIDE, AUTO and
+  DOOR mirrors).
+- By Dana (danacrysalis), ported with permission: **the CotM souls and Charlotte's Lightning Orb as scripts too**
+  (behaviour engine, switched off with the CotM enemy scripts, so nothing changes in today's installs). The Poison
+  Worm, Cerberus and Skeleton Bomber souls and the Lightning Orb now have Lua versions beside Dana's compiled code,
+  with the same numbers: the thrown, crawling worm and its longer life, the rising orb that rains bolt columns, the
+  lobbed bomb that bursts on a hit or the ground. Cerberus's scripted orbs and bolts are Lightning Orb shots again,
+  so Charlotte's guard can learn them. The Mod Loader accepts the `own_shots_only` enemy option (no Legion bodies
+  during the scripted Cerberus's death) and the `zombie_soul` shot template, and the scripted build's Cerberus
+  clone no longer carries the compiled code's voice-bank patch. Checked offline only; the in-game checks are next.
+- By Dana (danacrysalis), ported with permission: **Nathan on the character host can equip his DSS cards** (the
+  `--nathan-host` build only; the shipped Nathan mod stays version 5, so nothing changes in today's installs). His 20
+  cards now name both Nathans, so at each start they open to the seats the two Nathans actually hold, never to a fixed
+  seat 12. The host Nathan's record shows the RB and Enchanted rows and a fresh seat starts with Mercury and
+  Salamander, and his Enchanted row gets the card icon. Not checked in the game yet.
+- By Dana (danacrysalis), ported with permission: **the host Nathan's record shows his own name** (the
+  `--nathan-host` build only; not checked in the game yet). His name, biography and short name now come from his
+  own package's text instead of Simon's.
+- Mod Loader: **an added item can name the characters that may use it** (`item_slots` `"characters"`): at each start
+  their seat bits go into the item's character mask, so a character mod's own weapons, armour, souls or glyphs follow
+  its characters to whatever seats they get. A named character without a seat keeps the mod off, with the reason.
+  The `card-icon` feature takes a list of characters.
+- **The CotM enemies as scripts** (by Dana (danacrysalis), ported with permission: the Poison Worm, the Skeleton
+  Bomber and Cerberus; behaviour engine, switched off, nothing changes in today's installs). The three enemies and
+  their shots are written again as Lua scripts beside Dana's compiled code, with the same numbers: the worm's
+  creep, bursts and chunks, the bomber's walk, throw and bombs, Cerberus's walk, leaps, laser, lightning orbs and
+  death. The Mod Loader can build the CotM enemies mod with them in place of the compiled code once the HoD proxy
+  draws a scripted enemy's own frames and the in-game checks pass; until then the mod ships as before. Offline
+  checks run the scripts in the real engine against a mock stage.
+- **Your own collision shapes, mirror tags and menu icons in a mod's markup** (engine kinds, Mod Loader side; needs a
+  HoD proxy with kinds, not built yet, so nothing changes in today's installs). A `.hodmod`'s behaviour block can now
+  define `collision_shapes` (cell shapes from rectangles or a 16x16 picture: solid, platform, hazard, water),
+  `gimmick_tags` (warp mirror options by tag) and `menu_icons`, with no script needed. The Mod Loader checks them,
+  merges every enabled mod's, reads each installed chapter's per-room shape table and writes the tables the proxy
+  reads at the start; it refuses a start when two mods disagree, when a chapter uses a shape no enabled mod has, or when
+  the HoD proxy can't run them. No library or DLC stage uses the codes 0x10-0x1F, so a room can hold 16 shapes.
+  Enhanced Level Editor Features version 7 (its half and quarter blocks and the HIDE, AUTO and DOOR mirrors written
+  as this markup) is built but switched off until the proxy is ready; old levels and old chapters keep working.
+- **Items a mod adds now stay with its script** (behaviour engine; not tried in the game yet). For every consumable a
+  behaviour mod adds, the Mod Loader tells the HoD proxy its number at each start, so the item does nothing on its own
+  unless the mod's script answers for it. The path chest -> inventory -> item button (hold LT + RT) for such items stays,
+  kept for future items (example script `tools/modloader/builtin/inventory-example/`, tested); the Jump Boots and
+  Speed Boots do not use it: they are eaten on touch, like sweets.
+- Level editor: **paint any mod's collision shapes** (the Level Editor side of the item above; the shapes run in the
+  game once the HoD proxy has kinds). The Collision list has a "Shapes" group for each installed mod with shapes,
+  drawn from their bodies; the half and quarter blocks are there as Enhanced Level Editor Features' shapes. Each room
+  gives a shape a code of its own (up to 16 shapes per room; the 17th is refused, naming the room), and room changes,
+  Auto rooms, copy/paste and saved areas keep every shape what it was. A shape whose mod is not installed shows as a
+  red cell, and the level check says which mod is missing; Install, Play and Export chapter wait for it. The level
+  then needs those mods. Levels that use only the half and quarter blocks save and build exactly as before; others are
+  saved as level format 9, chapter format 10 and share pack version 7. Play switches the mods a level's shapes (and
+  hidden mirrors) need on for that run only, and says so; the level check, the reach preview and floor snapping read
+  any shape as the block it is most like. The guide for mod makers is in docs/HODMOD_REFERENCE_FOR_AI.md (10.5), and
+  the user guide has a Shapes entry.
+- **Item events for mods** (behaviour engine; not tried in the game yet). A mod's script can now answer when a player
+  uses a consumable (with the item button, or by touching one in a stage) and when an item is about to be given
+  (touched in a stage, taken from a chest, absorbed). "native" lets the game do it; "handled" means the mod did the
+  effect itself (the game still uses up the item and plays the use voice and motion, or shows the item's name);
+  "refuse" stops it. A mod's own consumables are refused unless its script answers for them. The first user is the
+  Jump Boots pickup of Enhanced Level Editor Features, still switched off until the release that ships the behaviour
+  engine.
+- **Nathan Graves on the Simon character host** (a test version, not tried in the game yet). By Dana (danacrysalis),
+  ported with permission: the Nathan mod will also bring "Nathan Graves (host)", a second character beside the
+  compiled Nathan, who stays as he is. He plays Simon's body and whip with Nathan's art, voice and portrait, and his
+  Tackle (down, down-forward, forward + attack) is a script move. No DSS on him yet: his cards can't be equipped by a
+  host character so far. His name still shows as Simon's on the select screen. He is built but switched off
+  until the release that ships the behaviour engine (the tools' `--nathan-host` build has him): the Nathan mod
+  as shipped stays the compiled Nathan only, so it keeps working on a HoD proxy without that engine.
+- **Character mods: named motions reach the game.** The Mod Loader now writes a host character's `motions` file name
+  for the game and checks the file first, the way the game's side reads it (names, animation numbers, how many new
+  motions the host has room for). A host character without one no longer gets an empty entry the game would refuse.
+- **Game mods' packages can reuse one made file at a host's per-seat name** (`"take"`): a character's body sprite or
+  voice bank that another package of the same mod makes is placed at the host character's names without being made
+  twice. Two packages may now each make menu art for their own character.
+- **Script mods can make a character attack faster or slower** (not tried in the game yet). `hod.modifier` now takes
+  `stat = "attack_speed"` (0.5 to 2 times): while the character attacks, the body animation, the weapon swing with its
+  hit boxes, and timed attack steps all run at that speed, for every character. A script character's named motions now
+  play at their `speed` too.
+- **Jump Boots, a level pickup (Enhanced Level Editor Features; built but switched off until the release).** A boot
+  with two up arrows to place with an item pickup: touching it doubles the player's jump height for 10 seconds
+  (for now), with an aura: the player's body flashes in another palette, faster and faster until it ends (the
+  engine's generic `hod.body_override`; the palette number is a guess to tune in the game). Like a sweet it is used the moment it is touched and
+  never goes into the inventory, a pair from a chest included. Its icon is drawn into a free cell of
+  your own item icon sheet. It needs the HoD proxy's behaviour engine and its pickup/item_use events, so the default
+  build leaves it out (`make_hodmods.JUMP_BOOTS_IN_MOD`, or `--jump-boots`): with a script inside, the whole mod would
+  stop working on a proxy without the engine, Extended collision too. Not tried in the game yet.
+- **Speed Boots, the Jump Boots' twin (Enhanced Level Editor Features; built but switched off with them).** A boot
+  with two red arrows pointing forward, placed like the Jump Boots with an item pickup: used at once when touched, like a
+  sweet (never into the inventory, a chest too), it doubles the player's walking speed
+  for 10 seconds (the behaviour engine's `speed` modifier at 2; a second pair while it is on restarts the 10 seconds), with a
+  aura: the body flashes in another palette, faster until it ends (`hod.body_override`, palette to tune). Same switch as the Jump Boots
+  (`make_hodmods.JUMP_BOOTS_IN_MOD`, or `--jump-boots` / `--speed-boots`). Its icon is a second drawing in the same
+  icon-sheet overlay (`item-icon-art` takes `item_icon2.png` and `cell2`). Not tried in the game yet.
+- **Script mods can change a character's walk speed and jump** (not tried in the game yet). `hod.modifier` now takes
+  `stat = "speed"` (the walk and the air drift, for every character, host characters too) and `stat = "jump"` (the
+  take-off speed of the jump and the double jump; 1.25 jumps about 1.56 times as high). Dashes, slides, souls and
+  knockback keep their own speeds.
+- **Soma host characters: named motions, all of Soma's weapons, and a clear refusal for two mods with one weapon
+  number** (not tried in the game yet). Soma's module has 45 free motion numbers for a script character's own named
+  motions (as Simon's 43); the game's HoD proxy still has to be updated to use them. Its seat can equip every weapon Soma can (base game and
+  DLC 3, 4 and 7), each with Soma's art, not only his starting short sword. When two mods that are on give their
+  character's weapon the same number, the Mod Loader keeps the first and names it in the second one's reason.
+- **Mods can sell their own items in the lobby shop.** An added weapon, armour, sub-weapon or consumable (item slots) with
+  `"shop": {"price": n}` is listed in the shop for the characters who can use it, at that price (it sells back for a
+  quarter); `"unlock": "unlock"` lists it only once the game unlocks its extra shop stock. Added items without `shop` are
+  never sold, even when copied from an item the shop sells. Not yet tried in the game.
+- **Mod save data: a newer mod version's data stays safe.** When the game's HoD proxy supports it, an older version of a
+  game mod only reads a save store that a newer version wrote. Mod save data shows each store's version and marks a newer
+  one "read-only in game"; Start lists such mods (update the mod, or Clear its data), and Import's question says when a
+  store is from a newer version.
+- **Mod save data: the HoD proxy's version guard.** The game's side now keeps a store that a newer version of a
+  mod wrote read-only for an older version (its scripts can still read it and can ask `hod.store.writable()`),
+  and stamps each store with the mod's version when it saves.
+- **Character mods: a host character's command table** (not playable yet). By Dana (danacrysalis), ported with
+  permission: Nathan's Tackle is the first use. A host character in a mod can now name a data file of commands
+  (`"commands"`): which martial art or weapon skill each of the host's own button commands starts. The Mod Loader
+  checks the table before the game starts, the same way the game's side reads it. Nathan's entry for Simon's host is
+  ready in the tools (his Tackle on the down, down-forward, forward + attack command) and joins his mod once his
+  host version can run in game.
+- **Script characters on a character host: named motions and a muted native voice** (not playable yet: the in-game
+  checks come first). A host character's mod can now name its own motions over its body art (`motions` data: a new
+  pose by animation number, or a new animation for one of the host's own motions), play them with
+  `hod.play_motion`, give each script state a motion that starts with it, and silence the host's own voice with
+  `hod.mute_native_voice` to play its own. Simon's host has 43 free motions; Soma's host takes only new animations
+  for its own motions for now.
+- **Script characters on a character host: WebAssembly script states and online moves** (not playable yet). A
+  host character's script states can now be written in WebAssembly as well as Lua (`hod_state`, with
+  `set_state`, `play_motion`, `facing` and `is_replay`). Online, when the character starts one of its script moves,
+  the other players' machines learn which move, its motion and two small values from the move's start, so their
+  copy shows the same pose and runs the move's display step (sounds, effects).
+- **Script characters on a character host: turning, replays and the attack value** (not playable yet). A host
+  character's scripts can turn it (`hod.facing`), tell a replayed copy on another player's machine apart
+  (`hod.is_replay`), and any mod can read a player's weapon attack value as the game counts it (`p.atk`), so a
+  scripted move such as Nathan's Tackle hits as hard as the game's own attacks.
+- **Script characters on a character host: the HoD proxy's part** (not playable yet: the in-game checks come
+  first). A markup character's scripts can now give it its own moves on Simon's (or Soma's) host: up to 16 script
+  states (Soma 13), each with its own enter, update and exit steps, which a hit still interrupts as the host's own
+  moves do (knockback and death work in them); `hod.set_state`, `hod.character`, `hod.grounded`, `hod.native_off`
+  and `hod.set` for the host's movement and velocity fields; its own answers for the host's command moves (a
+  `commands` data file); the host's own buttons switched off per group; the events `character_spawn`,
+  `state_enter`, `state_exit`, `land` and `display`; twice the script time for the character's own player. If the
+  character's scripts fail, the player goes on as the bare host and the log says "<mod>: scripts stopped; playing on
+  the host's own moves". Named motions and the online state record come later.
+- **Nathan on the character host, first step** (not playable yet: it waits for the HoD proxy's part). By Dana
+  (danacrysalis), ported with permission: Nathan Graves is being re-created as a script character on Simon's host,
+  beside his current version. Written so far: his Tackle (the same dash, timing, hit and MP cost as now), his whip
+  (Simon's own swing with Nathan's art) and his voice, plus a small check the testers run first and the plan for his
+  Dual Set-up System. Nothing changes in game until the proxy part is in.
+- **Character mods: new characters on a character host** (the Mod Loader side; not playable yet: the HoD proxy's
+  part is still being built). A mod can now make a brand-new player character with no code of its own: it runs on a
+  copy of an official character (Simon's for now, so it needs Simon's DLC) built on your PC, with everything the
+  character does in its Lua or WebAssembly scripts. Mods you add may have such characters; a character with a module
+  of its own still comes only with the tools. The mod names the character with `"host"` in its behaviour block, takes
+  the character's record from the host (`def-clone` `"from": {"host": "simon"}`), and can carry its art and voice
+  under the host's names (`seat_names`), which the Mod Loader installs under the names of the character's seat.
+  The Mod Loader's Start builds or puts in place the character's host itself (Start waits while it is built, as for
+  the other builds) and installs the character's package for the id it gets on that start: its record, menu art and
+  seat files follow the id, so a character made for id 13 that gets 14 works. A mod's details say which host its
+  character plays on, which official DLC that needs and whether the host is built, and, when the character's
+  scripts failed at the game's last start so it played on with the host's own moves, they say that too.
+- **Mod Loader: Clear Save Data Options.** The "Clear chapter save data" button is now **Clear Save Data Options...**:
+  one dialog with tick boxes, grouped, for what the save keeps for mods: custom chapters (high scores, best times,
+  music; cleared marks only if you tick that too), the remembered music of each chapter, the new characters at ids
+  12-15 (Nathan and other mods' characters; id 16 is the base game's hidden Axe Armor and is never cleared) and the
+  progress kept for characters without a seat, mod items (how many you own, the equipment slots holding them, their
+  mastery), custom enemies' kill counts and game mods' own save data. Each line says what it changes, the ticked lines
+  are listed again before you confirm, and a copy of the save (and of any mod save files) is kept first. Base-game
+  chapters have their own group, folded away. Nothing is cleared while the game runs. Not tried in the game yet.
+- **Enemies made from scratch: an attack box and projectiles of their own** (not tried in the game yet). In the
+  Frames tab, "Box 1 is its attack box" makes box 1 of each frame hurt players without being hittable there (a sword,
+  a bite), and "Its body hurts on touch" can be turned off. A new Shots tab gives the enemy up to 8 projectiles of its
+  own, each drawn with one of its animations, with where it starts, how long it lasts and whether walls and hits end
+  it; its AI fires them with `shoot "NAME" speed S angle A`. They are built into one shot module of the enemy's own
+  (real PowerPC code, like the enemy's) that travels in its package. The shots need an updated HoD proxy before they
+  appear in the game.
+- **Character mods: their ids in the Mod Loader** (not tried in the game yet). A game mod's details list each
+  character it adds with the id (12-15) it gets on this start, the one it prefers, and its short UUID with a Copy
+  button; a character mod that can't be on because all character seats are in use says so on its characters. In an
+  online room, a player whose character your game doesn't have (or has at another id) is marked under their name,
+  with what your game shows in its place (information only; older Mod Loaders send nothing for it).
+- **Debug mode can use a test store**: a behaviour mod's Debug setting has "On, and use a test store", so testing
+  writes the mod's save data into a test store and never touches the real one (only once the HoD proxy keeps mod
+  save data).
+- Behaviour mods' own enemies can fire shots, and mods can drive their own shots (dev builds only, not tried in the
+  game yet): `hod.enemy_shot(e, {id, category, x, y, power, attributes, marker})` from the enemy's own `think` or
+  `dying` handlers queues a shot the game fires from its shot registry; `preload <enemy id> <category> <shot id>`
+  lines load shot art when the enemy is made; `shot <id> <clone slot> beside|instead` lines declare DLL shot clones
+  whose `shot_think(s, dt)` handlers run each frame, with shot fields (position, speed, marker, owner),
+  `hod.shot_move` and `hod.shot_end`; `hod.ceiling_push(x, y)` probes the stage ceiling. Parts C and D of the
+  Catacombs enemies plan.
+- Behaviour mods' own enemies can have a death sequence, absorb hits and take named options (dev builds only, not
+  tried in the game yet): a `dying` handler answers `{sequence_ticks = n}` and the mod's `think` runs for n frames
+  before the clone's own death (`e.death_ticks` counts down; `hod.enemy_move` still works); a `hurt` handler of the
+  declaring mod answers `{absorb = true}` to stop the Bat template's hit reaction; `option <enemy id> <name>` lines in
+  behaviour.txt name the template (bat, legion) and turn on poison touch, floor walker, no collision while dying,
+  hidden layers, no corpses and the sound bank. Parts B and F of the Catacombs enemies plan.
+- **Mod Loader: a player module for each character seat.** A new character's module can now be built for any
+  seat 12-15 (`dllTest12` .. `dllTest15`). Seat 12 stays Nathan's at its old address. Seats 13-15 go at
+  0x85700000, 0x85900000 and 0x85B00000, 2 MB apart, between the shot modules and the enemy clone slots, and
+  each build is checked to fit its seat's room. Each seat's build sets the character id the module answers
+  to its seat (`li r3,<seat>`, found through the player class's vtable entries 143/144). Up to four player
+  modules are listed for the game, one per seat. When two packages bring the same seat, neither is used.
+  Seats 13-15 need a HoD proxy with the new `hodplayermodule dlltest12-15` mark. Nathan builds exactly as
+  before (checked: the same library). Not tried in the game yet, and no character other than Nathan uses a
+  seat yet.
+- **Your save keeps its mod items when their numbers move.** The game's save stores items, chapter records and kill
+  counts by number, and a number can change: a save from another PC, a reinstall of the tools, an official DLC added
+  later. At each Start (and the Level Editor's Play) the Mod Loader now checks each save against the numbers it was
+  played with, and when something moved it rewrites the save to match: inventory, equipped items, glyph/spirit
+  mastery, chapter records, music choices, cleared flags and kill counts. It keeps a copy first
+  (`loader_data\save_backups\<profile>-<date>-remap.dat`) and says what moved ("Refectio moved from glyph 8 to 12").
+  The first Start with this only records the numbers. To move a save to another PC, use **Export save** and
+  **Import a save** in the Saves window (a `.hodsave` file: the save plus its numbers). Not yet checked in the game.
+- **HoD proxy: four character seats.** The proxy registers a player module for each new-character seat 12-15
+  (`data/player/dlltest12.dll` .. `dlltest15.dll`), not only Nathan's 12, and carries the mark
+  `hodplayermodule dlltest12-15` beside the old one so the tools can tell it from an older proxy. The card-icon
+  feature takes up to five card characters (`character_1` .. `character_5`). Nathan works as before. Not tried in
+  the game yet.
+- **Level Editor: saving a level that is already saved asks about its UUID.** Press Save (or Ctrl+S) on a level
+  that already exists on disk and a small window asks: keep its UUID (the same level, updated: the default, also
+  if you close the window) or give it a new UUID (from then on it is a different level, and the old one is
+  remembered as the level it was made from, as with Save as copy). Play, Install, Share and autosave never ask.
+  Random ids in the editor (level ids, custom enemy ids, prefab ids) now come from the system's secure random
+  source, like its UUIDs; every UUID the tools make was already random that way (checked in all editors).
+- **Survival arena (game mod): Survival can play a Level Editor chapter.** Survival has no stage choice: the
+  game always plays its first stage (Chapter 1's map) with a separate Survival set file. The new built-in game mod
+  **Survival arena** has the Mod Loader put an installed chapter that is a Survival arena (its package carries
+  `data/stage/survival_set.dat` and `survival_set_hard.dat`) in that place while the game is in Survival, and the
+  game's own order back after. Nothing on disk or in the game's code changes; keep the Mod Loader open while you
+  play. Online, every player needs the same arena. With several arenas installed, a picker on the mod's row in the
+  Mod Loader says which one plays (from the next start); arenas that can't be used are listed with why. Not tried
+  in the game yet.
+- **Level Editor: a Survival layer makes a level a Survival arena.** Pick **Survival** or **Survival (Hard)** next
+  to Normal/Hard to edit the level's placements for the battle mode: 6 player starts, `survivalItem` pickups (now
+  in the gimmick list), and its own doors, lifts and enemies. Level settings > Survival layer starts it from the
+  level's own layout (6 starts without solo/co-op gates, no bosses or boss chests) or from the game's own Survival
+  placements (made for Chapter 1's map), or removes it. Install and Export chapter package write it as the
+  package's `survival_set.dat` and `survival_set_hard.dat`, which the Mod Loader keeps through install and mod
+  lists; Play's copy leaves it out. Check level warns about fewer than 6 starts, a boss or a boss chest in the
+  layer. An older editor keeps the layer when it saves (no new level format).
+- **Every library enemy and every music pack has an identity (UUID).** A `.hodenemy` and a `.hodmusic` now carry a
+  `uuid` that names what the thing is on every PC; names and ids are display text. New enemies and packs get one when
+  made, saving and exporting again keep it, and an enemy or pack made before this gets one the first time it is read
+  (an old music pack's is worked out from its id, so everyone who installs the same file agrees). The Enemy Maker has
+  a **Duplicate** button (variants and base-game copies) that gives the copy its own identity, and a pack made by
+  copying a file in Explorer is noticed: the Enemy Maker asks whether to give it its own identity. The details of an
+  enemy and of a music pack show the short identity with a Copy button.
+- **Every game mod has an identity (UUID), and mods name each other by it.** Dana's (danacrysalis) ported mods
+  (Shield Rod, Familiars, the Glyphs, Nathan, the Catacombs enemies, the triple jump idea) and every other built-in
+  mod now carry a `uuid` for the mod, its items and its packages, so a rename never breaks a save, a list or another
+  mod; ids and titles are display text and file names (the collision mod, now titled Enhanced Level Editor
+  Features, is still `collision-shapes` for the levels that need it). A `.hodmod` names the mods it needs or can't
+  run with by UUID (`depends` with an optional lowest version, `conflicts_with`) and other mods' items by UUID. A
+  mod made before this still works in this release only: the Mod Loader gives it the same UUIDs on every PC
+  (`identity.py --migrate` prints them) and remembers them in `loader_data/identity.json`; its `requires` and
+  `conflicts` ids are read until then. Adding a mod with the id of a different mod already there (another UUID) is
+  refused, naming both, and one UUID under two ids is noticed. `docs/HODMOD_REFERENCE_FOR_AI.md` 2.3 says how to
+  write them.
+- **Enemies made from scratch can bring their own shot module** (Enemy Maker M5): the HoD proxy now registers a
+  `dll/shot/dllshot<5 letters or digits>.dll` line in `hodmods\modules.txt` (its library
+  `modules\harmonyrecomp_dllshot<same>.dll`), one per enemy at its own clone slot. The official `dllshotfcaxe` and any
+  shot module the game registers itself are never replaced.
+- **Behaviour mods can keep save data** (dev builds only, not tried in the game yet): `hod.store` in Lua and the
+  `store_*` imports in WebAssembly keep a mod's own keys (numbers, text, true/false, flat tables; up to 64 KB) next
+  to the game save, in `<content folder>\hodmods\<mod uuid>-SAVES\<profile>\store.json`. The store is written when the
+  game saves (or by `hod.store.flush()` at the end of a stage or in a menu), loaded when the game loads its save, and
+  a mod gets the `store` event when it is ready. A handler that fails takes back its store changes. A damaged file is
+  replaced by its backup, and the damaged one is kept aside. A new game save sets the old mod saves aside. Two games on
+  one content folder: the second one's mod saves are read-only. The proxy reads the Mod Loader's `stores.txt` and
+  the `uuid`, `store_from` and `debug_store` lines; the Mod Loader writes them only for a proxy that has this.
+- **Behaviour mods can declare their own enemies** (dev builds only, not tried in the game yet): a behaviour block's
+  `enemies` list names each enemy's clone slot, whether its `think` runs instead of or beside the template's, its
+  template (`base`: bat or legion) and the proxy's named options (poison touch, floor walker, no collision while
+  dying, hidden layers, no corpses, sound bank); the Mod Loader checks them as the HoD proxy does and writes them
+  into `behaviour.txt` at the start. Two mods with one clone slot, or more than 48 enemies in all, stop the start
+  with a message naming both mods.
+- **Behaviour mods: the WebAssembly check, skill rows found by the Mod Loader, assets and characters** (dev builds
+  only, not tried in the game yet). Every `.wasm` a behaviour mod carries is checked when the mod is added, as the
+  HoD proxy and its WebAssembly runtime would check it (only WebAssembly 1.0, imports only from the behaviour API
+  with their right types, at most 16 MB of memory...), so a bad module is refused with the reason instead of at
+  the game's start. The Mod Loader now finds the skill rows a behaviour mod adds itself (its items and the rows its
+  item tables add) and keeps them refused until the mod's scripts claim them; the block lists only the rows that
+  work natively. A block may name its sprites and sound banks (`assets`) and the characters its scripts use
+  (`characters`, with each start's seat), and its enemies' shots (`shots`, `preload_shots`).
+- **Mod lists name their chapters and game mods by UUID.** A `.hodlist` now carries its own `uuid` and the
+  `uuid` of each chapter and game mod it lists (not in the set code, which still says which files and numbers).
+  Importing a list finds your version of a game mod by its UUID even under another id ("another version", kept
+  on, set as listed), treats one id with another UUID as another mod (missing), and plans your other version of
+  a listed level at the listed numbers (a move, never a second copy). A list made before this is matched by its
+  hashes and ids as before; a damaged UUID in a list is ignored, never a damaged list.
+- **Every level has an identity (UUID).** A level now carries a `uuid` that names what it is on every PC; its
+  name and title are display text. New levels get one, saving and renaming keep it, and a level made before this
+  gets one the first time it is opened. Its custom enemies get theirs from it, a link to a library enemy names that
+  enemy's identity, and an enemy from a game mod names the mod and the enemy by theirs. **Save as copy** (Level
+  settings) saves the level under another name as a level of its own, with its own identity and installs; the
+  original keeps its last save. When two level files have one identity (a copy made in Explorer, or a pack imported
+  twice), opening one asks once: "Is this a copy?" (give it its own identity, or keep it as the same level).
+  Share packs and chapter packages carry the identity, so everyone who imports or installs the same pack agrees on
+  it (a pack made before this gets one worked out from its contents). Level settings show the short identity with
+  a Copy button. Older editors still open these levels (the level format number is unchanged).
+- **Hidden warp mirrors: custom doors and teleporters.** A warp mirror's new **Behaviour** setting in the level
+  editor: **hidden** keeps the mirror working (stand in it, the prompt shows, RT warps you) but draws neither of
+  its two mirrors in the game; **hidden, automatic** warps the player as soon as they stand in the mirror's own end,
+  with no prompt and no button (a one-way teleport trigger); **hidden "Enter" door** shows the prompt "Enter"
+  instead of "Enter mirror" (the game's own text). Its second end can be any point in the level, so it makes a door
+  or teleporter to anywhere. The editor marks them with a dashed outline and their kind. They need the game mod
+  Enhanced Level Editor Features (its HoD proxy part runs them); without it they are normal mirrors. Hidden mirrors
+  passed in the game, and so did the automatic and door ones (2026-11-30).
+- **Item slots: mods add items by name, never by number.** A game mod names the items it adds (glyphs, spells,
+  souls, weapons, armour, sub-weapons, consumables, special items, dark magic, spirits and beasts) and the Mod
+  Loader gives each one a free number, keeps that number from start to start on this PC (so saves keep their
+  items), and makes the item tables and their text itself. Any number of mods can add Shanoa glyphs, Charlotte
+  spells or Soma souls without colliding, and nobody has to find a free slot by hand. Chests, enemy drops, the HoD
+  proxy features' settings and behaviour scripts all get the numbers of that start. The Glyphs mod (Refectio and
+  Arma Custos, still glyphs 8 and 9 for existing saves) and the Familiars mod (its five cards) now use it, and so do
+  the Lua and WebAssembly examples of the two glyphs. Details: docs/research/ITEM_SLOTS_SPEC.md.
+- **Item numbers follow the item's identity (UUID), not its name.** The Mod Loader's `item_slots.json` now keeps
+  each mod item's number under the item's UUID (version 2), so renaming an item or its mod never moves it or loses
+  it from a save. An older file is converted at the next start, keeping every number. Mods name items by UUID
+  (`{"item": "<item uuid>"}`); a mod made before UUIDs may still name them by id in this release only. Which mod
+  an item belongs to now comes from `loader_data/identity.json`, never from the item's name. The numbers the
+  tools' own mods still fix by hand (Nathan's cards and whip, the Catacombs enemies' souls and Lightning Orb, the
+  Shield Rod) are pinned entries. Behaviour scripts' `items` data gives each item's `uuid`. The Mod Loader also
+  records each installed chapter's, package's and custom enemy's number by UUID in `identity.json` (for the coming
+  save remap) and refuses to install one level twice as two chapters.
+- **Levels name game mods, their enemies and their items by identity (UUID).** A level's chapter package
+  now lists the game mods it needs by UUID (`needs_mods`, beside the old ids, which this release's Mod Loader
+  still matches: they are worked out from the UUIDs on each PC, so a renamed mod still counts). A game mod's
+  enemy in a level is found by its UUIDs when the level is built. Item-slot items (the glyphs mod's Refectio and
+  Arma Custos, and any mod's added items) appear in the item pickers, and a level keeps a map of the ones it
+  gives by UUID (`item_slots`): when this PC numbers such an item differently (another PC, a reinstall), opening,
+  Play, Install and Export put the level's chests, pickups and drops on the new number. A level that gives such
+  an item needs its mod. Levels and packs that name mods by id only are read in this release only, and saved with
+  UUIDs. The item pickers now number an official DLC's items from the table's own first number. Not tried in the
+  game yet.
+- **Custom sounds for custom enemies** in the Enemy Maker: a clone of a DLC enemy or a copy of a base-game enemy
+  (not a boss) gets a **Sounds** list. Import any audio file (wav, mp3, ogg, flac, m4a; ffmpeg converts it to the
+  game's mono 22 kHz format), name each sound, play it, and use `sound "NAME"` in the enemy's script. Up to 16
+  sounds of up to 10 s each, about 11 s in all per enemy (all game sound shares one memory; the sound memory
+  estimate counts them). Installing the level builds the enemy's own voice bank (with the Japanese-voice twin)
+  in its package; the game loads it once a stage and plays the sounds at the enemy's position. The sounds travel
+  with the enemy in the library (.hodenemy), share packs and chapter packs. Clones need their modules built again.
+- **More of the base-game enemies' own attacks** for `attack own N` beside their own AI: the Fire Demon's close
+  attack and dive, the Sea Demon's strike, the Succubus's leap and bite, the Gurkha Master's two attacks, the
+  Frozen Shade's frost breath, the Harpy's throw (only while it carries something: the new `carrying` value), the
+  Amalaric Sniper's special, the Man-eating Plant's second shot, the Spittle Bone's spit, Lerajie's two shots,
+  Yorick's kick, the White Dragon's breath and swing, the Disc Armor's throw, the Cave Troll's three attacks,
+  Glasya Labolas's beam, the Witch's spells, Aliorumnas's parts and cast, and four of the Minotaur's attacks.
+  The "its own AI" scripts of these enemies use them now.
+- **Check for desyncs** in the Mod Loader's Online dialog (off by default, remembered). While you play online
+  over the Steam room, the Mod Loader reads the stage's enemies from the game's memory twice a second (which ones,
+  alive or dead, HP) and compares them with the other players who have it on, over the Steam bridge's own channel.
+  When they stay different it warns in the dialog and writes `online_desync.log`, for example "enemy 23 has 140 HP
+  here but 95 for Alex", or a different enemy under the same number, which means the stages or mods differ. It
+  only reads: nothing in the game changes and nothing is blocked. Item drops and the stage timer are each player's
+  own in HoD, so they are not compared. Background: `docs/research/ONLINE_SYNC_AND_DESYNC.md`.
+- **Steadier Steam rooms** in the Mod Loader's Online dialog. The Mod Loaders in a room send each other a small
+  heartbeat once a second from the moment everyone is in the room, so Steam's relay route is ready before the game
+  sends its first packet. The player table's Route column now says how each connection is doing: steady, unstable
+  (with the share of lost packets) or no answer, with Steam's own estimate in its tooltip; changes go to the log.
+  Game packets now wait a moment when Steam can't send them at once (Steam's "no Nagle" mode) instead of being
+  dropped. Players on an older Mod Loader still play together as before; their row just shows no heartbeat.
+- **Who has a different setup,** in the Mod Loader's Online dialog: each player's Mod Loader shares their set
+  code and a short summary of their chapters and same-set game mods in the Steam room, and the dialog says who
+  differs and how, for example "Alex has a different set: you don't have Familiars; different levels at
+  chapter 33". Information only: you can always play together (HoD doesn't need the same mods), but effects one
+  of you lacks may not show for the other. The Online dialog's player table no longer shows the other players'
+  stand-in addresses, only your own.
+- **Match the host's setup** in the Mod Loader's Online dialog: the room's host's Mod Loader sends its mod list
+  to everyone in the room. When you have all its chapters and game mods but set up differently, **Match the
+  host's setup…** opens Import list on it (order, chapter numbers, game mods on and off, their settings). When
+  you're missing some and the host has ticked **Let players download my chapters and game mods** (this room
+  only, off by default), **Get them from the host** brings the host's list with its files through Steam and
+  **Install from the host's files…** installs them the same way; enemy modules still ask first. Nothing is
+  sent while the host is playing. The steadier connection is now a switch too (**Steadier connection**, on by
+  default, remembered): off goes back to no heartbeat and dropping what Steam can't send at once.
+- **Credits & License** button in the Mod Loader's status bar: a short, plain summary of the licenses (the tools
+  under the GPLv3, the docs under CC BY-SA 4.0, Dana's ports under Dana's MIT License, the bundled parts under
+  their own) and everyone we credit in one list: Wrexxial (HarmonyRecomp), Dana (danacrysalis), REDRUM, Rocher,
+  Jonblu (Blue Custom Music Pack 1), special thanks to Ecks, Kreis and Grady219, the sotn-decomp project, the
+  Castlevania Wiki, Lua, wasm3 and the SoundFont authors. It takes the place of the status bar's thanks to Rocher,
+  who is now in the list. The list is in `tools/modloader/static/credits.json`.
+- **Object memory** in the game mod Bigger sound memory, now called **Bigger sound and object memory**: every enemy,
+  gimmick, breakable block, shot and drop in a stage shares 24 MiB of memory, and a stage that needs more crashes
+  while it loads (for example 145 bone pillars). The mod's new Object memory setting (its gear) makes it 32, 48 or
+  64 MiB by changing one number in the game's code as it starts; the default keeps the game's 24. The extra comes
+  from the PC's memory, not from textures or sound. Experimental: tried in single player on both of Wrexxial's
+  v0.6.0 builds (160 bone pillars load at 32 MiB, 50 tall ones at 64), not yet in boss fights or online.
+- The level check knows that setting: a level whose objects don't fit the game's own memory says which Object
+  memory size it needs, its chapter then needs the game mod at that size, and the Mod Loader's Start (and the
+  editor's Play) refuses while the setting is lower. A level that fits but leaves less than 3.5 MB free gets a
+  warning with the size that would give room, without requiring it.
+- **Custom time limit** for a level (Level settings > Time limit): a chapter can have its own stage countdown,
+  3 to 99 whole minutes, instead of the game's 30:00. It needs the new built-in **Custom time limit** game mod
+  (Wrexxial's builds): the Mod Loader sets the limit as each such stage starts, so keep it open while you play.
+  Other chapters keep 30:00 and Survival keeps its own. The level check warns about a limit under 10 minutes and
+  refuses one out of range. The exported `.hodchapter` carries the limit (`time_limit`, in seconds) and says it
+  needs the mod. The Mod Loader shows a warning bar with a one-click Turn on when chapters you install or plan
+  need it, asks after Install and before Start, and the game starts only with it on. Play warns when the mod is
+  off and plays with 30:00. Online, each player's clock is their own: a player without the mod sees 30:00 (not
+  tested online). Tried in the game: 5:00 on Chapter 1. Research: `docs/research/TIME_LIMIT.md`.
+- **Online** button in the Mod Loader (Wrexxial's v0.6.0, not tried in the game yet): play together with a room
+  code instead of an IP address. One player clicks Host a room and sends the code; the others enter it and click
+  Join. Everyone then clicks Start the game online and uses Search in the game's online menu. The game's traffic
+  goes only through Steam's relay servers, so nobody sees anyone's IP. Everyone needs Steam running and signed in,
+  and the same game version and mods (Export list / Import list). From the first Host or Join until the Mod Loader
+  closes, Steam shows you as "Playing Spacewar" (Valve's test app). The Mod Loader sets the game's
+  online settings for the room and puts your own back when the game closes, or at its next start after a crash. No
+  firewall rule or port forwarding is needed. Needs `steam_api64.dll` from Valve's Steamworks SDK in the loader's
+  `loader_data\steam` folder. Spec: `docs/research/STEAM_TUNNEL_SPEC.md`.
+- **Mini-bosses** (non-boss copies of the DLC bosses): the Enemy Maker's new **Counts as the stage's boss** box on
+  clones of Legion, Beelzebub, R. The Count and Ryukotsuki. Turned off, the copy fights like the boss but is a normal
+  enemy to the game: no boss intro, beating it doesn't clear the stage, and a stage can have several. The Level
+  Editor's Custom enemies dialog makes one in two clicks (**Mini-boss**, **Make and add**: made in your enemy library
+  once, built and added to the level). Tried in game: two mini-boss Legions in one stage, with no stage boss taken.
+- **Any custom enemy can be a boss, or not:** the Enemy Maker's **Counts as the stage's boss** box is now on every
+  clone and every base-game copy (for example a Dullahan made the boss). A clone made a boss gets the boss music when a
+  player walks into its room, and beating it clears the stage when it is the stage's boss (the first boss in the
+  level). Clones need Build modules again after a change. Tried in game: an Axe Armor clone and a Dullahan copy made
+  bosses each took the stage's boss slot, and beating them brought the boss chest and cleared the stage.
+- **Base-game boss copies:** Gergoth, Puppet Master, Menace, Brauner and Death can be copied in the Enemy Maker (data
+  only: name, stats, drops, bestiary), as bosses or as mini-bosses, and the Level Editor's Mini-boss list now makes
+  them too. A Gergoth copy can **keep the floor** (no stomp through his tower and no half-HP lock), so he can be
+  beaten in any room. These settings need the updated HoD proxy (an older one runs the copy as its base). Tried in
+  game: Gergoth and Puppet Master mini-bosses took no boss slot, and the Gergoth copy stayed at 30 % HP (no snap back
+  to half).
+- **Astarte and Dracula copies:** the Enemy Maker can now copy Astarte and Dracula too, as bosses or mini-bosses, and
+  the Level Editor's Mini-boss list makes them. Like every base-game copy they run through the HoD proxy (it puts them
+  in the game), and they need the updated one. Astarte's data comes from the Pyramid Map Pack, so the PC that makes the
+  level and players who install it need that DLC (her art is the base game's). A Dracula copy keeps Dracula's own stats,
+  drops and resistances (his three forms read their own data, so the Enemy Maker shows them locked), and has no Monster
+  Compendium entry of its own. The HoD proxy gives each Dracula copy its own block of network ids for his forms, so they
+  don't clash with other enemies online (an older proxy runs the copy without that block). Tried in game: an Astarte
+  copy as the boss (its own HP, beaten, stage boss defeat) and an Astarte mini-boss beside it (it took no boss slot and
+  fought alongside); a Dracula copy as the boss, all three forms beaten, the boss chest came.
+- **Level check: Astarte's room.** Astarte (and her copies) wakes only when a player walks into the room of the floor
+  cell she stands on, at any distance. If that floor cell is in another room, or in none, she stays a picture forever
+  and can't be hit; the level check now flags it. Tried in game: three rooms side by side, an Astarte in each outer
+  room; she woke the moment a player stepped into her room, and the other one kept waiting.
+- **Level check: boss chest.** A level with a boss but no boss chest (a treasureBox of style 4) is now flagged:
+  beating the boss makes that chest appear, and opening it clears the stage, so without one the stage never ends.
+  R. Grim Reaper (DLL_FCdeath) no longer counts as a boss in the Level Editor (the game never makes it one).
+- **Boss notes in the Level Editor:** a selected boss shows what it needs from its stage and what its boss flags do,
+  and the level check warns about Gergoth without his fafniFloor tower (he can't be beaten below half HP), Ryukotsuki
+  outside x 3700-4200 (his fixed spots), R. The Count's helper (DLL_FcDraPet) placed before him, and a level with more than
+  one boss (only the first in the list is the stage's boss). What each boss needs: `docs/research/BOSS_STAGE_DEPENDENCIES.md`.
+- **AI copies that behave like the originals:** every base-game and DLC enemy's "Its own AI" (the Enemy Maker's AI
+  page, Show original AI / Copy to my AI) was decoded again and rewritten with the new AI words below, and its list of
+  what the copy can't do is now in plain words. Most are now "close" copies; what still can't be copied says why
+  (3D-model enemies moved by their model, online sync of the copy's own choices, attacks whose own code isn't in the
+  HoD proxy yet). Their own deaths always run as the original's, in every mode. Notes: `docs/research/ai_copies/`.
+- **The Imp with "only my AI":** its copy waits for a player in its own room within its placement's Sight range (its
+  Idle setting picks the still or bobbing wait), steers and slides as the original (at most 100 px/s), bobs, and every
+  7 s starts one of its three own attacks: `attack own 1` its shot, `2` its swoop, `3` its grab, run by the Imp's own
+  code on the copy (its moves, sounds, the grab's catch and hold, and its online message are the original's). Tried in
+  game: the wait and wake, the hover, the bob, the shot, the swoop and the grab catching and carrying a player.
+- **New AI words** (the AI script reference lists them): `velocity VX, VY` (a move at that speed, without turning), its
+  speed `vx` / `vy`, `frame_time`, `hard_mode` (1 on Hard), `room` / `room(player)` / `room(home)` (rooms: "the player
+  is in its room"), `hit`, `in_water`, `sees_player`, `placement(N)` (the level editor's placement settings of
+  that enemy, where decoded); its picture: `offset`, `opacity`, `rotate`, `scale`, `show` / `hide`; `sound N`,
+  `effect N`, `teleport`, `harmless on/off`, `heal`; and `sin`, `cos`, `atan2`, `sqrt`, `floor`, `round`,
+  `randint`, `sign`. Sounds and effects are limited to 2 a frame and 8 a second per enemy. Both kinds of enemies
+  (DLC clones and base-game copies) have them; enemies made from scratch don't yet.
+- **New projectiles** for `shoot`: the Medusa's snakes, the Mummy's bandage, Death's sickle (Origins), the Fish Head's
+  spit and the Ukoback's fire (The One Who is Many), Slogra's spear and Gaibon's fire (Lord of Flies), and the Legend
+  of Fuma's shots (fugu shot, dokugan eye, oxocutioner soul / pillar, chimyriad shot, ryukotsuki fire / rock). As
+  before, players need that DLC installed.
+- **Sounds… in the Enemy Maker's AI page:** the game's own 538 sound effects by name (enemies, bosses, stage
+  objects, players, voices), searchable, each with a play button; Insert puts `sound N` into the script with the
+  sound's name as a comment. The previews are made once from your own game files (needs the bundled ffmpeg). The AI
+  check says when a `sound N` plays nothing in the game, and the "its own AI" scripts now name their sounds.
+- **Mod lists set up mods that need your own game files** (Dana's CVHDmods ports, such as the ones that take
+  their enemies from your own Castlevania: Circle of the Moon ROM, and any other game mod that does). Importing a
+  mod list, in the Mod Loader's Import list or with Match the host's setup in the Online dialog, now asks for those
+  files the way turning the mod on by hand does: the mod's settings open with a note, its options already set as in
+  the list, and you choose your copy of the game. If you don't have it, press "I don't have it" (or skip): that mod
+  stays off, the rest of the list is set up, and the Mod Loader says what was left off and why. Optional files the
+  list's maker gave a mod are offered too. The list's options were already carried; they now also apply to a mod
+  that goes on only after its files are chosen.
+- **Who is missing what, per player, in online rooms**: each player's Mod Loader checks the host's list, and
+  everyone in the room (the host and every player) sees under each player's name which of the host's chapters and
+  game mods they are missing, by name, and which they have but that are "not fully configured for play" (for
+  example a mod still waiting for files from that player's own games). It never says why, and nothing is shared
+  but the mods' names. The player's own Online dialog tells them why, with a Choose the files... button. A row
+- **Game mods never change the game's own files.** The Mod Loader's Start (and the level editor's Play) hands the game
+  every mod's version of a file through the HoD proxy while it runs; nothing is written into the game folder. Mods
+  that only replace files now need a start from the Mod Loader or Play too: started from Steam or a shortcut, the game
+  runs without them (up to 0.5.5 they were written into the game and worked from anywhere). Without a HoD proxy that
+  serves files, such a mod can't be turned on. Files an older Mod Loader wrote into the game go back to the game's own
+  by themselves (at the first look with the game closed, and at every change or start), from the copies it kept in the
+  tools' folder. A file that is still a mod's version with no copy is named in a banner, with how to get it back
+  (re-run Wrexxial's setup for that game folder); mods that change it can't be on until then. The game's settings and
+  lists the loader keeps (dlc_packages.txt, harmonyrecomp.toml, a dxgi.dll of your own kept as dxgi.chain.dll) are
+  edited as before. Not tried in the game yet.
+  that names something replaces the short "has a different set" note (older Mod Loaders still get the note).
+  Information only: everyone still plays together (HoD doesn't need the same mods).
+- **Open in Explorer** in the Mod Loader's Settings: buttons that open the save file (selected in its folder), the
+  game's cache folder, the game's program, the game's logs and the HoD Tools logs in Windows Explorer.
+
+### Changed
+- **The Jump Boots, the Speed Boots and engine kinds are in the shipped Enhanced Level Editor Features mod**
+  (collision-shapes.hodmod version 8; not tried in the game as shipped). Its half and quarter blocks and its mirror
+  tags (HIDE, AUTO, DOOR) are engine-kinds markup in its behaviour block instead of the HoD proxy's old
+  `collision-shapes` and `hidden-warp` features, and it carries both boots' scripts and icons. It needs the HoD proxy
+  this release ships (behaviour engine and `hodkinds 1`); levels that name the old feature ids still find it.
+  (`make_hodmods.JUMP_BOOTS_IN_MOD` and `KINDS_IN_MOD` are on.)
+- **CotM enemies run as behaviour scripts** (cotm-enemies.hodmod version 4; by Dana (danacrysalis), ported with
+  permission; not tried in the game as shipped). The Poison Worm, Cerberus and the Skeleton Bomber, their souls and
+  the Lightning Orb are Lua scripts in the HoD proxy's behaviour engine, on plain module clones: no compiled CotM code
+  is built on your PC any more. The souls (116-118) and the Lightning Orb (26) are `item_slots` items at the same
+  numbers, so saves keep them. (`cotmkit.SCRIPTED` is on.)
+- **Nathan is now a character on the Simon character host only** (nathan.hodmod version 7). The compiled Nathan
+  (his game module, clone building, and the HoD proxy's `nathan-dss` and `card-icon` features) is retired: his whip,
+  Dual Set-up System cards and Tackle run as Lua scripts in the behaviour engine. He gets a free character seat at each
+  start (13 when it is free), not seat 12; his cards, the Tackle and Simon's armour and sub-weapons follow his seat.
+  His card icon is a `menu_icons` row, his pair texts sit in his own package's text banks, and his invisible weapon
+  sprite `p_wpf0` is served as a game file so his Pluto and Black Dog effects draw with its palette.
+- The HoD proxy the tools ship leaves out the compiled Nathan's code (`nathan-dss`) and the old `card-icon` feature
+  (built with `HOD_RETIRED_NATHAN`). Packaging stops if the proxy still has a retired port in it
+  (`tools/hodlib/proxyrelease.py`).
+- The proxy's file redirects work when the tools folder is deep: replacement files and the redirect table past
+  260 characters open (also through a junction or a redirected Desktop/OneDrive folder). The proxy's warning for a
+  game function that differs now says the exe is not the Wrexxial v0.6.0 build these tools know, not "game update?".
+- By Dana (danacrysalis), ported with permission: **Shield Rod** (version 5). The rod is now added through item
+  slots: the Mod Loader makes its weapon row and text at each Start in official DLC package 02 (where its sprite is),
+  as before, but numbers it like any other mod's item (still weapon 0xA0, item 0xD3, when that is free; saves made
+  with earlier versions keep the rod). The built row and text are the same bytes as before. Not tried in the game yet.
+- **No game mod says everyone online needs it** (HoD's netcode doesn't need the same mods). The Enhanced Level
+  Editor Features mod (version 4) and the Survival arena mod (version 2) lose that sentence from their
+  descriptions; the Charlotte triple jump mod's text was already clean (version 5). Both are also marked "safe" for online play now (were "same-set"), so they no longer count in the set code or the missing lists (collision-shapes version 5, survival-arena version 3). The Mod Loader's plan text for Survival arena no longer says every player needs the same arena.
+- By Dana (danacrysalis), ported with permission: **Nathan Graves** (version 5). His 20 cards (souls 90-110) are now
+  added through item slots: the Mod Loader makes their table and text at each Start, in an installed official DLC
+  package, at the same numbers as before (his code module and saves need those), and his card drops, Hard boss
+  chests and DSS settings name the cards instead of numbers. His whip rows and the Tackle stay as they were. Not
+  tried in the game yet.
+- The Charlotte: Jonathan's leftover jump kick game mod no longer says that everyone playing online together needs
+  it: HoD's online play doesn't need the same mods. Version 4 of the mod; nothing else changed.
+- The built-in game mod **Extended collision (half and quarter blocks)** is now called **Enhanced Level Editor
+  Features**: it runs both Extended collision and the hidden warp mirrors. Levels and settings made with the old
+  name keep working.
+- **AI engine version 3:** scripts that use the new AI words are a new kind of program, which older tools' games
+  refuse (the enemy then keeps its own AI instead of running half a script). Enemy modules built before are flagged
+  for **Build modules** again, as with any engine change; base-game copies need the HoD proxy shipped with these
+  tools. A script with a variable named like one of the new words (`hit`, `room`, `scale`, `sound`, `show`, `vx`,
+  ...) is refused until the variable is renamed.
+- The license is now the GNU GPL version 3 or later (LICENSE.txt). A program that contains or is built from this
+  project's code must be shared as open source under the GPLv3 too. Levels, music packs, enemies and mods you
+  make with the tools are yours, under any terms (NOTICE.txt). Versions up to 0.5.5-SUPERALPHA stay 0BSD.
+- The documentation and research data (the docs folder, the enemy behaviour summaries) are under CC BY-SA 4.0
+  (LICENSE-docs.txt): credit the HoD Tools authors and share adaptations alike. The code examples in the two
+  .hodmod guides are free to copy into your mods.
+- By Dana (danacrysalis), ported with permission: the five CVHDmods ports (Nathan Graves, the CotM enemies, Glyphs,
+  Shield Rod, Familiars) are now under Dana's MIT License, which Dana added to CVHDmods on 2026-11-25. NOTICE.txt
+  has the license text and Dana's note about the sotn-decomp references. The GitHub release still leaves them out.
+
+### Fixed
+- Mod Loader: a `.hodmod` overlay whose target is a `.dll`, `.exe`, `.o` or `.aot` file is refused (a mod never hands
+  the game native code, whatever its file inside is called), and the file redirects refuse such a game file too.
+- Mod Loader: two mods with one item UUID (a copy made with "Save as" in the HoD Mods tab) can't both be on: the
+  second is refused with a message instead of silently taking the first one's item. "Save as" of a copy (its id or
+  uuid changed) now gives it a new mod uuid if needed and new item UUIDs, in every text file of the mod.
+- Mod Loader: an item numbers file (`loader_data\item_slots.json`) that can't be read, is damaged or was written by
+  newer tools is no longer treated as empty and overwritten: the mods with items can't be on, Start is refused with
+  a message, and the file is kept.
+- Online rooms: Start's changes to the game's `harmonyrecomp.toml` (the netplay lines) are also backed up next to
+  that file, so they are put back after a crash even from a new or moved tools folder. A backup line that isn't one
+  line of its own setting is not written back, and a settings file that isn't UTF-8 no longer stops the loader.
+- Release package: the compiled tools left out three data sets they read at run time: the ROM recipes' tables
+  (`hodlib/rom_art`), so Nathan, Familiars, Shield Rod and the CotM enemies could not be started; the base-game AI
+  placement settings (`hodlib/ai_placement`); and the game's sound list (`hodlib/game_sound_ids.txt`), so the Enemy
+  Maker's Sounds picker failed. `make_package.py` now stops when any git-tracked data file of the shipped tools folders
+  is missing from the package (unless it is on its short list of files that don't ship).
+- Release package: Dana's ported mods' compiled module code (`tools/nathanmodule`, `tools/cotmmodule`, Python and C++)
+  is no longer compiled into or shipped with the tools; it stays in the checkout for development builds. A mod that
+  still asks for it (such as an old compiled nathan.hodmod) is refused with "this mod needs compiled module code ...
+  that these tools don't ship" instead of building it. `make_package.py` stops if that code is in the package
+  (`hodlib/proxyrelease.py` DANA_PACKAGES; `build_exe.py` records Nuitka's module list for the check).
+- Release package: the Lua and wasm3 license texts (both are compiled into the HoD proxy) are in
+  `HoD Editor Files\licenses`, beside the other third-party licenses.
+- HoD proxy: a mod's `hod.draw` / `draw_quads` with `palette_of` is no longer invisible while that resource isn't loaded:
+  it draws with the sprite's own palette (row 0) and the proxy logs it once (host Nathan's DSS effects used
+  `p_wpf0`'s palette). A shot's `marker` is read from the game's shot wrapper first, as the compiled Cerberus
+  did, so scripted Cerberus's orbs and bolts follow their rows. AOT log lines no longer say "(dev)"; a too-long
+  `HOD_WASM_AOT_DIR` is logged.
+- Behaviour mods: a `hod.body_override` frame with `palette_of` whose resource is not loaded yet keeps its mapped frame (drawn with the body's own palette) instead of the game's own frame, so the host Nathan's Pluto + Black Dog Skeleton shows; the host Nathan's script loads `p_wpf0` as a mod sprite for it.
+- Behaviour mods: `hod.on("draw_body", ...)` takes a `player` or `character` filter (it was refused at load, so the
+  host Nathan mod did not load with the DSS drawing on).
+- Mod Loader: a game mod could stop with "the Mod Loader's copy of the game's own <file> is missing" after the game's
+  folder was moved or renamed, or after a new tools folder replaced the old one (reported by a player on
+  0.5.5-SUPERALPHA, for Nathan's data/opd/menu/p_ui_equip0.opd). The loader now finds its copy of the game's own file
+  again by itself when it is kept under the game's old folder. Otherwise the message names the file and the game's
+  own SHA-256 and says to re-run Wrexxial's setup for that game folder (or reinstall the game), instead of "repair
+  the game's files" (test: `tools/modloader/test_lost_files.py`).
+  The note about features that ran on another game build no longer guesses "a game update?" (the newest official
+  Wrexxial is v0.6.0): it says the game's exe is not Wrexxial v0.6.0, the build these tools know.
+- HoD proxy: a host character's start (host Nathan) no longer makes the game write false crash reports (crash_*.txt,
+  "access violation" in dxgi.dll). The proxy now asks whether a game code page is writable before changing a word in
+  it, instead of trying and catching the fault.
+- Shield Rod (version 7): the Alucard Shield spell's leech never hurt an enemy or healed. It drained MP while the shield's button was held, but it only struck during a guard, and in HoD a guard lasts about 80 ms a press, so holding the button never struck. It now strikes over the shield's guard area, learned at the guard press, for as long as the button is held. Not yet re-checked in the game.
+- Level Editor: an enemy made from scratch added from the enemy library kept none of its own projectiles. A level whose own enemy shoots then failed to export with "no projectiles yet". It now keeps them, also through saving and reopening the level, as the Enemy Maker's library entry has them (tests: `tests/ownshotslevel.js`, `tests/own_level_shape.py`).
+- Mod Loader: a mod that took over a pinned item number (the scripted CotM enemies' souls 116-118 and spell 26) no
+  longer makes every Start say the save "was not checked for moved numbers": the number counts once.
+- Level editor: weapons and subweapons now show their real names in the item list and the chest / pickup pickers (the
+  editor took the row number as the name's text index; each row has its own, so for example weapon row 65 is the Mace and
+  row 105 the Cinquedea, not the Leather Shield). A mod item whose name is a game text (`{"game": [group, index]}`) shows
+  that text instead of the raw reference.
+- Jump Boots / Speed Boots: eating a second pair of the same boots while the boost is on now restarts the 10 seconds
+  and the aura countdown (one modifier, refreshed, never stacked) instead of changing nothing.
+- Mod Loader: the Charlotte Jump Kick mod loads again. Since the `rom-sprite` change its sprite recipe, which has no params, stopped the mod's check with "KeyError 'params'". A mod that mixes such a recipe with a ROM or disc recipe no longer stops when its files are made either. A test now loads every built-in mod.
+- Level editor: opening a level without collision cells no longer throws in the shape check (shapesForSave); the Enemy Maker's AI check
+  for enemies made from scratch now refuses the newer AI words (velocity, room, sin, ...) the build refuses, with the same message.
+- Start and Play need the HoD proxy only when a game mod needs it: a start with only plain file-replacing mods writes
+  no redirect table, so it no longer asks for the proxy next to the game and isn't refused on a build the proxy can't
+  run.
+- Play's busy check now sees file extractions and mod builds the Mod Loader's server is running (and the Mod Loader sees
+  the editor's): the two keep a shared job list in `loader_data/work/jobs`. The editor's first scan no longer deletes a
+  `.partial` extraction the other server is writing.
+- HoD proxy (host characters, `held` rules): the hold-to-spin install no longer happens only once per seat. The
+  clone's setState word is checked at every stage set-up and pointed at the rule thunk again when it holds the stock
+  code (a module image loaded again at the same address had silently undone it), and so is the martial-query word.
+  The spin starts through the attack state's own start-motion function (Simon's states 23-25, fingerprinted by
+  `gen_charhost.py` as `startmotion`; a bare motion write where a template has none), so the animation restarts.
+  New log lines: `character <name>: N held rule(s) (state -> motion, ...)` at load, `seat N: held rules: N, setState
+  word ... -> thunk ...` at each install, and one `seat N held rule K: setState(...) ... passed on: ...` line naming
+  what did not match.
+- By Dana (danacrysalis), ported with permission: **the host Nathan is drawn** (the `--nathan-host` build only;
+  the shipped Nathan mod stays version 5). His body sprite on the character host loaded, but its palette and 82
+  pages were left in the compiled Nathan's folder, so nothing was drawn. His host package now takes them too and keeps
+  them beside the body in his seat's folder (`chost<seat>/`), and his crouch plays Dana's crouch-enter animation (motion
+  20 -> animation 30). His held whip spin is back as data: holding X after a swing keeps the whip spinning, standing
+  or crouching, until you let go (Dana's hold-to-spin as two "held" rules; the HoD proxy runs them). The Mod Loader
+  moves every file in a host character's per-seat folder with its body sprite, at the package's own seat and when a
+  start re-seats it, and accepts and passes a host character's "held" rules. Needs the game re-check.
+- Mod Loader (character host): **fixed: a host character on seat 14 (or any seat after another host's) couldn't
+  attack** (the Soma test character re-seated to 14 swung for one frame). The game reuses a body sprite already loaded
+  under the same file name, whatever its folder, and every host character's body was called `p_body.opd`: the second
+  one ran with the first one's art and animations, so its swing motion had no animation and ended at once. Each seat's
+  body sprite now has a name of its own (`chost13/p_ch13.opd`, Soma's `ch14/p_ch14.opd`); mods still carry it as
+  `chost/p_body.opd` (or `ch/p_body.opd`). Found in the game; the fix needs the game re-check.
+- Character host (Soma): **a Soma host character's body sprite is loaded from its own package.** Stock Soma is a
+  base-game character, so his module tells the game to open his body sprite and voice banks from the game disc; a Soma
+  host's body is in its package, so it was never found and its swing ended after one frame (seen at seat 14 once each
+  seat's body had its own name). The host build now points that one vtable entry (147) at the module's own "yes"
+  answer, as Simon's already is (a new generic `vtable_word` template patch). The character file's model folder now
+  names the seat's body (`ch14/p_ch14`, `chost13/p_ch13`), so the character-select preview finds it too. Every placed
+  Soma host is built again at the next Start. Needs the game re-check.
+- Mod Loader (character host): **a host character's weapon is drawn** (the Simon host's whip chain, Soma's starting
+  sword, the host Nathan's Hunter Whip). The game loads a DLC weapon row's sprite only from the package that owns the
+  row, and a host character's package owns its own weapon row but had none of the art. The package now gets the
+  weapon's sprite, page and palette copied from your own game (Simon's from his DLC, Soma's from the base game, after
+  a version check); the mod carries none of them. A package file that is a byte-for-byte copy of the game's own or an
+  official DLC's file is no longer refused as a clash. Needs the game re-check.
+- HoD proxy (character host): **fixed: a host character's move that plays a non-looping motion got stuck** (the host
+  Nathan's Tackle stayed forever, sounding its dash cue every frame). The game calls a state's "exit" also when its
+  motion ends; the engine now runs a script's `exit` only when the player is really hurt out of the state, and never
+  enters the state again by itself. Needs the game re-check.
+- HoD proxy (behaviour engine): **fixed: the `jump` modifier barely changed the double jump** (Simon's double jump
+  keeps loading its rise speed while jump is held; the engine now scales that speed for the whole rise). Needs the
+  game re-check.
+- HoD proxy (behaviour engine): **fixed: the `speed` and `jump` modifiers did nothing in game** (the game test found
+  walk speed and jump height unchanged). The engine now applies them around the player's module update (game function
+  82447D40), where walking and jumping happen, instead of around the input pre-update before it. Needs the game
+  re-check.
+- **Soma host characters' named motions now load in the game too** (the HoD proxy takes Soma's 45 free motion
+  numbers from the same template list as the Mod Loader; before, it refused every new Soma motion). Not tried in the
+  game yet.
+- **Character mods: a character on a character host can use its host's weapons and armour** (not checked in the
+  game yet). Characters on the Simon or Soma host had no weapon and couldn't attack: the game only keeps items
+  whose row allows that character, and no game row allows the new character slots. A host character's package now
+  makes its own copy of the host's starting weapon (Simon's whip, Soma's starting weapon) for its slot, with its
+  name in the package's own text, and its mod adds the character to the armour, sub-weapon and soul rows the host
+  character may use. Both follow the slot the character gets at each start. Soma's other weapons stay closed for
+  now (their art has no slot for new characters). Mod makers: `tools/charhost/equipment.py` writes it.
+- **Enemies made from scratch: a projectile set to end on a hit now ends when it hits a player** (checked in the
+  game). Before, it hurt the player and then flew on to the end of its life, because the game tells a projectile
+  it hit a player through a different call than the one the Enemy Maker's projectile code answered. That other call
+  is really the game's own wall and floor contact, so a projectile now ends there only when walls end it. A
+  projectile also asks the game to ignore the enemy that fired it and that enemy's own attacks (a safeguard: in the
+  game the shooter's body never ended its own projectile). Enemies with projectiles that were saved before this get
+  the fix when they are saved again in the Enemy Maker.
+- **Enemies made from scratch: projectiles no longer crash the game at start, and attack boxes that can't reach are
+  pointed out.** A level with an enemy that has its own projectiles crashed the game while it started: the game
+  loads every file in a level's folder whose name contains "dllshot", and the level carried a second copy of the
+  projectile code under such a name. That copy now has another name (levels installed before are fixed when they
+  are installed again). In game the separate attack box works as it should; it only hurts a player standing inside
+  it, and a player is a narrow 8 pixels wide, so the Enemy Maker now warns when a frame's attack box barely
+  overlaps the body: an enemy attacks players already standing against it, and a box starting only at the body's
+  edge misses them.
+- **HoD proxy: a rare hang with Shield Rod is gone.** With Shield Rod on, the spell code could hold its own lock
+  while it waited for the game's collision lock, while another thread held the collision lock and waited for the
+  spell's lock (a hit taken, DEF read or Alucard Shield heal at the same moment): the game froze. Those hooks now
+  wait at most half a millisecond and skip that one read when the lock is busy, and the collision lock itself is
+  never waited on for more than 20 ms (logged as "the collision lock was held 20 ms"), so no such cycle can hang
+  the game. Not tried in the game yet.
+- **Axe Knight copies throw axes in their own colours.** A copy with its own sprites threw axes drawn from the
+  stock Axe Knight's sprite file, so they stayed in the stock colours. The HoD proxy now points each axe the copy
+  throws at the copy's own sprite file before the axe is first drawn (a stock Axe Knight's axes are unchanged). The
+  Dead Warrior fix below is in the HoD proxy too now. Both checked in the game (2026-11-30), and the Enemy Maker
+  no longer warns that an Axe Knight copy's axe stays in the stock colours.
+- **Dead Warrior copies jump the full height beside their own AI.** Its own turn (the skid, animation 2) sets
+  its whole speed every frame, so a `jump` that was in the air during one lost its rise (a `jump 48` reached
+  25-46 px). The vertical part is kept now while the AI's jump is in the air; the skid itself is unchanged. Needs
+  a newer HoD proxy (not tried in the game yet).
+- By Dana (danacrysalis), ported with permission: **Nathan's Tackle is paid once.** The game already checks and
+  takes a Martial Art's MP when it starts the move, and Nathan's code paid it again, so every Tackle cost 30 MP
+  instead of 15. With 15 to 29 MP it took 15 and then didn't dash (the known bug "stops dashing after an MP
+  refusal", also in Dana's original). The game's payment no longer counts as a sub-weapon throw either (no half
+  back with Pluto + Manticore, no extra sub-weapon with Pluto + Serpent). Not tried in the game yet.
+- Idea: Dana (danacrysalis): **Charlotte: triple jump** (version 5). Her air-jump count now stops at 2. If the
+  in-water flag changed between the game's jump check and the jump itself, the count could reach 3 (harmless:
+  "below 2" still refused a jump, and landing reset it). Not tried in the game yet, so its builds show "not yet
+  tested".
+- **Mod Loader: Cancel for a Start that waits for a build.** A "Cancel the waiting start" button appears next to Start while it waits for a host library build; the wait is called off and the game is not started. A Start may now wait up to 3 hours (it was 90 minutes) for the first CotM enemies build.
+- **Mod Loader: a failed Install tells the save's music note too.** The note about music the save still remembers was added after the error text and lost; it is now part of the message.
+- **Mod Loader: "to update" after a replaced export** also shows for chapters installed before pack hashes existed.
+- **Mod Loader: a package with its own item icon sheets is noted** (it hides the base-sheet icons mods add), the Settings folder box says what the content folder is (the folder that holds a 0000000000000000 folder), and the pane headers wrap in windows under 650 px wide.
+- **Mod Loader: a broken install that still has its host library placed can be turned on** (the check no longer refuses it for missing tool code the library no longer needs); resource recipe outputs made before the seat-aware change are not reused (`resrecipes.VERSION` 2); in a mixed start the plain mods' files on disk no longer change when a mod held off in the real check would turn on with the others off.
+- **Music previews are made once ffmpeg exists.** Tracks and converted packs made while ffmpeg was missing had "no
+  preview" for good. Getting ffmpeg (or setting its path) in the Music tab now builds the missing previews of XMA
+  library tracks and of a pack's carried tracks. The pack warning says why ("ffmpeg is missing or could not decode
+  them"), names up to three tracks and counts the rest.
+- **Music packs: an edited pack reaches the game.** A track's loop and volume edited in the Music tab go into the
+  exported pack, but once the pack was installed the Mod Loader only offered Take out, so the game kept the
+  copy installed before. The Mod Loader now marks an installed pack whose file was made again ("changed since
+  it was installed") and offers **Update**, which puts the new version in at the same package number. Dropping
+  a new version of a pack already in the list replaces the loader's copy instead of adding a second entry
+  whose music would clash. Not tried in the game yet.
+- **XMA import without ffmpeg says so.** The Level Editor's Music dialog told nothing and Play was silent; it now
+  says the track has no preview here and still plays in the game, and a too-large track keeps that note beside the
+  size warning.
+- **Play waits for a game mod's build** (its files or host library being made) for up to 10 minutes, as the Mod
+  Loader's Start does, instead of refusing at once.
+- **Play skips the game mods' package sync when nothing changed** (it ran on every Play while any mod had packages).
+- **The save backups** the Mod Loader and Install make before changing a chapter's music keep the newest 20.
+- **Enemy Maker leftovers.** The level check now warns ahead of time that a from-scratch enemy drawn from a base
+  game or DLC enemy's pictures needs that game or DLC installed on every player's PC (an error when it is missing
+  here). The Mod Loader's game folder is now used when it redraws such an enemy's pictures on install (it looked
+  only at the editor's game). On native Linux the game's process is found again (the system cuts process names
+  to 15 characters). On an Ectoplasm copy, a colour set on one of the blob's two alternating palette rows (7, 8)
+  is set on the other too (a look in the game is still to check).
+- **Level identity follow-ups.** "It's the same level" (the answer to *Is this a copy?*) is now kept by the
+  level's uuid, not by file names, so renaming one of the two files no longer asks again or splits them. A draft
+  restored after a crash now gets the *Is this a copy?* question too. **Save as copy** removes the kept draft of
+  the original (its changes went into the copy). A chapter file whose manifest leaves out the game mods its mod
+  enemies need (a hand-edited `needs_hodmods`) is now refused with a message saying what to add.
+- Closing HoD Tools while the Mod Loader's Start waited for a build (a game mod's native code) lost that Start
+  without a word. The next time you open the Mod Loader it now says that Start was waiting when the tools closed and
+  the game was not started: press Start again (it waits again if the build is still needed).
+- The Skeleton Bomber (Catacombs game mod) threw its bomb from 8 px too low, and measured how near you are from
+  there too (the bomber itself was fixed in 0.5.0). Its module is built again the next time you start with the mod.
+- The Extended collision game mod's thanks to REDRUM (redrum0127) now names the right Discord server, Wrexxial's
+  HarmonyRecomp server (it said HarmonyDecomp). Version 2 of the mod; nothing else changed.
+- The Mod Loader now tells you clearly when installed chapters or music packs need more sound memory than the
+  game has: a warning bar at the top names them, with a button that turns the Bigger sound memory game mod on at
+  the size they need (or sets it to that size). It also asks right after an Install that put such a chapter in,
+  and before Start the game. Chapter rows show whether their music's need is met. The sound memory estimate under
+  the packages is no longer grey and easy to miss.
+- **Legion copies with "only my AI"**: their corpse parts could be broken, but nothing fell off and the core never
+  opened, while the copy kept sending dead men. That mode skipped Legion's own code that breaks the parts off; the
+  AI engine now calls it. Tried in game: the parts fall and the core opens. The AI engine changed, so every cloned
+  enemy's modules need Build modules again (the Enemy Maker flags them).
+- The level check no longer says a clone of Legion, Beelzebub, R. The Count or Ryukotsuki crashes beside another of
+  them: clones have their own code address (tried in game: a Legion clone beside a stock Beelzebub). Variants still
+  count.
+
+### For developers
+- **WASM compiled tier: wamrc builds, and the offline benchmark is in** (`tools/wasmtier_bench`, dev only). WAMR
+  2.4.6's `wamrc` builds from source against the tools' own LLVM 20 (60.5 MB, 23 MB zipped). On the benchmark mod's
+  compute work, WAMR's AOT tier with gas runs 6.7-17x faster than wasm3 offline; host calls are a little slower.
+  Nothing ships yet: the in-game benchmark and boot checks come after the proxy's AOT runtime (plan
+  WASM_LOADTIME_COMPILE.md §9, which also names a needed patch for loading AOT code on Windows).
+- **HoD proxy: the compiled Glyphs, Shield Rod and Familiars are gone (K7 C1-C3).** Their side-by-side game checks
+  passed and the built-in mods run as behaviour scripts (Mod Loader 08b5594), so `glyphs.h`, `shieldrod.h` and
+  `familiars.h` and their rows and thunks are deleted; every generic call they had moved earlier stays (A1).
+  Nathan's port stays until H6. A Start that still names one of them is logged and ignored. The proxy that ships
+  these mods needs the behaviour engine: the tools' release build (`tools\hodproxy\build.cmd`) doesn't compile it
+  yet. Boot DLL `work\behaviour_dev\out\k7_retired_proxy`; not yet tried in game.
+- **Familiars (Lua): a test switch for the Sword Brothers check.** The proof's settings key `debug_no_wheel_strikes`
+  (true or 1; default off) lets the wheel play but makes no strikes, so a game check can tell the wheel's hits from
+  the other hits in the run. Offline tests cover it.
+- **Familiars (Lua): Sword Brothers strikes go out at once, as the compiled ones** (K7 C3). Runner 9's penned check
+  showed the Lua wheel about one hit short per enemy (near enemy 7 vs 8) with the same damage per hit. Its strikes
+  carried their enemy as a target, which makes the engine wait for the next update before trying them; a strike aimed
+  at a box found when it is released now goes without a target and is submitted at once. Per-sword keys (plan G10)
+  are not needed. Offline check: every wheel strike is made at once at its enemy's box. A re-check in game confirms it.
+- **HoD proxy: a scripted enemy's shots no longer crash the game when they end** (the scripted CotM build crashed
+  about 6 s in). The proxy gave each declared module a copy of its vtable 309 slots long, as enemies' are, but shot
+  modules' vtables are 356: the game deletes a shot through slot 355, which read the next declaration's copy (still 0:
+  a call to nothing). The templates now carry their vtable length (`vt_slots`: enemies 309, the shot templates 356),
+  shot copies cover all of it in blocks of their own, and a vtable that looks longer than its copy gets no copy (one
+  log line; the object keeps its own). Checked on the real modules: each vtable ends exactly there. Not yet tried in game.
+- **Glyph proofs claim their glyph** (K7 C1: the `glyphs-behaviour` package played the cast but nothing happened). As a
+  package, the Mod Loader adds each glyph item's row pre-claimed "refuse", and only the mod's own `hod.claim_skill`
+  upgrades it; `proof-refectio`, `proof-arma-custos` and `proof-refectio-wasm` never claimed, so the cast was refused
+  before their handlers. They now claim it at load ("handled", no MP cost); their handlers run as the cast's
+  notification. Shield Rod's and Familiars' proofs have no cast handler and need nothing. Dev packages rebuilt; an
+  offline test reproduces the package case.
+- **CotM enemies: a scripted dev build for the side-by-side check** (`make_hodmods.py --only cotm-enemies --cotm-scripted`, version 4, never shipped or committed). It is the mod without compiled code: the behaviour scripts with their old options as field lines (spec v0.30), the souls 116-118 and the Lightning Orb as `item_slots` items at exactly those indexes (the Mod Loader gives an item the index its own mod pins, `itemslots.PINS`), and plain `module-clone` recipes for all ten modules in the kit package and the enemy kit (Cerberus without its slot-103 word). A mod with an `enemy_kit` may now have both packages and `item_slots`. The default build is unchanged, byte for byte in its manifest. Tests: `hodlib/test_cotm_enemies_mod.py`, `modloader/test_itemslots.py`, `hodlib/test_modpackage.py`.
+- **HoD proxy: host character Shanoa** (template `host:shanoa`, 79dd068): `gen_charhost.py` lists her (five templates),
+  with a new optional template fact `slot_accept`: what the script-state slots' vtable copy answers to a native attack
+  request. Her slot donor (state 38) answers yes, the other templates' donors no, so hers points at her own "no"
+  (rva 0x1CC48, checked in her image and in each seat's clone; a seat whose code differs is refused). Boot DLL
+  `work\behaviour_dev\out\hosts5_proxy`. Not yet tried in game.
+- **Behaviour mods: a `held` rule's phase field is data (audit A5).** A host character's `held` rules no longer write
+  ctrl +612 (2 while held, 3 at the release) for every character; a rule writes a phase only when it names one:
+  `"phase": {"field": "<a ctrl i32/u32 field of the host template>", "held": n, "release": n}` (Nathan's would be
+  `attack_phase`, 2 / 3). The game toggles +612 itself during the spin (runner 7), so the spin doesn't need it. Spec
+  addendum at the end of BEHAVIOUR_API_SPEC.md; harness `test_charhost` 116. The Mod Loader's `behaviourmod.py` must
+  accept the optional `phase` key before a package can name it (owed). Boot DLL `work\behaviour_dev\out\a5_hosts_proxy`.
+- **HoD proxy: host characters Maria and Charlotte** (templates `host:maria`, `host:charlotte` from the character-host
+  sessions' JSON, 7c9257d / 03938f6): `gen_charhost.py` lists them with their code fingerprints (constructor, TryHurt,
+  no-floor; Charlotte's attack-state start-motion function too) and `charhost_templates.h` is regenerated (four
+  templates; `attack_phase` in each). Boot DLL `work\behaviour_dev\out\hosts_heldfix3d_proxy`. Not yet tried in game.
+- **Behaviour mods: `hod.body_override` palettes work** (runner 7: the Speed Boots aura showed nothing). The proxy
+  applied a palette only below the highest row the game itself drew on that body this stage, so with Soma always on
+  row 0 every palette from 1 up was dropped silently. Any row 0-255 now applies (a player's .col bank has 256 rows;
+  rows past a character's costumes may draw black). Remapped frames still go only to frames the game drew on that body
+  this stage (no frame count is known in memory). A value the draw can't use is logged (first time, then at powers of
+  two). Spec: `draw_body`'s return value is ignored by design; only `body_override` changes the draw. Not yet tried in game.
+- **HoD proxy: host characters' vtable words really change now (held-spin fix 3).** The runtime maps a module's image
+  read-only, and the proxy's guest store swallowed the fault, so the clone's setState word stayed stock and the held
+  spin never ran (runner 7: the page's protection was PAGE_READONLY; with the word written by hand the spin worked).
+  `hubcore::wr_image` makes the word's page writable for that store, puts the protection back and reads it back; used
+  for the setState word (install and per-update re-install), the martial-query word and the voice cue word. A write
+  that still fails is logged. Harness `test_charhost` 110 (a read-only page case). Not yet re-tried in game.
+- **HoD proxy: K7 prepared (the compiled ports' retirements, C1-C4).** A dev build with `-DHOD_RETIRED_GLYPHS`,
+  `_SHIELDROD`, `_FAMILIARS` or `_NATHAN` leaves that port out (its include, rows and thunks); each alone, C1, C1+C2,
+  C1-C3 and all four build. Found on the way and fixed: `shieldrod.h` called the settings reader through `glyphs.h`'s
+  re-exports, and `features.h` / `familiars.h` got `gamecore.h`, `bh_gamefacts.h` and `bh_art.h` only through the
+  ports' includes, so deleting `glyphs.h` (C1) would have broken the build. The default build is unchanged (every
+  PE section byte-identical). Each port is still deleted only after its side-by-side game check passes.
+- **HoD proxy: a shot-module pool for any mod** (the Mod Loader's A1/A2 "proxy follow-up"; not tried in the game yet).
+  `hodmods\modules.txt` shot lines take names of 1-24 letters or digits (`dll/shot/dllshot<name>.dll`, was 3-12); a
+  clone line may name its clone slot as a fourth field (`|0x8XX00000`, one of the 32 slots); one module name offered
+  by two different lines, or one slot by two modules, registers none of them (no list-order winner); at most 32 shot
+  modules. New marks `hodshotmodules 3` (the tools write the slot field only when it is there: older proxies refuse
+  such a line) and `hodshotpool 32`; `hodshotmodules 2` and `cotm` stay. Rules in `tools/hodproxy/modlines.h`, test
+  `tools/hodproxy/test_modlines.cpp` (29). Boot DLL `work\behaviour_dev\out\shotpool_proxy\dxgi.dll`.
+- **HoD proxy: held rules, second fix (the spin still played as a tap):** the setState word is read back after it is
+  written (the install line shows the read-back) and checked at every update of the seat's player: a word that reads
+  the stock function again (the module image written again after the set-up) is re-installed and logged; any other
+  value is logged once and the rules are off. The thunk logs its first call after each install and each of its silent
+  exits once (no stock function known, not this machine's player, no rules), so a failing spin shows why in
+  hodproxy.log.
+- **HoD proxy: field lines replace the compiled CotM enemy options (spec v0.30, audit A2):** a mod's enemy writes its
+  own numbers as `field <id> <moment>[:before|:after] <name> <op> [value]` lines (moments setup, activate, died,
+  death_start, death_beside, after_think; ops set, or, clear, copy), checked against the generated template table
+  (`tools/enemyhost/templates/*.json` -> `behaviour/bh_enemy_templates.h`, new parser `behaviour/bh_fields.h`) and
+  written by one function at each moment. The options `poison_touch`, `floor_walker`, `no_collision_dying`,
+  `hide_layers` and `no_corpses` are refused by the proxy now (the Mod Loader translates them for one release); the
+  Bat sync is `bat.json`'s own line and the shot ends are the templates' recipes. Small writes are checked byte-exact,
+  so `floor_walker`'s settings, `no_collision_dying`, `sprite.ground` and the hit absorb now really write (they never
+  did in the game since CotM part F). A template matches only when the clone's think and its code words are the
+  template's. `e.<name>`, `s.<name>`, `hod.get` and WASM `get_num` (now also for enemies and shots) read the
+  catalogued fields; `s.state`, `s.dir`, `s.wall_left`, `s.wall_right` keep their names. Mark `hodfields 1`. The
+  golden test (8 recorded files) passes on the new code.
+- Mod Loader (audit A8): a mod's description says what its art is without the optional ROM in the mod's own words
+  (rom-sprite's fallback `note`, `resrecipes.fallback_note`), not from a table of glyph names in the loader; with no
+  note, "the mod's own art".
+- **Dev-only behaviour twins of Glyphs and Shield Rod (plan K7 C1/C2):** `tools/make_dev_behaviour_mods.py` writes
+  `work/my_hodmods/glyphs-behaviour.hodmod` (Refectio and Arma Custos as the Lua proofs) and
+  `shield-rod-behaviour.hodmod` from `tools/modloader/builtin/<id>/mod.json`: the built-in mod's items (new UUIDs),
+  chests, resources and rom-sprite art, the compiled features' settings as the data file, `needs` behaviour. They are
+  for the side-by-side game checks that retire `glyphs.h` / `shieldrod.h`. Not shipped. Shield Rod's `spells.bin` is a
+  behaviour bin made at each start by the compiled feature's own `shield-rod.dat` recipe. Test `tools/modloader/test_dev_behaviour_mods.py`.
+- **Behaviour mods: enemy field lines (spec v0.30, audit A5).** An enemy's `"fields"` (up to 32 lines
+  `"<moment>[:before|:after] <name> <op> [<value>]"`) are checked against the HoD proxy's generated enemy catalogue
+  (`tools/enemyhost/catalogue.json`: field names, types, element counts, array ranges, ops, moments), and the
+  template names for `base` come from it too, no longer a list in the loader. The five old options (`poison_touch`,
+  `floor_walker`, `no_collision_dying`, `no_corpses`, `hide_layers`) still work for one release: they become their
+  field lines (spec v0.30 F, logged). The loader writes `field` lines only for a HoD proxy that carries `hodfields 1`.
+  For an older proxy it writes today's option lines, and a mod with its own `fields` can't be turned on. Both release
+  kinds now ship `tools/enemyhost`.
+- **One command runs every in-page browser suite:** `tools/run_suites.py [name words] [--timeout S] [--list]` starts the
+  Level Editor server and headless Edge on free ports, runs each `tools/editor/static/tests/*.js` (plus
+  `musicpacks_api.py` and `test_modview_page.py`), prints pass/fail per suite, skips the suites that need the
+  player's game files when `paths.json` has none, stops what it started by PID, exits 1 on any failure and writes
+  `work/suite_report.txt`.
+- **The four suites it found failing pass again** (no editor bug among them): `full` answers the keep-or-renew-UUID
+  question a save of a saved level asks since that came in; `gimfields` tests "a newer editor's format is kept" with
+  `levelFormat() + 1` (format 9 is this editor's own now); `collnames` follows the collision shapes change (boxes
+  carry x0/x1, Extended collision's blocks are listed under Shapes, one heading per shape mod); `musictab`'s previews
+  run because the runner starts Edge with autoplay allowed (muted). The runner also deletes the files a suite lists
+  as created (`full` refused its next run over its own `full_test` level).
+- **Item slots: an item can name the official package its table goes in** (`"package": N` on an `item_slots`
+  entry, ITEM_SLOTS_SPEC.md §5), for items with files of their own next to their row (a DLC weapon's sprite is looked
+  up in the package of its row). That package must be able to hold the table, else the mod can't be on; two items of
+  one table naming different packages keep their mods off. Shield Rod uses it and left `itemslots.PINS` (its old pin
+  is taken over, audit A3); the shield-rod mod builds a weapon item instead of its own `weaponset_dlc02.dat` and text.
+- HoD proxy (Familiars G6, G7, G7b/A4, G8; not tried in the game yet): behaviour scripts can ask whether a player
+  is poisoned, cursed or stoned (`hod.has_status`) and cure it the way the Remedy item does (`hod.cure_status`, at the
+  player's next drain, only a status the player has); make the skill object the game's factory would make for their
+  player, without a cast pose or MP (`hod.cast_skill{player, kind, index, level, x, y, dir}`, only from that player's
+  own update); send the game's soul-steal orb from an enemy to their player (`hod.soul_orb`); and ask whether any
+  handle's object still exists in the game (`hod.exists`). `hod.skill_power` and `hod.add_mastery` now take every cast
+  kind, from the game's own cast-kind table (read from the exe: weapon, subweapon, soul, dark_magic, spell, glyph,
+  spirit, beast, weapon_skill, martial_art, union; the new names are in `hod.cast_kinds`; `add_mastery` only for the
+  kinds the game counts mastery for). Fixed: the handle `hod.spawn_shot` returned went stale at the next frame (the
+  shot's own spawn event replaced it); it is kept now, as are `cast_skill`'s and `soul_orb`'s. WASM imports
+  `has_status`, `cure_status`, `cast_skill`, `soul_orb`, `exists` (wasmcheck updated).
+- Familiars as a Lua behaviour mod, first part (offline only; not tried in the game yet, the compiled feature
+  stays on): `tools/hodproxy/behaviour/proof/proof-familiars/` re-creates Dana's Familiars (familiars.h) from a
+  script and data: all five follow and draw (Alucard's own body sprite, depth 40000, list 5), the four fighters
+  target and strike, Sword Brothers with its combo, MP and online announce, copies from the save, soul steal; it uses only
+  built engine calls (G1, G2, G9, G3, G5, G11). Still stubs, marked TODO in the script: the Faerie's status cure
+  (G6), her Heal object and fallback (G7, G7b), the soul orb's look (G8), per-sword repeat keys (G10).
+  `offline/engine.cmd` runs it in the real engine against a mock game (105 checks: power, angles, sword poses and
+  the Faerie's animation steps against familiars.h's formulas and the art recipe's own frame map, draws, strikes,
+  combo, wheel budget under 100,000 Lua instructions a frame at 15 fps) and checks its behaviour block and calls
+  with the Mod Loader's rules. The new calls are listed in HODMOD_REFERENCE_FOR_AI.md 10.3.
+- Familiars as a Lua behaviour mod, second part (offline only; not tried in the game yet, the compiled feature stays
+  on): the Faerie now cures poison, curse and stone (`hod.has_status`, `hod.cure_status`) and casts Charlotte's Heal
+  (`hod.cast_skill`), with the skill's power through the game's recovery when no Heal object is made
+  (`hod.skill_power`); the Ghost's soul steal sends the game's orb and heals when it arrives (`hod.soul_orb`,
+  `hod.exists`; at most 180 ticks). Only the per-sword repeat keys (G10) are left, decided at the first game check.
+  `offline/engine.cmd`: 136 checks. `make_hodmods.py --familiars-lua` (or `FAMILIARS_LUA = True`) builds a dev-only
+  test build of the Familiars mod with the script in place of the compiled feature, for the side-by-side game check;
+  the default build is unchanged. HODMOD_REFERENCE_FOR_AI.md 10.3 lists the five calls and the new `hod.cast_kinds`
+  names.
+- **Resource recipes: `module-clone`, one clone of an official DLC module for any mod** (audit A2; not tried in the
+  game yet). Params name the template, the clone's name and slot, and what changes by name only: the template's own
+  strings (`strings`) and its one-number code words (`set`, e.g. a shot's `shot_id`, a soul's `soul_id`), from
+  template data in `moduleclone.TEMPLATE_STRINGS` / `TEMPLATE_WORDS` (`moduleclone.clone_spec`). All ten CotM enemy
+  modules come out byte for byte the same from such params (their compiled port's Cerberus word aside). Enemy clones
+  go in the enemy kit, shot clones in a package's `dll/shot/`; the old `cotm-enemy-modules` / `cotm-kit-modules` kinds
+  still work.
+- HoD proxy (spec v0.30 A2, first piece; nothing in the proxy uses it yet): the DLC enemy and shot module templates
+  are data now. `tools/enemyhost/templates/*.json` (the base catalogues `enemy.json` and `shot.json`, and `bat`,
+  `legion`, `legion_body`, `zombie_soul`: think rva and its 8 code words, hit flag, allocator, "end now" slot, named
+  fields behind pointers and arrays, the Bat's own sync line, the shot end/die recipes, zombie_soul's `dir` sign) go
+  through `tools/hodproxy/gen_enemy_templates.py` (fingerprints checked in the recompiled modules when they are in the
+  checkout; `--check` in run_all) into `behaviour/bh_enemy_templates.h` (plain tables, lines pre-parsed) and
+  `tools/enemyhost/catalogue.json` (names, types, counts, array sizes, kinds, recipes, signs: what the Mod Loader
+  validates `fields` against). The golden "writes per moment" of the old enemy options are recorded
+  (`work/behaviour_dev/test_bh_fields_golden.cpp`, `golden/a2_*.txt`, the thunks copied verbatim out of features.h by
+  `extract_features.py`; 8 fixtures) before that code is replaced. Found while recording: the proxy's `block_ok` refuses
+  fewer than 4 or more than 4096 bytes, so `floor_walker`, `no_collision_dying` and the hit absorb never wrote in the
+  game; the field lines will (the Skeleton Bomber walks floors for the first time after the rest of A2).
+- **Item slots: a mod can move an item off the loader's pin list** (`itemslots.PINS`, audit A3). An item_slots item
+  whose mod pinned its tested index before takes that index over (until then the registry keeps the dropped pin's
+  index held, never given to another item), and the save remap files the save's pin entry under the item
+  (`former_pins` in item_slots.json, `saveremap.rename`), so saves keep the item. No mod uses it yet: Shield Rod and
+  the CotM enemies switch next.
+- HoD proxy (Familiars G3, G5, G11; not tried in the game yet): behaviour scripts can list the enemy hurt boxes the
+  game registered in the last 100 ms (`hod.enemy_boxes{x, y, hw, hh [, enemy]}`: bounds, rect/circle/quad, the guard
+  bit and a body-part number, nearest first, up to 64; as the compiled familiars' cache), read how many copies of an
+  item this machine's save holds (`hod.owned(p, item)` or `(p, kind, index)`), and aim a strike at an enemy
+  (`target = e, min_y = n` on `hod.strike`: at each of the game's collision steps the strike re-centres on that
+  enemy's nearest box and lands, or waits up to its life, as the compiled familiars' contact hits). WASM:
+  `enemy_boxes`, `owned`, `strike_target`. The box table (`behaviour/bh_boxes.h`) is filled only for mods that use it.
+  Spec: "Familiars G3, G5, G11" at the end of BEHAVIOUR_API_SPEC.md; tests in test_bh_game (550).
+- HoD proxy (Familiars G1, G2, G9; not tried in the game yet): behaviour scripts can draw frames of a player's own
+  body sprite file (`hod.body_sprite(p)`, as the compiled familiars draw the frames appended to Alucard's file; no
+  resource swap, a frame past the file's count draws nothing), read `p.body.frame` (the frame the game drew last) and
+  `p.character` (the character id, host seats included), and place a draw with `depth` and `list` on `hod.draw` /
+  `hod.draw_quads` (never below the body's own; lists 0-6). WASM: `body_sprite`, `draw_placed`, `draw_quads_placed`.
+  The global `tick` handler (p == nil) was checked offline to run once per 1/60 s of frame time. Spec: "Familiars G1,
+  G2, G9" at the end of BEHAVIOUR_API_SPEC.md; tests `test_body_art` / `test_body_wasm` in test_bh_game (510).
+- HoD proxy (audit A1, A3): the generic helpers the engine shares moved out of the Glyphs and Shield Rod ports,
+  unchanged: guest memory, objects, settings reader and base-game addresses to `gamecore.h` (`gc::`), the sprite
+  loader and draw to `behaviour/bh_art.h`, colliders, stage size, player list, sound and bank functions to
+  `behaviour/bh_gamefacts.h`. The engine includes no mod port for them any more (K7 can delete a port). The
+  modules.txt shot rule is generic for 3-12 character names (`dll/shot/dllshot<name>.dll`), the seven Catacombs names
+  are no longer listed in the proxy, and the proxy logs the new mark `hodshotmodules 2` (`hodshotmodules cotm` stays
+  one release).
+- HoD proxy (engine kinds K2-K4, spec v0.28): `collshapes.h` is table driven: per-shape `mode/top/bottom/left/right/
+  standin` tables built at boot from `HOD_FEATURE_DATA\kinds\collision_shapes.txt` (v1 bodies refused otherwise), one
+  immutable code table per stage (`room_row` -> `slot[row][code]`), published at the stage enter by the stage's name
+  (game state +0xFC3, Survival index 0: what `sub_82593438` picks in the next update, before the stage loads). Log
+  lines `kinds: collision_shapes on (stage <name>: N shapes from <mods>)` / `off (<why>)` / `kinds: warning: ...`;
+  mark `hodkinds 1`. Hub rows `gimmick-tags` (table-driven `hiddenwarp.h`, `kinds\gimmick_tags.txt`) and `menu-icons`
+  (`cardicon.h`, `kinds\menu_icons.txt`, per-character frames; `card-icon.txt` still read with `card-icon`).
+  `hidden-warp` and `HOD_COLLSHAPES=1` stay one release with ELEF's tags and six blocks. Tests:
+  `test_collshapes.py` 55 (golden: the old six-block ports, frozen in `test_collshapes_ref.h`, equal the table ports
+  with ELEF's six markup entries bit for bit, 1.6M comparisons plus object paths; per room, override bytes, the
+  shared vector file `collision_shape_vectors.json` byte for byte, each kind against the spec table, a kinds.py-written file, 33 parser refusals).
+- HoD proxy (character host, spec v0.29): **a named motion's `"loop"` now applies** (true loops, false plays once),
+  a script state can have an optional `motion_end(p)` handler, and a host character's `characters.json` entry can
+  give `"held"` rules: a native attack kept going while its button is held, with its own motion (the generic form of
+  Dana's hold-to-spin; the host Nathan's held whip spin is two such rules). A script state entered straight over
+  another one now runs the first one's `exit`. The proxy log names each feature's hooked rows (`features: rows of
+  ...`). Offline only; the Mod Loader must pass the `held` key.
+- wasm3 (behaviour engine): a WebAssembly divide or remainder now costs 900 gas units (20 adds) instead of
+  upstream's 36,000 (800 adds), which allowed only about 2,500 divides per handler.
+- HoD proxy (behaviour engine, CotM plan part E): **scripted enemies and shots can set their sprites**
+  (`hod.enemy_sprite`, `hod.shot_sprite`), start a boss fight's music (`hod.enemy_boss_start`), and let the template's
+  own death run beside a death sequence (`dying` answers `template = "beside"`, with the new option
+  `own_shots_only`), so a scripted Cerberus brings the chest at once. Also enemy fields `on_floor` / `wall_left` /
+  `wall_right`, shot fields `state` / `wall_left` / `wall_right`, `hod.shot_end(s, "die")` and `hod.shot_mode`. The
+  proxy keeps a Bat-template enemy's sprite in step when its think is the script's. Offline only.
+- HoD proxy (behaviour engine, CotM plan part D2): **behaviour scripts can run the souls' and spells' shots**. A
+  `shot` line now also covers shots the game's skill factory makes (the CotM souls, the Lightning Orb), with a new
+  shot template `zombie_soul`. New for scripts: `s.owner` (the casting player too), `s.level`, `s.struck`, `s.dir`,
+  `s.ends`, `hod.shot_place`, `hod.shot_keep` (a hit doesn't end the shot), `hod.shot_end` for `zombie_soul`, and
+  `hod.spawn_shot` (a shot owned by the caster, as the orb's bolt pieces). Offline only; the game checks are listed in
+  `COTM_ENEMIES_BEHAVIOUR_PLAN.md` D2.
+- HoD proxy (feature hub): **room for 256 hooked game functions** (was 64; the hooks every feature lists now name 64
+  distinct functions, so the next one would have turned the whole hub off). The offline hub test boots 200 hooks and
+  checks that 257 turn the hub off cleanly.
+- HoD proxy (behaviour engine): **`character <name> <seat> <template>` lines** in a mod's behaviour.txt (spec v0.23 B)
+  are read (before, any such line refused the mod). A seat 12-15 is one mod's; that mod's skill claims reach only
+  players whose character id is one of its seats, read from the player module's id function (`li r3,N; blr`, never
+  called); other players get only its added rows' defaults. `hod.character` and `filter = {character}` come with H5.
+- Character slots: **any official player module can be a seat's template**, not only Simon's (Nathan's clone).
+  `xexclone.official_clone` unpacks a retail (encrypted, compressed) module with hodxex.exe and rebases it to a seat's
+  base; `enemyclone.clone` takes a `max_image` (None: no limit) because Alucard's image (0x90000) is larger than an
+  enemy clone slot, and the seat slot is checked by `playermodule.placement` instead. `playermodule.find_id_vtable`
+  finds the module's player vtable, the one whose entries 143/144 point at a `li r3,<id>; blr` (Soma 0x2E50 id 1,
+  Alucard 0x2DA0 id 2, Jonathan 0x2E18 id 3, Shanoa 0x2D50 id 6, Charlotte 0x2EA0 id 7, Axe Armor 0x26C0 id 16, Simon
+  and Nathan's clone 0x28E8); exactly one must match or it refuses. `playerhost.build(id_vtable=)` passes it on. A
+  seat-13 host library built from Alucard's module (id 2 -> 13, call table inside seat 13's slot) in 24 s offline;
+  the game check (G2) is still owed. Tests: `test_playerhost.py` (official_templates).
+- Character host: **Simon's template data** (`tools/charhost/templates/simon.json`, piece H2 of
+  CHARACTER_HOST_DESIGN §12), the `host:simon` catalogue entries the HoD proxy's engine and the host build will read:
+  the module and def with their shas, the per-seat patches (id, body sprite, voice banks, damage cue) with their stock
+  bytes and room, the controller and movement fields, 16 script-state slots (37 and 38-52, one `state_replace` of
+  state 37), the `native_off` groups, the martial-art `command`, the motion table and the native state hooks. Every
+  function is fingerprinted with the engine's own `code_sig` (lis immediates masked), so one entry holds in every
+  seat's clone. `tools/charhost/template.py` checks the schema, and the bytes against the installed module. Tests:
+  `test_template.py` (114 checks, with a seat-13 clone and the engine's own signature). Not tried in the game yet: the
+  owed runtime checks C1-C9 are listed in the template.
+- Character host: **the host build** (piece H3 of CHARACTER_HOST_DESIGN §12). `tools/charhost/build.py` makes a
+  seat's host module from the player's own copy of the template's module (Simon's dllSimon.dll, DLC 15): checked by
+  its sha, unpacked and rebased to the seat's base, checked against the template, then only the template's
+  fixed-length data patches (id `li r3,<seat>`, body sprite, voice banks, damage cue at their per-seat names), each
+  refused when its stock bytes differ, and checked again; no code of ours in it. One build per (seat, template) serves
+  every markup character: the cache key is the template, its module's sha, the seat and the tools' build code.
+  `playerhost` gains the character host side: `hosts_of_mod` (the manifest's `characters` + `behaviour.characters`
+  hosts), `ensure_host`/`pending_host` (background build, cached with its clone), `place_host` (the clone becomes
+  the package's `data/player/dllTest<seat>.dll`, its library and description beside it; another seat's host files
+  are taken out, a carried module never) and `status` for host characters (the proxy's seat mark, the template
+  module installed, a seat that already has a player module refused). `enemyproxy` lists a host with its seat's usual
+  modules.txt line and keeps its `host` fields. A real seat-13 Simon host library built offline (call table inside
+  its slot); the game check is owed. Tests: `tools/charhost/test_build.py`.
+- Character host: **Soma's template and host build** (H2 + H3 for Soma, piece H8 of CHARACTER_HOST_DESIGN §12,
+  from SOMA_TEMPLATE_RE.md). `tools/charhost/templates/soma.json` (`host:soma`): the base game's
+  `data/player_dll/dllSoma.dll` (no DLC needed) and record 0 of the 6-record `player_default.def` (the def-clone keeps
+  that one 340-byte record, count 1: the template's new `def.cut`), 13 script-state slots (40-52) through a replaced
+  state 39, the body sprite at `ch<seat>` (its path holds 31 characters), the full 19-character voice bank, the 78
+  voice cue names renamed `VX_SOM_` -> `VX_C<seat>_` in place (new patch kind `string_prefix`), and the `native_off`
+  groups bullet, weapon_x, weapon_y, action_53 and **guardian** (new kind `clear_bits`: ctrl+528 bit 0x80 cleared
+  once after init; `required`, so a mod's Soma character always has it off, since state 39 is the guardian pose).
+  **The id fix (critical):** Soma's id entries 143/144 point at the module's shared `li r3,1; blr`, which 32 other
+  places use (states' accept-attack slots and more); writing the seat's id over it would have changed them all. The
+  template's new `id_stub` patch puts a private `li r3,<seat>; blr` into an unused 2-word gap (rva 0x21468) and points
+  the two vtable words at it, the shared function untouched. Simon's path is unchanged. A guard now refuses to patch
+  any id function that data outside the player vtable refers to (`playermodule.shared_id_refs`; of every official
+  player module only Soma's is shared): `playermodule.patch_id` (also the character-slot path) and the template's
+  image check. `template.default_module` and the Mod Loader's
+  host reader find base-game modules (`data/...` from the game data next to the exe). Seat clones 12-15 build and
+  check offline; the game check (S6) is owed. Tests: `tools/charhost/test_soma.py`.
+- Character host: **Simon's gravity value as measured in the game.** `simon.json`'s `jump_g` (ctrl+708) stock is
+  580.0, not the 313.6 read from the module's constructor (init writes it later), and the game check C5 showed it
+  is gravity: default 580.0, range 145.0-1740.0, tagged game; C5's text now says 580.0 and 1160.0 (2x).
+- Character host: **the compiled program and the Python package ship `tools/charhost`** (`build_exe.py` PACKAGES and
+  DATA `charhost/templates`, `make_package.py` TOOL_DIRS without its tests; `charhost` is now a regular package), so the Mod Loader's host builds and
+  status work outside the checkout. Tests: `test_make_package.py`.
+- Item slots (character slots S8): **fixed items** (`itemslots.FIXED`), built-in items whose index never moves
+  (Nathan's cards, which his compiled module compares by id; soul 101 inside them is reserved, a placeholder in his
+  table), and a **`martial` kind** (martial arts, type 12). The game reads martial arts from the base table only, by
+  its header count, up to index 99; a character's list shows at most 5. The Mod Loader's step appends them to
+  `data/player/martialartsset.dat` and their text to the base banks; Nathan's Tackle (11) and whip rows
+  (weapons 0x91-0x92) are pins (ITEM_SLOTS_SPEC.md §6, §10d). Tests: `tools/modloader/test_itemslots.py`.
+- Mod save data, the Mod Loader's side (docs/research/behaviour_api/MOD_SAVE_DATA_DESIGN.md; §9 items 9-15 are this
+  build's decisions): `tools/hodlib/modstores.py` keeps each behaviour mod's store per game profile next to the game
+  save (`<content root>\hodmods\<uuid32>-SAVES\<profile>\store.json`), so every HoD Tools install that plays the
+  save sees the same mod progress. It reads and checks the store file (header + data, CRC-32), takes the shared
+  `store.lock` for every action and refuses while any game runs, lists stores (with "not installed here", set-aside
+  stores, damaged files and "may belong to another save"), and does View, Export, Import, Clear, Restore, Delete and
+  the remove dialog's "Also delete its save data", each with a backup zip in `hodmods\_backups` first. The start
+  writes `behaviour\stores.txt` and the `uuid` / `store_from` / `debug_store` lines of `behaviour.txt` only for a HoD
+  proxy build that keeps stores (mark `hodstores 1`); a `.hodmod` behaviour block may list `store_from` (up to 4
+  other mods' UUIDs). The Mod Loader uses it at each start, in "Delete" of a game mod ("Also delete its save
+  data?", off unless the player says OK) and in a new "Mod save data…" window under "Clear chapter save data…"
+  (`/api/stores/*`). The proxy's part is still to build, so until then stores are off and nothing is written.
+  Tests: `tools/hodlib/test_modstores.py`.
+- `tools/hodlib/charseats.py`, the character seat registry (docs/research/CHARACTER_SLOTS_DESIGN.md §3, piece S1):
+  new characters get game ids 12-15 (16 is the base game's hidden Axe Armor) at each start, by character UUID. Nathan
+  is pinned to 12 for the next release only. The others go in UUID order, each to its preferred seat when free, else
+  the lowest free one; a mod is seated whole or not at all, so the seats depend only on the set of characters that
+  are on (the same on every PC with that set). It also reads a mod's `characters` block, refuses bad entries (no
+  UUID, seat 16, a pin from a non-built-in mod, one character in two mods), resolves `{"character": uuid, "as":
+  "id" | "bit" | "index" | "base"}` references and writes `identity.json` `numbers.character`. Not wired into
+  the Mod Loader yet (after UUID piece C1). Tests: `tools/hodlib/test_charseats.py`. The documents now say seats
+  12-15, not 12-16 (piece S0).
+- Character slots piece S3, seat-aware recipes (docs/research/CHARACTER_SLOTS_DESIGN.md §3, §8): the `def-clone`
+  recipe takes an optional `seat` (12-15) that writes the id at +0x04 and `Test<seat>` at +0x6C (the module's name);
+  the `nathan-menu-art` kind takes the same `seat` and names its four textures `NN = seat - 1` (Nathan's seat 12
+  gives the same bytes and names as before). A package whose recipes name two different seats is refused, and the
+  seat is part of every build cache key, so a set of seats that comes back is not rebuilt. The module's own id
+  function is piece S4's. Tests: `tools/hodlib/test_seat_recipes.py`.
+- The record of which numbering a save is in (`numbers.json`, UUID piece C2) now sits next to the save, in
+  `<content root>\hodmods\_profiles\<XUID>\`, so every HoD Tools install that plays one save remaps it from the
+  numbering it is really in. An older copy in the Mod Loader's data is moved there once. The start's save check,
+  and Export / Import a save, hold the mod saves' lock: they are refused while a game runs or another install holds
+  it.
+- Character slots piece S6, the save move (docs/research/CHARACTER_SLOTS_DESIGN.md §5): at each start the Mod
+  Loader moves a character's 290 bytes of progress per profile save when its seat (id 12-15) changes holder. The
+  old holder's rows go to its mod's save folder (`<content root>\hodmods\<mod>-SAVES\<XUID>\character_rows.bin`,
+  with a check and the save's item numbers), the new holder's come back with its equipped items and mastery
+  following their item numbers (or start empty), and the selected character goes to Soma when its seat changed.
+  It runs in the same write and backup as the item remap; a damaged rows file refuses the start with the save
+  untouched. Nathan is moved like the others: with him off his progress waits in his mod's folder and comes back
+  byte for byte. Not tried in the game yet. Tests: `tools/hodlib/test_charsave.py`.
+- Character slots: S1's hooks and piece S2 (docs/research/CHARACTER_SLOTS_DESIGN.md §3, §8). A mod's
+  `characters` block (`uuid`, `name`, preferred `seat`, `pin` for built-in characters, and the `package` and `def`
+  recipe that make the character's record) is read by `hodmod.py`; a character reference
+  (`{"character": uuid, "as": ...}`) goes wherever an item reference may, is checked with the seats the mod was made
+  with, and `check(seats=)` resolves it to this start's seat before the item references. The Mod Loader's scan hands
+  out the seats over the mods that are on before their checks: a mod with no seat left, an added mod with a pin or
+  a built-in character's UUID, or one naming a character that has no seat is incompatible, and the scan runs again
+  without mods that turned out not on. A mod's details show its characters' ids; Start writes `identity.json`
+  `numbers.character`. Nathan's mod (version 4) has his entry: his stored character UUID and pin 12.
+  Documented in `docs/HODMOD_REFERENCE_FOR_AI.md` §9.1. Tests: `tools/modloader/test_charslots.py`.
+- `hodmod.merge_settings` merges the card-icon feature for up to five characters (`character_1` ..
+  `character_5`, as the HoD proxy now reads them), not two; `character_1` and `character_2` are still always
+  written. Tests: `tools/hodlib/test_nathan_recipes.py`.
+- `tools/hodlib/identity.py`, the identity core of the UUID design (docs/research/UUID_IDENTITY_DESIGN.md, piece
+  A1): everything creators make will be tracked by a UUID, and names become display text only, so a rename breaks
+  nothing. It has the project namespace, new UUIDs (v4), the one-time migration UUIDs for files made before UUIDs
+  (v5, with fixed name rules), reading and short forms, references, duplicate and same-id checks, and the per-install
+  catalog `loader_data/identity.json` (never drops an entry; safe when several tools save it). Old name ids are read
+  in the next release only (`identity.LEGACY_NAMES`, the user's decision). `identity.py --migrate <file.hodmod>`
+  prints a mod's UUIDs. Tested by `tools/hodlib/test_identity.py`; nothing uses it yet.
+- The Charlotte: triple jump game mod (idea: Dana, danacrysalis) no longer says that everyone playing online
+  together needs it: HoD's online play doesn't need the same mods. Version 4 of the mod; nothing else changed.
+- `publish/publish_snapshot.py` makes the cleaned source snapshot for GitHub: one commit per release, without
+  third-party files and with the Windows user folder replaced. NOTICE.txt now lists Lua 5.4 and wasm3, the
+  behaviour engine's bundled sources.
+- The HoD proxy has the first part of the behaviour engine (mods as Lua scripts and WebAssembly modules): Lua 5.4.9
+  and wasm3 with the spec's limits built in (instruction and gas budgets, a CPU time guard, 16 MB per mod), and the
+  engine's handles, locks and lock-free tables. Only in dev builds for now (-DHOD_FEATURE_BEHAVIOUR=1); it runs only
+  when the Mod Loader sets HOD_BEHAVIOUR, and has no script API or game hooks yet.
+- The behaviour engine checks every WebAssembly module before running it (dev builds only): only WebAssembly 1.0
+  features, functions imported only from `hod`, and at most one memory with a declared maximum of 256 pages (16 MB).
+  Anything else is refused with a reason in the log.
+  It also caps what would make a module slow to load before its limits apply (globals, segments, functions,
+  imports, `local.set`/`local.tee` instructions, and blocks in functions with many locals), so the largest module it accepts loads in well under a second.
+- The behaviour engine loads the mods of a start (dev builds only): the mods HOD_BEHAVIOUR lists, from the Mod
+  Loader's start data (`behaviour\<mod id>\behaviour.txt` and the scripts). A mod that fails to load is turned off
+  with the reason in the log, and the other mods still load. Scripts have their first calls: `hod.log` (and `print`),
+  `hod.on` to register event handlers, `hod.rand`, `hod.rand_int`, `hod.lerp`, `hod.clamp` and `hod.dist`, and
+  WebAssembly modules can import `log`, `rand` and `rand_int`. No game event fires handlers yet.
+- Behaviour mods can read data files (dev builds only): `data <name>` lines in `behaviour.txt` load `<name>.json`
+  (strict JSON, at most 4 MB per mod, nested at most 32 deep, counted in the mod's 16 MB). Lua reads them with
+  `hod.data(name)` as read-only tables; WebAssembly modules import `data`, `data_num`, `data_len`, `data_str` and
+  `data_key`, which copy into the module's own buffer. WebAssembly `log` and the data reads now cost gas, and a mod
+  that fills its 64 KB log still shows in the log why it was turned off.
+- Behaviour mods have timers (dev builds only): `hod.after(s, fn)`, `hod.every(s, fn)` and `hod.cancel(id)` in Lua,
+  and `after`, `every` and `cancel` for WebAssembly modules (the callback is a function of the module). Timers count
+  in 60ths of a second of game ticks, at most 256 per mod; a timer made in a handler that was stopped is dropped, and
+  timers made during a stage end with it. No game tick drives them yet.
+- Behaviour mods can keep state (dev builds only): `hod.vars(h)` is a table of the mod's own per object (players,
+  enemies, actors, shots; at most 64 keys each), and `hod.shared.get/set` passes copies of numbers, strings (up to
+  4 KB) and flat tables between a mod's Lua and WebAssembly scripts (at most 256 keys and 256 KB per mod).
+  WebAssembly modules import `shared_num`, `shared_set_num`, `shared_str`, `shared_set_str` and `shared_del`.
+- Behaviour mods have a debug mode (dev builds only): a `debug 1` line in `behaviour.txt` (the Mod Loader's per-mod
+  switch, still to come) turns on `hod.log("debug", ...)` lines, a 1 MB log instead of 64 KB, and
+  `hod.debug.assert(cond, msg)`, which stops the mod with the message where a check fails. `hod.debug.dump(value)`
+  shows a value safely (tables to 4 levels, handles, data paths), and `hod.debug.on()` says whether debug mode is on.
+  A mod turned off by an error or a stop now logs a traceback (up to 16 lines of `script:line in function`, and the
+  event it was handling). WebAssembly modules import `debug_on` and `debug_assert`.
+- Behaviour mods get their first game events (dev builds only; tried in a stage, where frame, tick and timers ran on time): `stage_start` and
+  `stage_end` when a stage begins and ends, and `frame` and `tick` (60 a second) while it plays, with timers running
+  after each tick. All mods' handlers of an event run as one chain, by `order` and then load order. WebAssembly
+  modules register theirs with the `on` import (these four events for now).
+- Behaviour mods get per-player `frame` and `tick` events (dev builds only; tried in a stage with one player): a handler
+  registered with `filter = {player = true}` runs in each player's own update with that player's handle; with a
+  player handle it runs for that player only. Player handles last for one stage.
+- Behaviour mods get `spawn`, `remove`, `death` and `revive` events (dev builds only, not tried in the game yet): a
+  handler gets the object's handle, and `filter = {kind = "enemy"}` (or "player", "actor", "shot") picks one kind.
+  Enemy deaths come from the game's kill handling; a player's death and revive come from their HP. An object's
+  `hod.vars` go when it is removed.
+- Behaviour mods get the `input` event (dev builds only, not tried in the game yet): before a local player's update
+  acts on this frame's buttons, a handler sees them (held, pressed, released) and may return `{consume = true}`
+  (the player does nothing this frame) or `{buttons = ...}` to replace them.
+- Behaviour mods get `hurt`, `hit`, `mp_gain` and `attack` (dev builds only, not tried in the game yet): `hurt`
+  comes before damage lands on a player or an enemy and can change the amount, cancel a player's hit or strip its
+  status; `hit` comes after an attack landed, with the HP lost; `mp_gain` can change MP gains (`hod.mp_sources`
+  tells hearts, items, hits and regen apart); `attack` can add elements to the player's own weapon hits.
+  `hod.elements` names the element and status bits. `mastery` and `subweapon_cost` are not in yet.
+- Behaviour mods get the rest of the first event list (dev builds only, not tried in the game yet): `before_update`
+  and `after_update` around each player's update; `cast` when a player starts a weapon, subweapon, spell or glyph
+  (answer "refuse" to stop it and get the MP back, or "handled" to let the mod do it instead, with `miss=` for when
+  the handler can't run); `cast_preload`, which can stop a mod skill's resources from loading; `equip` when a slot
+  changes; `anim` when the body's animation or frame changes; `draw_body`, which can change the body's frame or
+  palette or hide it; and `menu` while a menu screen draws (Character Select and the equipment screen by name, the
+  others by number until a game run names them). `hod.cast_kinds` and `hod.menu_screens` name the numbers.
+- Behaviour mods written in WebAssembly can now handle `before_update`, `after_update`, `equip`, `anim`, `menu`,
+  `cast` (returning 0 for native, 1 for handled, 2 for refuse) and `cast_preload` too (dev builds only, not tried in
+  the game yet); a player reaches them as a small number that is never 0.
+- Behaviour mods no longer miss events while busy (dev builds only, not tried in the game yet): a handler that can't
+  run when its event fires, because its mod is still busy on another thread, now runs a little later instead (at the
+  end of that player's update, or of the frame); the engine also has the queue that later actions (spawns, heals and
+  so on) will use, so they run at safe points. `hod.deferred()` tells a script whether such an action would run now
+  or later.
+- Behaviour mods can declare answers that work without running a script (dev builds only, not tried in the game
+  yet): `hod.claim_skill` says what a skill's cast does (handled, refused or native, with an extra MP cost), and
+  `row` lines in `behaviour.txt` reserve a mod's own added skills, which are refused until a script says otherwise
+  and stay refused if the mod stops; `hod.damage_rule` cancels, scales, sets or strips statuses from a player's
+  incoming damage; `hod.attack_rule` adds elements to a player's next swings; `hod.modifier` changes MP gains; and
+  `hod.body_override` changes a player's drawn frames, palette or visibility. `hod.withdraw` removes them. WebAssembly
+  modules have the same calls. When a claim decides a cast, the mod's `cast` handlers are told about it afterwards,
+  and `draw_body` handlers now set the body override instead of answering each draw.
+- Behaviour mods have per-frame budgets (dev builds only, not tried in the game yet): a mod that spends more than
+  its share of one frame for one player (1,000,000 Lua instructions or 4,000,000 WebAssembly operations) is turned
+  off, and when all mods together spend too much in one frame the rest of their handlers wait until the next frame
+  (counted in the log). A mod that is turned off now gives back what it set: its rules, claims, modifiers, body
+  overrides, timers and queued work go (its own added skills stay refused).
+- Behaviour mods report how much of their per-frame budget they use (dev builds only, not tried in the game yet): at
+  the end of each stage the log gets a "budget peak" line per mod and player (the costliest frame as a percentage,
+  and which event or timer cost the most), a "budget warning" line the first time a frame passes 75%, and a "budget
+  over" line when a mod is turned off for it. The Mod Loader can show these as a meter.
+- Behaviour mods can read and help players (dev builds only, not tried in the game yet): a player's HP, max HP,
+  MP, whether it is this machine's player, whether it is alive, its number and its equipment (`p.hp`,
+  `hod.get(p, "equip.0")`); `hod.heal` and `hod.add_mastery` go through the game's own recovery and mastery
+  award (this machine's living players only, at the end of the player's update); `hod.skill_power` asks the
+  game's power formula of a glyph; and `hod.modifier{stat = "str"}` changes a player's STR (attacks and the
+  status screen). First proof: Refectio and Arma Custos remade as Lua mods (tools/hodproxy/behaviour/proof),
+  to compare with the built-in glyph features in the game (their cast art comes next).
+- Behaviour mods can draw (dev builds only, not tried in the game yet): `hod.sprite` names a sprite file the game
+  loads with each stage (one the Mod Loader serves, for example), and a player's own handlers queue `hod.draw`
+  (a frame at a position, with blend, scale, angle, opacity, flip and tint) and `hod.draw_quads` (quads of a
+  frame's texture, for strips and trails), drawn with that player in the game's own sprite draw, before or after
+  its body. `hod.frame_rect` gives a frame's size once the game has drawn it, `hod.sprite_ready` whether the sprite
+  is loaded, and `p.x`, `p.y`, `p.facing`, `p.scale_x` and `p.scale_y` where and how the player is drawn. The Lua
+  Refectio and Arma Custos now draw their cast art (rings, the plume, the flecks, Cerberus's head).
+- Behaviour mods written in WebAssembly can read and help players and draw (dev builds only, not tried in the game
+  yet): `get_num`, `heal`, `add_mastery`, `skill_power`, `sprite`, `sprite_ready`, `frame_rect`, `draw` and
+  `draw_quads`. Third proof: Refectio written in C and built to WebAssembly (proof-refectio-wasm), with its rings
+  and flecks.
+- Behaviour mods tried in the game (dev builds only): Refectio as a Lua mod and as a WebAssembly mod heals exactly
+  like the built-in glyph (level 1: 64.1 HP over 20 ticks, with the game's green numbers) and draws its art, and
+  the Lua Arma Custos gives the same STR bonus. Fixed on the way: `hod.heal` and `hod.add_mastery` refused every
+  player whose object appeared before its first update (all of them, in a real stage), the cast event's level was
+  one too high, and `hod.frame_rect` could learn a flat size from a scaled draw (it now learns only from a draw at
+  scale 1: draw a frame once with `opacity = 0` to learn it unseen). Notes for modders:
+  docs/research/behaviour_api/MODDING_NOTES.md.
+- Behaviour mods get the first calls the Shield Rod needs (dev builds only, not tried in the game yet): the player
+  fields `guard`, `held` and `int`, `hod.players()`, `hod.spend_mp`, `hod.restore_mp`, `hod.floor_push`, `hod.wall` and
+  `hod.stage_size` (also in WebAssembly), `weapon =` on `atk` modifiers (the bonus only for that weapon) and
+  `pivot_x` / `pivot_y` on `hod.draw`. The plan for the rest: docs/research/behaviour_api/SHIELD_ROD_BEHAVIOUR_PLAN.md.
+- Behaviour mods can read binary data files and play sounds (dev builds only, not tried in the game yet): a
+  `bin <name>` line loads `<name>.bin` (up to 32 MB per mod), read with `hod.bytes(name):unpack(fmt, offset)`;
+  `hod.sound_bank(xsb, xwb)` loads a sound bank with every stage and `hod.sound(cue, x, y)` plays one of its cues
+  (also in WebAssembly). Part of the Shield Rod's plan.
+- Behaviour mods can make attacks, read the guard box and the nearest enemy, and send messages to the other
+  players' machines (dev builds only, not tried in the game yet): `hod.strike{...}` (an attack area the game
+  resolves like its own), `hod.strike_touched`, `hod.guard_box(p)`, `hod.nearest_enemy(x, y, r)`, and
+  `hod.net.send` / `hod.net.on` (through the game's own spawn event). Part of the Shield Rod's plan.
+- The Shield Rod as a Lua behaviour mod (dev builds only, not tried in the game yet):
+  `tools/hodproxy/behaviour/proof/proof-shield-rod/` re-creates the compiled feature from a script and the Mod
+  Loader's data alone, as a test of the behaviour API.
+- Behaviour mods can have enemies of their own (dev builds only, not tried in the game yet): a mod names its clone
+  enemies in behaviour.txt (`enemy <id> <slot> beside|instead`), and its `think` handlers run every frame for them,
+  beside the clone's own code or instead of it, with the enemy's position, speed, facing, HP and target as fields,
+  `hod.enemy_move` and `hod.enemy_kill`. First part of moving the Catacombs enemies onto the behaviour API (plan:
+  docs/research/behaviour_api/COTM_ENEMIES_BEHAVIOUR_PLAN.md).
+- HoD proxy upkeep (not tried in the game yet): the behaviour engine's frame-wide cost check can no longer refuse a
+  handler by mistake when a frame ends, Extended collision logs a warning when a code page keeps its write
+  access, its trace names the 8 px row correctly, and `tools/build_exe.py` keeps an already tested proxy dll
+  when its sources are unchanged (`--rebuild-proxy` builds it again).
+- Behaviour mods can change INT, DEF, LCK and weapon ATK (dev builds only): `hod.modifier{stat = "int" | "def" |
+  "lck" | "atk"}` as well as `str` and `mp_gain`, applied where the game computes each stat, so damage, drops and
+  the status summary all see it. Tried in the game: STR, DEF, LCK and ATK change by the amounts given and attacks
+  hit harder (INT not tried yet).
+- Behaviour engine fixes (dev builds only): a WebAssembly module can no longer grow its memory past the mod's 16 MB
+  when the mod has no room left, Lua handlers called from inside another handler now count toward its instruction
+  budget, and a Lua error or a memory refusal while a mod loads or a handler is looked up turns the mod off instead
+  of closing the game.
+- The behaviour API spec is at v0.21 (docs/research/behaviour_api): Charlotte's triple jump needs no script (a check
+  written as a field comparison and a rule on the jump state), handlers inside the game's own checks only read and
+  store (game calls wait for the end of the player's update), debug formatting is capped and charged, and the item
+  icon sheets are merged for every mod at each start, with `hod.icon` giving Lua and WebAssembly mods their cells.
+
+## 0.5.5-SUPERALPHA (2026-11-27)
+
+A small fix-up of 0.5.4-SUPERALPHA. Unpack it over 0.5.4.
+
+### Fixed
+- Clone building (Nathan, the CotM enemies) could refuse its module with "the built module still holds the path of
+  your user folder and your Windows user name", and the game then didn't start, when your Windows user name is
+  longer than 8 characters: the tools saw their own folder under its short name (C:\Users\NAME~1\...),
+  which the build didn't map away. It now maps every folder in its short and long form.
+- When clone building refuses a module for that reason, the message now says where: the path it found, with your
+  user folder shown as %USERPROFILE% and your user name as <user name>, so you can paste it in a report.
+
+## 0.5.4-SUPERALPHA (2026-11-26)
+
+A fix for the CotM enemies mod. Unpack it over 0.5.3, 0.5.2, 0.5.1 or 0.5.0.
+
+### Game mods
+- **CotM enemies: Cerberus' fight now plays the level's boss music.** Cerberus runs his own code in place of
+  Legion's while he lives, and that code never told the game the boss fight had started, so the stage music played
+  on through the fight. He now does when he wakes, as Legion does. The Cerberus module is built again once on your
+  PC (the Mod Loader's Start waits for it).
+- Mod Loader groundwork for behaviour mods (only with a test build of the HoD proxy; with the released proxy the
+  Mod Loader says such a mod can't run): a .hodmod's `behaviour` block (Lua and WebAssembly scripts, JSON data,
+  the skill rows the mod adds, its game builds) is checked when the mod is read, and Start writes behaviour.txt
+  (with a `row` line per added skill row), the scripts and the data for the HoD proxy and sets HOD_BEHAVIOUR. Each
+  behaviour mod's settings have a Debug switch; two mods adding the same skill row stop the start. Not yet: the
+  WebAssembly validator (spec §8.4) and skill rows worked out from a mod's overlays and packages
+  (hodlib/behaviourmod.py, tests in hodlib/test_behaviourmod.py).
+- The Mod Loader reads the behaviour engine's budget lines in hodproxy.log and shows a meter on each behaviour mod
+  that is on: green under 50% of the per-frame budget, yellow to 75%, red above, and why when a mod was turned off
+  for going over (tests in modloader/test_budgetmeter.py).
+
+## 0.5.3-SUPERALPHA (2026-11-26)
+
+Music fixes. Unpack it over 0.5.2, 0.5.1 or 0.5.0.
+
+### Level editor
+- **Music imports in the game's own format (XMA).** The Level Editor's Music dialog now imports tracks as
+  "Game quality (XMA, 48 kHz stereo)" with the Music tab's XACT (or xma2encode), as the Music tab does, and
+  picks it by default when XACT is set up. XMA is far smaller than the uncompressed choices, so whole songs fit
+  the game's sound memory (a 60 s track: 1.4 MB instead of 5.3 MB). Without XACT the dialog says to get it in
+  the Music tab; the uncompressed choices stay, marked as such. XMA tracks' previews (made with ffmpeg) play
+  from the dialog.
+- **Mod Loader: a level exported again replaces its older export.** A browser saves a second download as
+  "name (1).hodchapter", which the Mod Loader listed as a new chapter while the old file kept the level's chapter,
+  so changes (new music, for one) only showed at another chapter number. Adding a newer export of an installed
+  level now asks whether it takes that entry's place; Install then updates the chapter where it is.
+
+## 0.5.2-SUPERALPHA (2026-11-25)
+
+Fixes to the ports of Dana's mods. Unpack it over 0.5.1 or 0.5.0.
+
+### Fixed in the ports of Dana's mods
+- By Dana (danacrysalis), ported with permission: **Familiars**: the Sword Card's description shows the Sword Brothers
+  command with arrows (↓↘→↗↑↓+X/Y, "MP 30" under it), as in Dana's original, instead of letters. The arrows are added
+  to the game's English, German, French, Spanish and Italian fonts on your PC, from your own game files.
+- By Dana (danacrysalis), ported with permission: **Familiars**: the five cards show Symphony of the Night's card icon
+  (made from your own SotN disc), not the gold soul orb.
+- By Dana (danacrysalis), ported with permission: **chest drops were ten times too likely** in Familiars, Glyphs,
+  Shield Rod and Nathan Graves (also in Dana's originals): the game counts a chest item's chance in thousandths, not in
+  ten-thousandths. The Faerie and Sword Cards and Refectio are now about 3% a purple chest (they were about 30%),
+  Refectio and Arma Custos about 10% and 5% a boss chest, the Shield Rod 0.5% and Nathan's cards 1% a Hard boss chest.
+- Mod files made from your own games (sprites, sounds) are made again once after updating.
+
+### For mod makers
+- New recipe kind `font-glyphs` (`{"set": "arrows"}`: arrows in the Latin fonts) and resource kind `sotn-card-icon`;
+  the guides now say that a `chest-items` chance counts in thousandths (30 = 3%).
+
+## 0.5.1-SUPERALPHA (2026-11-25)
+
+A fix-up of 0.5.0-SUPERALPHA. If you pasted the 0.5.0 hotfix over your install, this replaces it.
+
+### Fixed
+- By Dana (danacrysalis), ported with permission: **Nathan Graves** and the **CotM enemies** could not be turned on
+  ("can't be on" with "[Errno 2] No such file or directory: ...nathan_module.cpp", or "the CotM module sources
+  lack ..."): the 0.5.0 package left out the C++ code that clone building compiles on your PC.
+- The HoD proxy's game mod features (Nathan's DSS, Shield Rod, Familiars, the Glyphs and the collision fix that
+  stops a crash with Nathan on) were switched off on almost every PC: the proxy took the game you built with
+  Wrexxial's setup for an unsupported version, because the setup's folder name ends up inside the game's program.
+  The proxy now ignores those parts, and with a game build it doesn't know (a Wrexxial update) it no longer switches
+  the features off: they stay on, and the Mod Loader shows a warning under each mod that uses them.
+- Levels you installed pick up a game mod enemy's fixed art (the Skeleton Bomber drawn into the floor) without
+  being installed again.
+- A game mod whose module code is missing from the tools now says so ("reinstall the tools") instead of showing a
+  raw file error.
+- After updating, Nathan's and the CotM enemies' code is compiled once more on your PC (a few minutes, in the
+  background, the first time they are turned on or the game is started).
+- The package's README named the wrong license: the tools are under the BSD Zero Clause License (0BSD).
+
+### For developers
+- tools/make_package.py refuses to build a package that lacks any file clone building compiles on the player's PC
+  (tools/test_make_package.py checks the lists).
+
+## 0.5.0-SUPERALPHA (2026-11-25)
+
+### Dana's CVHDmods in the Mod Loader
+Five of Dana's (Discord: danacrysalis) CVHDmods, ported with permission, come with the tools as game mods. Everything
+they take from another Castlevania game is made on your PC from your own copy of that game (the Mod Loader asks for
+it in the mod's settings, the gear); the tools carry none of it. They run in the HoD proxy that comes with the tools,
+in games started from the Mod Loader's Start or the level editor's Play.
+- By Dana (danacrysalis), ported with permission: **Shield Rod** (needs your own Symphony of the Night USA disc): Alucard's Shield Rod casts each
+  shield's Symphony of the Night spell when he guards and presses the rod's button.
+- By Dana (danacrysalis), ported with permission: **Familiars** (Symphony of the Night disc): a familiar card in Alucard's Enchanted slot brings its
+  familiar (Ghost, Bat, Faerie, Demon, Sword), which follows him and fights.
+- By Dana (danacrysalis), ported with permission: **Glyphs** (Order of Ecclesia USA ROM, optional): Shanoa's Refectio heals over time and Arma Custos
+  raises her strength, with their own effects (drawn without the ROM's art if you don't give it).
+- By Dana (danacrysalis), ported with permission: **Nathan Graves** (Circle of the Moon USA ROM, the Simon Belmont DLC, and clone building): a new
+  playable character with Circle of the Moon's Dual Set-up System: all 20 cards, Card Swap, the summons, the Item
+  Crashes, his whip and Tackle, his sounds and his menus. Cards drop from chests and enemies.
+- By Dana (danacrysalis), ported with permission: **CotM enemies** (Circle of the Moon USA ROM, the One Who is Many and Origins DLC, and clone
+  building): the Catacombs' Poison Worm, Skeleton Bomber and Cerberus (a boss), with Soma's souls for each of them
+  and Charlotte's Lightning Orb. Place them in your own levels (see the level editor below).
+- Idea: Dana (danacrysalis): **Charlotte triple jump** (our code, Dana's idea) now names Dana first in the Mod Loader.
+- Game mods that need native code (Nathan, the CotM enemies) have it compiled on your PC the first time: the Mod
+  Loader shows "needs clone building" until the Enemy Maker's clone-building kit is set up, then builds it in the
+  background.
+
+### Fixed in the ports of Dana's mods (also in the originals)
+- Nathan's summons (Uranus) were drawn cut off: every summon but Salamander's lost part of its creature.
+- The Skeleton Bomber was drawn half in the ground (8 px too low, with its hitbox).
+- Nathan's attacks fell through floors (Apollo + Salamander's bomb exploded out of sight): they now meet floors,
+  walls and slopes.
+- A crash in the game's collision code with only Nathan on.
+- The Skeleton Bomber's explosion outlived the bomber.
+- Circle of the Moon's DSS effect sounds that the original left out now play (Apollo with Serpent, Manticore,
+  Griffin, Thunderbird, Unicorn and Black Dog; Mars with Golem, Griffin and Cockatrice; Diana with Golem).
+
+### Level editor
+- **Fixed: a level's new music didn't play after Install** while the chapter kept its number (a new package
+  number didn't help; only another chapter did). The game's save remembers each chapter's music once you use
+  its music menu or play online, and keeps playing that track as long as it is anywhere in the game (a shipped
+  track such as the default stage music, a music pack's, another level's). Install, Play and the Mod Loader now
+  clear that saved music for the chapter they put in when it isn't the chapter's music (a copy of the save is
+  kept first). Saves already stuck on old music are put right at the next Install. A track you chose for that
+  chapter in the game's music menu is reset by a new Install too: choose it again.
+- **Play starts levels with game mods' enemies, items and characters.** The level editor's Play now puts the game
+  mods that are on in as the Mod Loader's Start does (their files, the HoD proxy's file redirects and feature
+  settings), so a level with Nathan, the CotM enemies or the new glyphs plays from Play.
+- **Enemies from game mods**: the enemy palette has a "From game mods" group with the CotM enemies, drawn with their
+  own animated sprites; a placed one shows its name. A game mod's boss counts as the stage's one boss. They count
+  toward the 10 custom enemies per level. On install their module, stats, sprites, Compendium picture, name and
+  sounds come from the mod's files on your PC, never from the chapter file.
+- Chests list a game mod's souls and spells (the CotM souls, the Lightning Orb) by name while the mod is installed.
+- Chapters name every game mod they need: Play and the Mod Loader's Start refuse while one is off, and say which.
+  Chapters with enemies from game mods use a newer chapter format.
+- Share's import opens a .hodchapter's level (its game files are not used). The enemy inspector can snap an enemy to
+  the ceiling above, and the object list can replace an object on Normal and Hard at once.
+
+### Mod Loader
+- **Simple game mods work however the game starts.** A game mod that only replaces files the game has is written
+  into the game again (backed up, as in 0.4), so it also works when the game starts from Steam or a shortcut.
+  Game mods that add files, use files from your own games or need the HoD proxy (Nathan, Glyphs, Familiars,
+  Shield Rod, CotM enemies, ...) work only in games started from the Mod Loader's Start or the editor's Play; the
+  Mod Loader says so under each of them.
+- **A chapter whose file was made again is updated.** When a chapter's .hodchapter changed since it was installed
+  (for example the level editor's Export of it), the Mod Loader shows it as "to update" and Install puts the new
+  file in at the same package and chapter. Before, nothing changed until the package or chapter number was changed.
+- **Start waits for a build**: pressed while a game mod's native code is being built, Start now waits and starts the
+  game when the build is done (any change in the Mod Loader meanwhile calls it off).
+- A mod whose native code is already built or being built shows a note instead of a red "can't be played".
+- Mods that change the same file only in ways designed to combine (chest items, text, drops) are no longer marked
+  "may not work".
+- Declining Install's question says nothing was installed.
+
+### For mod makers
+- docs\MARKUP_AND_BUILD.md (the guide) and docs\HODMOD_REFERENCE_FOR_AI.md (every field, rule and error message
+  of a .hodmod, written so you can hand it to your own AI) come in the package's docs folder.
+
+### HoD proxy
+- The HoD proxy that comes with the tools (dxgi.dll) now has the file redirects and the feature hub the CVHDmods
+  ports run in. They are used only in games started from the Mod Loader's Start or the editor's Play.
+
+### Known bugs
+- **Nathan's Tackle** (down, down-forward, forward + attack) stops dashing after it was once refused for lack of MP:
+  from then on it still takes the MP but doesn't dash. Probably in Dana's original too.
+- Nathan's attacks near slopes and walls: an arc (Diana with Mandragora or Cockatrice, the Pluto bone and axe) cast
+  facing up a slope ends at once; Diana with Golem's ground wave cast into a step up to 3 blocks high climbs onto it;
+  Saturn's familiar shots aimed steeply up with Nathan's back near a wall are lost; a Diana fireball can appear past a
+  1-2 block wall Nathan touches; level shots go into floor slopes (as in Dana's original).
+- Mod Loader: a build taking over 90 minutes drops a waiting Start (press Start again). A change made in the level
+  editor doesn't call off a waiting Start, and there is no Cancel button for it (any change in the Mod Loader calls it
+  off).
+- Not seen in game yet: Nathan's Black Dog aura; the CotM enemies' small worms, Cerberus's laser, casting souls
+  116-118 and the Lightning Orb, and their Compendium entries; building Nathan and the CotM enemies with the clone kit
+  on a fresh install.
+
+## 0.4.1-ALPHA (2026-11-23)
+
+### Mod Loader
+- **Clearer game-folder setup.** The second box in the Settings dialog now asks for "where the game keeps its
+  DLC and saves" (Wrexxial: Documents\harmonyrecomp) instead of naming the 0000000000000000 folder. Choosing the
+  game's own folder, or a folder inside the right one (0000000000000000, 58410A7A, 00000002, ...), now picks the
+  right folder by itself and says so. When the folder doesn't exist yet, the message says why (the game makes it
+  the first time it starts) and what to do.
+- **Fixed: the game captured the mouse when started from the Mod Loader.** The Mod Loader turned on the game's
+  keyboard-and-mouse mode for every start; it now leaves your own Controls setting alone. (Only the level editor's
+  Play still turns it on for its run, since it presses the menu keys for you.)
+
+## 0.4.0-ALPHA (2026-11-22)
+
+### Music packs (new)
+- Original idea by Jonblu (Discord: galaxybluejohn) from the HarmonyRecomp Discord server; the Music tab credits
+  them at the bottom.
+- **New Music Packs tab in HoD Tools** (next to the Level Editor and Enemy Maker tabs; the level editor's "Music
+  packs" link opens it too): make music packs, DLC that only
+  adds music tracks, as a **.hodmusic** file. A pack takes tracks from your music library, new imports, or an older
+  pack, with a title for each track in the game; Export writes the .hodmusic, and the Mod Loader installs it.
+- **Older music packs convert**: an Xbox content file as such packs are shared (no extension, like
+  BlueCustomMusicPack1v2), a zip holding one, or an unpacked pack folder. Their tracks are kept byte for byte (an
+  installed converted pack has the same music and titles as the original), and their XMA tracks get a preview to
+  listen to in the tab. Chapters, characters and other DLC are refused (music only).
+- **XMA tracks (the game's own sound quality)**: the game's music is XMA, compressed 48 kHz stereo; tracks imported
+  from MP3/WAV are stored uncompressed (PCM) and have to be down-sampled to fit the game's sound memory, so long ones
+  sound muffled. Two ways to XMA: import a track built with Microsoft's XNA Game Studio / XACT tools for Xbox 360
+  (its .xwb wave bank) or an .xma file; or install Microsoft's Xbox 360 SDK yourself and give the Music tab the path
+  of its xma2encode.exe, which then encodes imports to XMA (the tools can't download it for you). The encoder hookup
+  is not tested yet (no SDK here). PCM import stays, marked as lower quality.
+- **Get XACT from the Music tab**: Microsoft's XACT, the tool that builds Xbox 360 XMA tracks, comes with XNA Game
+  Studio 4.0 Refresh, which Microsoft still offers. "Get XACT from Microsoft…" downloads its installer (41 MB, from
+  download.microsoft.com, after asking), checks Microsoft's signature and the file's checksum, and unpacks only XACT
+  (about 9 MB) into the tools' folder: nothing is installed into Windows, and neither Visual Studio nor admin rights
+  are needed (7-Zip is, for unpacking). Or give the folder that has XactBld3.exe from your own XNA install. "Open
+  XACT" opens its window too.
+- **Imports encode to XMA with XACT**: once XACT is set up, tracks imported with "XMA" ticked are built by XACT's
+  XactBld3 for Xbox 360: 48 kHz stereo XMA like the game's own music (a 6-second test tone: 117 KB instead of 1.15 MB
+  uncompressed), keeping the loop points you set. Tried on XNA Game Studio 4.0 Refresh's XACT, and played in the game
+  (Wrexxial v0.6.0): an XACT track and a PCM track from one pack load and loop on a stage, and so does a converted
+  older pack's track.
+- XMA tracks over 8 MB are refused (XACT's own limit for XMA that plays from memory, as game music does).
+- **Packs from other people are read safely**: damaged or hostile files (.hodmusic, older packs, zips, wave banks,
+  text banks) are refused with a "damaged pack" message instead of an error, and can't make the tools use huge memory
+  or time. MIDI imports longer than 30 minutes, or holding far more notes than any game music, are refused before
+  anything is rendered (a held note in the built-in synth lasts at most 60 seconds).
+- **Warnings when music is too large for the stock game**: the stock game's sound memory holds a music track up to
+  5.1 MB. A larger track (in the Music tab, an import, a level's stage or boss music) now says which size of the
+  "Bigger sound memory" game mod it needs (for example "needs 48 MiB"), a pack needing it says so when it is
+  exported, and the Mod Loader shows it next to the pack, with a warning while that game mod is off or set too
+  small. Tracks too large even for the game mod's largest size are refused.
+- **New import quality: Best (48 kHz stereo)**, the rate the game plays at (the largest uncompressed quality; about
+  27 s fit the stock sound memory, longer tracks need the Bigger sound memory game mod).
+- Music pack installs use package numbers 1-63 only (above 63 a pack's track titles would show another package's
+  text) and take the highest free one, leaving the low numbers to chapters.
+- **Preview and loop points on import**: picking a file in the Music tab's import box shows its waveform. Play it,
+  drag the green (loop start) and red (loop end) lines or type their times, and "Hear the loop" plays the seam the
+  way the game does (from the start; at the loop end back to the loop start; what comes after the loop end is cut
+  off on import). Loop points can snap to a zero crossing (a seam without a click). Files the browser can't play
+  (MIDI, WMA, AC3) are decoded by the editor for the preview.
+- **Volume gain on import** (dB, slider or number), heard in the preview as it will be imported; it works for XMA
+  encodes too. The game's own music is mastered loud, so imports often need a few dB more.
+- **Chapter 1's music as a reference to master against**: play Chapter 1's stage or boss music as the game plays it
+  (its loop, and its in-game cue volume: the boss music plays about 2.7 dB louder than imports, which take the stage
+  music's cue settings). The import box compares the picked track's loudness (RMS, with the gain) with it, and
+  "Match the reference" sets the gain to about the same loudness. A warning shows when peaks would clip.
+- **Master volume** for listening in the Music tab (previews, the reference and the pack's tracks; imports are not
+  changed). MIDI imports can pick a SoundFont or the built-in synth, as in the level editor.
+- **Get ffmpeg from the Music tab**: ffmpeg reads MP3, OGG, FLAC, M4A and other files for imports. "Get ffmpeg…"
+  downloads ffmpeg 9.0.2 (gyan.dev's essentials build, 115 MB zip, from github.com/GyanD/codexffmpeg, after asking),
+  checks its size and SHA-256, and unpacks only ffmpeg.exe and its license into the tools' folder; nothing is
+  installed into Windows. Or give the path of your own ffmpeg.exe. One fetched while the editor runs is used at once.
+- **Loop & volume of each track, after import**: every track of a pack has a "Loop & volume" column; Edit ▾ opens
+  the same tools as the import box under it (its waveform, loop start and end, "Hear the loop", loops on or off,
+  gain and "Match the reference"). Save keeps it with the pack and Export applies it: the loop goes into the track's
+  loop setting (XMA loops on 128-sample steps, as the game's own), the gain into its in-game volume (the audio itself
+  is not changed, up to about +24 dB). Tracks from your music library stay as they are for levels and other packs.
+  Not yet heard in the game.
+- **Progress while converting an older pack**: a bar shows reading the file, sending it to the editor and each track
+  as it is copied and given a preview ("Track 7 of 20: …"); it carries on after a page reload.
+- Older packs whose sound banks never had their checksum set (Blue Custom Music Pack 1, for one) can be edited too.
+
+### Level editor
+- **Fixed: Play and Stop closed every running game, including another install's.** They now close (and read the
+  memory of) only the game run from the exe in use, matched by its full path; a game whose path can't be read is
+  left running. The Mod Loader's and the Enemy Maker's "game is running" checks also look only at that install.
+- The status bar thanks Rocher (Discord: rocher_) from the CV:HoD and HarmonyRecomp Discord servers for being our
+  first tester. The Mod Loader's status bar does too.
+- **Levels can use music from installed music packs** as stage or boss music: each installed pack is a group in the
+  music lists. The level's chapter does not carry that music (it stays in its pack) and names the pack it needs;
+  the Mod Loader warns, naming the pack, when a chapter's music pack is not installed.
+- **Fixed: enemies on Hard were no stronger than on Normal in your levels.** The game multiplies enemy HP, attack
+  and defence by six numbers each difficulty carries (ordinary enemies, then bosses). New levels left them out, so
+  both difficulties got x1, and copying Normal's placements to Hard copied Normal's numbers too. A level without its
+  own numbers now gets x1 on Normal and Chapter 1's Hard on Hard (enemies 4, 4, 1; bosses 2.75, 4, 2), and copying
+  placements keeps each difficulty's own. Install or export your level again to get it.
+- **Enemy strength in Level settings**: the six numbers for Normal and for Hard, each editable, or set both from any
+  chapter of the game or your DLC; Defaults puts back x1 and Chapter 1's Hard. The level check warns when Hard
+  enemies are no stronger than Normal ones.
+- **Make Hard from Normal** (Level settings): replaces the Hard layer with a copy of Normal (enemies, spawners,
+  gimmicks, player starts) and keeps Hard's enemy strength. Ctrl+Z undoes it.
+- **On Hard / On Normal in an enemy's settings**: shows the enemy at the same place on the other difficulty. Type
+  another enemy there to swap it on that difficulty only (as the game's own Hard does with a few Axe Knights,
+  Skeletons and Frozen Shades), Remove takes it out of that difficulty, Add puts it there too.
+- **Extended collision: half and quarter blocks** (Level settings → Extended collision, off by default). On, the
+  Collision list gets six more blocks: the left or right half of a cell, and the four 8×8 quarters, drawn as
+  their part of the cell. A level that uses them needs the new Extended collision game mod (turn it on in the Mod
+  Loader's Game mods) and is saved as level format 8 (chapter format 8, share pack version 6), so older editors and
+  Mod Loaders say it is newer. Turning the setting off makes the
+  blocks solid (after asking); the level check flags blocks in a level with the setting off. Play runs them too.
+  The HoD proxy's part of the game mod runs the blocks. Tried in the game on Wrexxial v0.6.0: every block from every
+  side, landings, slopes next to blocks, and patrolling enemies (two players online not tried).
+
+### Mod Loader
+- **Why an official DLC is "not installed": error codes.** Next to every official DLC the Mod Loader doesn't see
+  (package list, chapter list, Other DLC) a short code now shows, DLC-0 to DLC-10, whose tooltip says why and what
+  to do. It follows the way a package reaches Wrexxial's game: the setup's DLC folder (each setup run builds
+  dlc_packages.txt from that folder only, so a package put into the game's dlc folder by hand drops out again:
+  DLC-3), the setup leaving a package out (DLC-8) or all of them without the title update (DLC-9), the list, the
+  file (DLC-10), the game's start (DLC-4 not unpacked yet, DLC-5 install error in its log), names over 42
+  characters (DLC-6), and a note when the game's own log shows its last start (not from the Mod Loader) used another
+  content folder (DLC-7; a start from the Mod Loader always uses the Mod Loader's folder). Codes for normal states
+  (DLC you don't have, DLC not unpacked yet, that note) show in grey; codes that need you to do something in amber.
+  The check only reads files. The codes are listed in docs/research/DLC_ERROR_CODES.md; quote the code when asking
+  for help.
+- **Fixed: false "not in the game's chapter list" after a start from the Mod Loader.** The check read the list
+  while the game was still at its title screen; it now waits for the main menu (or judges the list 3 minutes after
+  the base chapters appear, if the game stays at its title).
+- **Tidier Mod Loader page.** Other DLC rows have fixed columns (title, kind in small type, code) and don't wrap;
+  the long DLC file name warning is one line with Fix names and a Details button; in narrow windows headings and
+  buttons stay on one line, the top bar takes a second row, and the panes shrink with the window instead of running
+  off it.
+- **DLC package files named over 42 characters (Wrexxial's HarmonyRecomp)**: that build installs a package under
+  the first 42 characters of its file name, then takes the installed copy for one that isn't part of the build and
+  deletes and unpacks it again at every start, so anything changed inside it is undone each time (official names
+  are exactly 42 characters; only renamed files hit it). The Mod Loader now names such files in a warning above the
+  panes, and **Fix names** (game closed, after asking) gives each its short name: first its line in
+  dlc_packages.txt (package id kept; a copy of the old list kept next to it), then the file in the DLC folder.
+  Trailing spaces and dots of the short name are dropped, as Windows does. A long copy next to the same file under
+  the short name (left when the game's setup is run again) is deleted, and a fix that was cut off can be finished.
+  It refuses when two names come out the same in 42 characters, a different file (or one in other letter case) has
+  the short name, Windows already resolves the short name to something else (a device name or another file's 8.3
+  name), the short name is listed with another package id, the file is missing (or the short-named file isn't a
+  HoD DLC package), the name isn't plain ASCII or ends in a space or dot, or the list isn't UTF-8. Running the game's setup again brings the long name
+  back: rename the file in the folder you give the setup too. The game itself is not changed. (Game mod files are
+  unaffected: they change the game's own data, never an installed DLC copy, and are refused where a DLC package has
+  the same file.)
+- **Music packs (.hodmusic)**, in a list of their own under Other DLC: Add… (a .hodmusic, or an older pack, which is
+  converted when it is added), Add folder… (an unpacked older pack), Install, Take out, Tracks and Remove. They are
+  installed straight away (no chapter, so not part of the package plan) as HoDMusic_NN, and music names are checked
+  against the game and every installed package first. Mod lists (.hodlist) leave music packs alone.
+- **New game mod: Bigger sound memory (for longer music)**. All the game's sound (effects, voices and stage music)
+  shares one 16 MiB block of memory, so imported music had to be short or low quality. This mod makes that block
+  32, 48, 64, 96, 128, 160 or 192 MiB (set with the mod's gear; sizes above 32 MiB are experimental, because
+  the game has 512 MiB in all, about 100 MiB of it is in use before this memory is made, and big stages need
+  theirs). All the extra memory goes to music: room for an uncompressed track of about 22 MB at 32 MiB, up to
+  about 190 MB at 192 MiB, instead of 5 MB. It changes two numbers in
+  the game's program code in memory as the game starts (nothing on disk), so start the game from the Mod Loader.
+  The loader then checks that it took effect: it says so if the mod came too late, or if the game could not get
+  that much memory (then choose a smaller size). For Wrexxial's builds (v0.6.0 and v0.5.1). Tried in the game on v0.6.0:
+  32 MiB plays a 10.6 MB track with Charlotte's voices (the heaviest of the game's and Konami's characters); 128
+  and 192 MiB ran a large stage's opening in single player (boss fights and online play not tried); 256 MiB
+  crashed that stage and was dropped. How it works: docs/research/SOUND_HEAP.md.
+- **Sound memory estimate**: the Mod Loader's install summary shows how much of the game's sound memory the content
+  in use may need, as the plan changes (chapters, official and custom DLC levels and characters, music packs, and
+  the Bigger sound memory game mod and its size). It counts how far that content goes beyond the game's and the
+  official DLC's own heaviest music track, character voices and boss voices, and says when it doesn't fit and which
+  size of the Bigger sound memory mod would (tools/hodlib/soundbudget.py; docs/research/SOUND_HEAP.md). Every
+  package is held against the heaviest pieces of Konami's DLC, so Konami's own add nothing and a fan pack put in by
+  hand, or a modified one, is checked.
+- A game mod that the running game took as it started (code it changes, or values for its modules), turned on, off
+  or set differently while the game runs, now says that the change takes effect at the next start; a mod set
+  differently shows "restart to change" on its row until then, and one turned on "from the next start". Closing HoD Tools no
+  longer warns about a mod that only changes code at the start once it is in and checked (it needs nothing more
+  from the loader).
+- **Game mod settings behind a gear**: a game mod with settings shows a ⚙ button in the plan, which opens its
+  settings (each choice spelled out) in a dialog; the row shows what is chosen.
+- Built-in game mods that change code the game runs once at boot can name a value the game sets when it has run
+  that code (`late_if_set`), so the loader can tell "too late" from "applied".
+- **New game mod: Extended collision (half and quarter blocks)**, for levels made with the editor's Extended
+  collision. It writes nothing into the game: the HoD proxy next to the game runs the blocks with its own floor,
+  wall and ceiling checks, only in games started from here while the mod is on, or from the level editor's Play
+  (Wrexxial v0.6.0 with its title update; on other builds the mod can't be on). Play refuses a level with blocks on
+  any other build, or when the HoD proxy can't be placed next to the game; installed chapters with blocks are only
+  named in a warning there, and their blocks act as other codes in that game. A chapter that uses the blocks says it needs the mod, and Start refuses while it is off. Tried in the game on
+  Wrexxial v0.6.0.
+- **The HoD proxy runs Extended collision** (games started with the game mod on, Wrexxial v0.6.0 only): at the
+  game's start it checks that the game's floor, ceiling, wall and cell checks are exactly the v0.6.0 ones, compares
+  its own copies of them with the game's for every collision code and position, and only then switches to its
+  copies, which add the six blocks; any difference, or another game build, leaves the game's collision as it is
+  and says why in hodmods\hodproxy.log. Started without the game mod, the game runs exactly as before. Tried in the
+  game on v0.6.0 (its self-check compares about 1.6 million cases at each start).
+- **Fixed: Charlotte: triple jump after water**. After jumping out of water she could have no air jumps left. The
+  game gives her air jump back with every swim stroke, and the mod (version 1) lost that: she kept the count she had
+  when she went in. Now, as in the game, she leaves the water with both air jumps. The double jump's one-byte change is
+  now a 57-byte rewrite of that part of her code (about 60 bytes changed in all, was 4). Tried in the game on v0.6.0.
+- Built-in game mods' code changes found through their function may now change up to 64 bytes in a row (was 4),
+  and must stay inside that function. Other code changes keep the 4-byte limit; mods you add yourself still can't
+  change program code.
+
+### Enemy Maker
+- **Gravity on DLC enemies now works in the game** (checked on Wrexxial v0.6.0: 0.5 and 2.0 on a clone made from a DLC
+  zombie). Gravity was saved into the enemy but did
+  nothing in the game: the engine looked for the game's own copy of the enemy in the wrong list, never found it, and
+  so it changed nothing (it fell and jumped as at 1.0). It now finds it the way the game itself does. **Build your enemy modules again**: the AI
+  engine changed, so every built enemy module (DLC clones, base-game clones, enemies made from scratch) is marked
+  "built with another version of the AI engine". Old modules keep working, only without this gravity fix.
+
+## 0.3.1-ALPHA (2026-11-16)
+
+### Mod Loader
+- **New game mod: Charlotte: triple jump**. Charlotte can jump twice in the air instead of once (a jump and two
+  more); landing, a new jump and the jump kick's bounce give both back. Her code has only a yes/no flag for the
+  double jump, so the mod changes four bytes of her program code in memory while the game runs (nothing on disk):
+  her jump check becomes "fewer than 2 air jumps" and the double jump counts up. For Wrexxial's builds (v0.6.0
+  and v0.5.1); not on Dojutsu's release. Tried in the game on v0.6.0. Everyone playing online together needs it.
+- Built-in game mods can now change a few bytes of a game module's program code, which runs from its own library
+  next to the game (harmonyrecomp_dllCharlotte.dll for Charlotte): the change is checked against the bytes it
+  expects and written in memory when the game loads that library (at the first stage with that character), while
+  the Mod Loader watches the game. Such mods can target every playable character's module (all twelve, Axe Armor and
+  the DLC characters included), not only Charlotte's; so far only Charlotte has one. Mods you add yourself still can't change program code.
+
+## 0.3.0-ALPHA (2026-11-16)
+
+### Level editor
+- **Hidden walls (eraseWall) and breakable walls (attackBreakWall) from a DLC picture pack are drawn** with that DLC's
+  own pictures (word 0 is the pack: 0 the base game, N DLC package N; word 1 the picture), e.g. the three hidden walls
+  of Lord of Flies and the two of The Legend of Fuma, which showed no picture before. Only installed official DLC
+  is drawn; a pack that is not installed still shows the plain gimmick badge. The library redoes its gimmick pictures
+  once by itself to get them.
+- **Hidden and breakable walls stand out on the map**: their pictures are made to look like the stage around them, so
+  each now has a dashed outline and a tag (blue "hidden wall", orange "breakable"). A hidden wall's picture is also
+  drawn see-through, so the room it hides stays visible under it while you edit.
+- **Your own pictures for hidden and breakable walls**: under a wall's settings, **Own picture** has **Paint new…**,
+  **Edit…** and **Upload…**. Paint new opens a small canvas beside the map: paint it with the tile palette's brush
+  (left click; right click erases a cell of the background or foreground layer), or **Copy from map…** an area of the
+  level to start from; Save picture keeps it as the level's own and gives it to the wall. Upload takes a PNG or JPG of
+  your own (at most 1024 × 1024 px). The wall's Picture pack becomes -1 ("this level's own"); Play and Install put
+  the pictures into the level's package as the game's own wall pictures, and the Mod Loader moves them along when it
+  installs the level under another package number. Share packs carry them. A level with a wall using one is level
+  format 7 (share pack 5, chapter package format 7): an older Mod Loader says such a chapter needs newer tools and an
+  older editor refuses such a share pack; an older editor opening the level file itself only warns that it comes from
+  a newer editor, and Play or Install there would point those walls at a picture that isn't there: in the game such a
+  wall then shows no picture at all (checked in the game; the same happens for a DLC picture pack that isn't installed). The level check says when a wall uses an own picture the level doesn't have. Own pictures are
+  checked in the game on both recomps (Dojutsu's and Wrexxial's v0.6.0).
+- **Wall pictures** (Layers, under Gimmicks): an eye that shows or hides the hidden and breakable walls' pictures, so
+  you see the tiles behind them; their outlines and tags stay, and they can still be selected. Remembered in this
+  browser.
+- **Enemies drawn as the game draws them** (checked in the game on 2026-11-16, next to each other in a test level):
+  - Ectoplasm: its orange blob with a blue edge (it showed the Man-eating Plant, which shares its sprite file);
+  - Man-eating Plant: the whole plant from that file, roots, vine and head (it showed a Harpy);
+  - Spittle Bone: the wall skeleton with its skull on top (it showed the Skelerang that shares its file);
+  - Fleaman: on foot (it showed the file's only animation, riding a bird the game never shows);
+  - Gurkha Master: green, its palette set in the game (it showed the orange set, which looks like the Blade Master);
+  - Death: the Order of Ecclesia Death the game uses (it showed an unused older Death from another folder);
+  - Fire Demon, Thunder Demon and Sea Demon: drawn from the texture the game draws their jointed bodies with, in all
+    their colours (they showed a paler 16-colour drawing). The Fire Demon was already the right (red) demon.
+  The library redoes its enemy sprites once by itself to get them (seconds, not a full rebuild).
+- The gimmick settings' **Hit box** (breakable walls) has a row of its own, with left, top, right and bottom each
+  labelled: its four numbers were too narrow to read.
+
+### Enemy Maker
+- **A level with an enemy made from scratch is saved as level format 7** (share pack 5), like a level with its own
+  wall pictures. Before, it was saved as format 6, which the 0.2.0-ALPHA editor opens without a word and then drops
+  the enemy; at format 7 that editor warns that the level comes from a newer editor instead.
+- **An Ectoplasm copy's colours are the ones the game shows**: its class draws one palette row above the rows its
+  sprite file names, so the colour list, the sprite and AI previews and the page pictures now use those rows (a colour
+  set on the old rows changed nothing in the game). The same rule is recorded for the Gurkha Master (three rows up),
+  which has no colours of its own yet. Its sprite note now also says that the blob alternates between rows 7 and 8 (set
+  your colours on both; checked in the game).
+- **A base-game copy with its own colours keeps them beside stock enemies of its type** (checked in the game on both recomps with zombie and Axe Knight copies, 2026-11-16):
+  the game keeps one sprite set per file name in a stage, so a copy with the stock file names shared one look with the
+  stock enemies, from whichever was placed first (seen in the game with a zombie copy, 2026-11-16). Install now gives
+  each copy's sprite files names of their own (same length, a code per package and slot) and the HoD proxy loads them
+  by that name. A chapter installed with an older Mod Loader keeps the old shared look for recoloured copies (it is
+  never invisible). A level installed before this keeps the shared look until it is installed again; the Mod Loader says
+  so. The Look panel note says this instead of the old one-look rule. The proxy is rebuilt for it.
+- The Axe Knight's sprite note says its thrown axe stays in the stock colours: the game draws it from another sprite
+  set, not the copy's (checked in the game with every palette row recoloured).
+- **New enemies from scratch**: "From scratch" now comes first in the kind
+  list, with clone and variant under "Start from an existing enemy…". Such an enemy has its own Art tab: add PNG
+  frames (several at once) or one sheet cut by a grid (cell size, count, margin, spacing, columns, with a live
+  overlay), and see what the game gets: sprite pages, palette rows, and each frame packed or as drawn. A part with
+  more than 15 colours is reduced automatically, with a warning and a before / after view. The Frames tab sets each
+  frame's pivot and boxes on a canvas (drag, resize, arrow keys to nudge by 1 px or 8 with Shift, zoom 1-8×, onion
+  skin of the previous frame, copy boxes to the next frames): box 0 is the body, what players hit and what hurts on
+  touch; boxes 1-3 are kept for later. Checks say what is missing, e.g. a frame without its body box. The
+  Animations tab lists the animations (add, rename, reorder, delete), each with its frames, how long each shows and
+  whether it loops, with a preview at game speed and a warning when the AI plays an animation that doesn't exist. An
+  animation that doesn't loop plays once and stops on its last frame, so the AI's anim_done works. The Behaviour tab
+  sets how it moves: stand still, the built-in patrol (speed, ledges, pauses, its standing and walking animations,
+  with their limits checked) or your own AI in the usual AI editor ("Only my AI"; shooting is greyed out until such
+  enemies have projectiles). It also sets gravity (always on for a patrol or an AI) and the collision box: from box 0
+  with a half width you choose, or set by hand. The AI preview draws the enemy with its own frames, animations and
+  box. Build modules makes its art, its own module and the host library for both recomps; if the compiler or the
+  clone kit is missing, the clone-building dialog opens. Test in game, Preview in game and Export .hodenemy work
+  for it, and the level editor's library picker adds it to a level (once a level, built first) and draws it on the
+  map with its own animation. "Start from…" fills one part from any installed base-game or DLC enemy, after asking
+  and replacing only that part: its art (the enemy then uses that enemy's pictures from your game and needs that base
+  game or DLC installed, which the Art tab says), its frames' pivots and boxes, its animations, its AI (the official
+  enemy's own AI in HoD Script, as "Only my AI") or its stats. Game pictures are never shared: chapter exports, share
+  packs and installed levels carry only the need, and each player's install draws them from their own game files, or
+  refuses with "needs … installed". Share packs now also carry an enemy made from scratch's build and modules, like a
+  clone's. Not there yet: a separate attack box and projectiles.
+
+### Guide
+- The Enemy Maker part and chapter 5 now say an enemy can be made from scratch (they called it planned); the
+  gimmick reference's hidden and breakable wall rows mention Own picture; the Mod Loader picture is taken again.
+
+## 0.2.0-ALPHA (2026-11-16)
+
+### Level editor
+- Picking one of your own enemies in the catalog now says "Click on the map to place" with its name, not its
+  internal id (such as @j4npxf).
+- **My layout** (the tile palette's layout menu): arrange a tileset's tiles yourself, so the pieces you copy often sit
+  together. It starts from the layout shown when you pick it (a game tileset opened with My layout already chosen, or
+  after Reset: Pieces; an imported tileset: the picture as you imported it, or tileset order when it came in a share
+  pack or is more than 512 tiles wide); tick
+  **Move tiles**, select a block and drag it where you want it (the tiles it lands on swap into the place it left: none
+  is lost or doubled, and the layout grows downwards when you drop past its end). **Columns** sets its width (narrower
+  only with the right-hand columns empty), **Reset** starts again. It is kept for each tileset and saved as you go: an
+  imported tileset keeps it in its tileset.json (share packs bring it along, unless you already have the same tileset),
+  a game tileset in tilesets\_layouts.
+  Saving tile physics and layouts now writes each file whole (never half-written) and one save at a time.
+  Only the palette changes: levels and tile physics stay as they are. Imported tilesets now offer Packed and My layout
+  (the stage layouts need a stage).
+- **Collision codes no stage uses, tried in the game**: their folded group is now "Not used by the game's stages
+  (tried in game)", and each type's tooltip says what it does in the game. The bottom half blocks (0x33, 0x3B) hold
+  you 8 px below the cell's top and are walls. The top ones (0x23, 0x2B) hold you on top, but you walk straight
+  through them from the side, they stop your head like a full block, and a player who stops inside a 3-tall stack of
+  them is stuck. "Hazard, safe on top" (0x05) hurts only when you go into it, and "Solid 0x07 (never hurts)" is a
+  plain solid block. The water platforms and ledge work like the dry ones, and inside 0x29, 0x09 and 0x2B you are in
+  water. The 4-cell water floor slopes moved to "Slopes with water in the open part" (they and 0x8B/0xAB work like the
+  plain slopes). The slope line now uses them for water floors too, so a water floor gets the same pieces and flat
+  cells as a dry one; water ceilings keep pieces over 1 or 2 cells, as the 4-cell water ceilings are untried in game.
+  The reach preview now lets players walk through top half blocks; they still stop the head in a jump or a step up.
+  The level check warns about a player start inside a 3-tall stack of top half blocks, and counts top half blocks on
+  the left and right edges as open where a player fits through (players walk through them; 3 cells that let them by).
+- **The Axe Knight's first placement box is "No shield"** (it was "No body", a guess): the game code shows it
+  takes the knight's shield away, and only without it does the knight also lunge and charge.
+- **The last guessed enemy placement boxes, read in the game code**: the Spittle Bone's box is "Spit" (it sweeps back
+  and forth, ±45°, and spits every 7 s, the first time 5-10 s after it appears; without it, it never spits); the
+  Amalaric Sniper's is "Hidden" (it stays hidden until a player in its room is within 400 px, then appears; without
+  it, it appears at once); Persephone's is "Vacuum" (she starts vacuuming, with her vacuum cleaner); the Succubus's
+  (sakyu) is "No disguise" (she starts in her winged form, not disguised as a woman in a red dress). None of the boxes
+  says "(guess)" any more. Fix: the level editor showed the names of sakyu and succ swapped: sakyu is the Succubus,
+  succ is Yorick.
+- **Level check: top half blocks stacked into a wall**: a column of 2 or more top half blocks (0x23/0x2B) with open
+  space beside it, in a gap a player fits through, gets a warning, as players walk straight through them from the
+  side. For a stack of 3 or more it adds that a player who stops inside them is stuck.
+- **Reach preview: no walking up onto blocks**: a walk now goes one cell up only where the floor goes on, no higher
+  than where yours ends: from one piece of a slope line to the next (also on top of pieces with nothing under them: a
+  ramp that starts at the edge of the ground, a line drawn without fill over ground, which the preview only walked
+  under, or a line drawn in two clicks with fill), or off the top of a slope onto a block level with it (a slope
+  ending halfway goes on onto a bottom half block). A block one cell up, full or half, is a wall you jump onto, as in
+  game, whatever is on top of it, and so is a solid or bottom half block beside you whose top is higher than your
+  floor (a full block beside a bottom half block you stand on, 8 px higher), or a slope's high side, and any floor
+  slope piece whose solid part is in your body's way, the same both ways (not tried in game); a platform, ledge or top
+  half block up to 8 px higher you walk onto (or land on from a jump), one higher you pass under at your own height.
+  Walking down a slope line goes the same way, and a ceiling at exactly your height stops neither way; before, the
+  preview walked up onto any block 1 cell tall. Every move also needs room for the whole body where the floor crosses
+  from one cell to the next, so a block at head height over a 2- or 4-cell slope (whose floor is partway down a cell)
+  now stops a walk the preview used to let through. Nothing falls through a slope piece any more: walking off toward
+  one with nothing under it stops at its foot where you can't get onto it, and a jump that drifts into one lands on
+  it, but only where its line is at the jump's height (not by its high side, nor onto pieces stacked on it). Jumps are
+  measured from your real floor too, from its highest point in the cell or from the edge you leave by (inside a slope
+  piece up to a cell higher, on a bottom half block 8 px lower, so a jump from one reaches 8 px less high than
+  before). With jump height 0 it makes no jump at all (a jump's sideways drift slid over those walls).
+
+### Enemy Maker
+- **Gravity**: an enemy can fall slower or faster than its base. Set a multiplier from 0.25 to 3 under Gravity (empty
+  = as its base; 0.5 floats down at half the pull, 2 falls twice as hard). It goes through the game's own gravity scale,
+  so the game's own collision code applies it: for an enemy made from a base-game enemy the HoD proxy sets it on that
+  enemy only, never on the original, multiplied with the class's own (Persephone's 0.5, the Cave Troll's 0.7), again
+  whenever the class's own code changes it; for a cloned DLC enemy the AI engine in its module sets it (build its
+  modules again). Jumps in its AI still rise the height you ask (the preview too), and the AI check says when a jump
+  is higher than its strongest jump reaches under a strong gravity. Not for variants (they run their base's shared
+  code) nor for base-game enemies without collision of their own (the game's gravity never acts on them). Kept in
+  the library, levels, share packs and chapter packs; an older proxy ignores it and the enemy keeps its class's
+  gravity; a chapter pack whose only new thing is a cloned DLC enemy's gravity stays format 4, so the Mod Loader of
+  0.1.1-ALPHA installs it without the gravity (the enemy falls as its base). Not checked in the game yet.
+  - (review G1) An enemy's gravity no longer gets multiplied twice once in a while: when the HoD proxy reloads
+    changed settings between stages, or forgets old enemies, it puts the class's own value back first, and the DLC
+    engine does the same, so a living enemy never ends up with its gravity squared. A cloned DLC enemy whose exe
+    stand-in isn't ready on its first frame is looked up again (every half second) instead of keeping its base's
+    gravity for life. Persephone's 0.5 is set before her first think, as read in the game's code, and the proxy
+    keeps her at 0.5 × your value whatever the order. The preview and AI check would use 1.0 for the Cave Troll
+    with "only my AI" (its 0.7 comes from its own think), though it has no "only my AI" today.
+  - The HoD proxy's log line for an enemy's gravity now names the value that really applies: it said "0.5 (its own
+    1 x 0.50)" for a Cave Troll whose gravity was 0.35 (its own 0.7 x 0.5), as it was written before the troll's
+    own code set its 0.7. The line now comes once the class's own value is known, reads "0.35 (x0.50 of its own
+    0.7)", and comes again (up to 3 times a class) when the class's own value changes. Only the log changed: the
+    gravity itself was right (checked in the game).
+- **`attack own`: a base-game enemy's own attack** (the Skeleton's bone checked in the game). In the AI, `attack own` (or the
+  action "its own attack") makes an enemy made from a base-game enemy use its class's own attack, so the real
+  projectile comes out, made by the game's own code with its own timing: the Skeleton's bone and the Axe Knight's
+  three axe throws (`attack own 1` to `3`; with "Only my AI" too: the enemy plays the throw and stands still meanwhile), and beside their own AI the Skeleton
+  Gunman's bullet, the Merman's spit, Malachi's spell, the Nova Skeleton's beam, the Man-eating Plant's seed, the
+  Frozen Shade's ice, the Harpy's feathers, the Amalaric Sniper's bullet, the Moldy Corpse's gas and the Imp's shot.
+  Beside its own AI it starts only from the states its own AI starts that attack from, your moves and jumps wait while
+  it runs, and your `anim` / `attack N` are ignored while its own attack waits on its animation. It counts toward the shot limits (8 a second). The AI check refuses it on enemies that have no attack of their
+  own it can start (the touch-only ones say so) and on DLC enemies, and says what each enemy's own attack does. The
+  preview plays the attack and marks where the projectile comes out (its real path only shows in the game). "Its own
+  AI" of those twelve enemies now uses it. Such an AI needs the new HoD proxy (AI engine 2): Install, Play and the Mod
+  Loader write it again; a proxy from older tools leaves those enemies as their bases.
+- **Fixed in `attack own`** (after a review and a first game test):
+  - The Axe Knight never threw its axe: "Only my AI" looped its charge wind-up instead of its throw, and beside its own
+    AI it stood still for good. It now plays its real throw (animation 1) and its own code throws the axe 43 frames in;
+    beside its own AI it starts the throw from its patrol or its approach, as its own AI does, then goes back to
+    approaching.
+  - An `attack own` right after a `jump` (in the same moment) started the throw in the air; it is refused now, as it is
+    in the air.
+  - With "Only my AI", an `anim` or `attack N` while the attack plays now ends it at once (it froze the enemy for 5 s and
+    could throw on the wrong animation). Beside its own AI, `jump` waits while its own attack runs, and `anim` /
+    `attack N` are ignored while it waits on its animation (the Merman froze when its wind-up animation was replaced).
+  - Malachi, the Frozen Shade, the Amalaric Sniper, the Skeleton and the Axe Knight now stand still while their own
+    attack runs (Malachi slid through walls on your AI's last move, the Sniper drifted for over 2 s). The Amalaric
+    Sniper's own attack is no longer refused almost always (it hovers: it was taken for airborne). The Frozen Shade
+    starts it only while it floats (not in its turn), and the Skeleton and the Axe Knight turn to face the player first,
+    as their own attacks do. The timers their own attacks reset are reset too (the Sniper's, the Imp's, the Moldy
+    Corpse's).
+  - The Enemy Maker's texts say what each own attack really does and when (no hurt state where the enemy has none; the
+    Harpy only once it has noticed a player; the Frozen Shade fires with no animation of its own). The preview starts
+    one attack at a time (not 8 a second), refuses it in the air, holds the enemy while it runs and marks the projectile
+    at its real time.
+  - "Its own AI" of the Axe Knight (its throw is now its own attack, its charge only a wind-up), the Merman (no lunge:
+    it spits and backs off; no animations while its own attack runs), Malachi and the Amalaric Sniper.
+  - A refused `attack own` still counts toward the shot limits (the AI language's counter is shared with DLC enemies and
+    stays as it is).
+- **Fixed beside its own AI**: an Axe Knight hopping with `move forward` and `jump` went backwards in the air (its own
+  code draws it facing left while airborne). It now keeps the way it took off and lands walking that way.
+- **Fixed after a second game test and review** (beside its own AI unless said):
+  - The hopping Axe Knight still turned round after about 6 s, in the middle of the floor: in the moment right after
+    each jump the game still says it stands, and its own code, finding no floor under it, turned it there. That moment
+    now counts as in the air, so it keeps going the way it took off through every hop; a second `jump` or an
+    `attack own` in that moment is refused. A `face` that holds its side (in the same AI state) holds through the hops
+    too, until its own movement turns it on the ground (its 5 s turn while walking), as before; after that its own
+    walk keeps turning it every 5 s, as without your AI.
+  - Turning back on landing happens only where its turns in the air are not its own (the Axe Knight's patrol, the
+    Merman's wander and walk) and only when it lands in the state it jumped in: an Axe Knight approaching the player
+    that turns toward them in mid-air now lands facing them.
+  - The Merman's "Its own AI" copy froze in its wind-up after two attacks: its own AI had started the wind-up and the
+    copy's `anim 0` replaced the animation it waits for. `anim` and `attack N` are now ignored while its own attack
+    waits on its animation, whether your AI or its own started it, and the copy plays no animations of its own.
+  - The Axe Knight's other two attacks are axe throws too: `attack own 2` (straight, at 150 px/s) and `attack own 3`
+    (a lob), both with its animation 2 and the axe 20 frames in, in both AI modes. Its "Its own AI" uses all three
+    where its own roll picks them. Starting a throw also resets its step count and speed, as its own approach does.
+  - `attack own` is refused in the air also with walls off (while the enemy moves up or down), and when the game's
+    answer can't be read.
+  - The AI preview turns the Skeleton and the Axe Knight to the player before their own attack (the projectile's
+    marker leaves from where it stood, the way it faced), keeps the Moldy Corpse standing during its own, and says that
+    it does not run the enemy's own AI (in the game `attack own` starts only from the states its own AI starts it
+    from).
+  - Texts: the Skeleton stands while it throws (the engine stops it at once; its own throw stops only at frame 19); the
+    Frozen Shade stops at once (its own code slows it to a stop), and its 5 s rest outlasts the engine's 5 s limit, so
+    your moves come back just before it ends.
+- **Fixed after a third game test and review** (beside its own AI unless said):
+  - With walls off, a Skeleton falling through the floor threw its bone in mid-fall (in the game: its own throw started
+    while falling at 530 px/s), and its `jump 48` never rose. With walls off the engine now asks the floor under the
+    enemy's own feet, and only while it is not moving up or down: `jump` rises again, `attack own` is refused while it
+    falls or rises, and with only your AI an Axe Knight with walls off standing on solid ground can use its own attack
+    (it was always refused; beside its own AI it can't: see below). The `on_ground` sensor follows the same rule. Both
+    AI modes; the preview does the same.
+  - `on_ground` now reads 0 in the moment right after a `jump`, where a second `jump` and `attack own` are refused.
+  - `anim` and `attack N` are ignored only where the enemy's own attack waits on its animation (the Merman's wind-up
+    and recovery, the Skeleton's throw, the Axe Knight's three throws, Malachi's casting animations, the Amalaric
+    Sniper's aim, the Moldy Corpse's breath), no longer during the Frozen Shade's shot and 5 s rest, the Imp's and the
+    Harpy's attacks, the Axe Knight's pick of its attack (which lasts until a player comes near), or the Skeleton in
+    the air.
+  - The Axe Knight's 5 s walk turn and the Merman's 4 s wander turn, when they come due just as it jumps, are kept on
+    landing (they were turned back as if they were the noise of its own checks in the air). The Merman's 1 s re-aim
+    while it walks is still turned back then (it can't be told apart in the air).
+  - The AI preview backs the Merman off after its spit (100 px/s for 0.8 s, slowing) instead of standing, and lets the
+    Imp move on until its shot (it stood at once).
+  - Texts: the Axe Knight's first throw is a straight throw from lower down, not an overhand one ("Its own AI"); the
+    `attack own` texts say when `anim` and `attack N` are ignored, and "plus mine" says so for the enemies whose own
+    attacks wait on an animation.
+- **Fixed after a fourth game test and review** (beside its own AI unless said):
+  - `anim` and `attack N` were not ignored during the Axe Knight's own lunge and charge, which wait on their
+    animations as its throws do (another animation would cut them short). They now are. It lunges and charges from
+    the start without its shield (the level editor's "No shield" box on the Axe Knight); with its shield, once the
+    shield is broken.
+  - Beside its own AI, `walls off` makes the Axe Knight, the Minotaur, Yorick, the Mimic and the Dead Warrior
+    sink through the floor: their own AI pulls them down whenever it finds no floor, and with walls off it never finds
+    one (in the game the Axe Knight fell through the floor and never attacked). Gravity off alone does not stop it;
+    with gravity off, a `move stop`, `move hover`, `move home` or `move fly toward player` holds it while it lasts.
+    The AI check now warns when such a script says `walls off`; with only your AI the Axe Knight's walls-off attack
+    works as before.
+  - `walls on` said in mid-air read as standing for that moment (the game's own "standing" flag is updated only while
+    walls are on), so `jump` and `attack own` went through in the air and `ledge_ahead` was wrong. That moment now uses
+    the walls-off rule. Both AI modes.
+  - `jump` with walls off and gravity off is refused: nothing would bring the enemy down again, so it rose for ever.
+    Both AI modes; the preview does the same.
+  - The AI preview: `ledge_ahead` follows the engine's `on_ground` with walls off, and the Merman's own attack ignores
+    your `anim` / `attack N` only in its wind-up and recovery, not its back-off, as in the game. The page says that
+    for the other enemies the preview ignores them through the whole attack.
+  - Texts: another animation during an attack that waits on one would cut the attack short; only the Merman's wind-up
+    and the Moldy Corpse's breath would freeze (they said "freeze" for all).
+- **Fixed after a fifth game test and review** (beside its own AI unless said):
+  - A repeated `anim` could stop an enemy's own AI for good: the Axe Knight with `every 0.5: anim 0` never attacked
+    (in the game it stayed in its approach for 54 s), because its approach waits for its walk to finish a few times and
+    each `anim 0` started the walk again. `anim` of the animation the enemy is already playing now does nothing
+    until that run ends (as the game's own code asks for it; a finished one-shot plays again; both AI modes), and beside its own AI `anim` / `attack N` are ignored in the
+    states where its own AI moves on only at the end of one of its animations: the Axe Knight's approach, the Frozen
+    Shade's float, the Harpy's flight about the player, the Amalaric Sniper's aim and moves, the Nova Skeleton (all
+    its states but its 1 s rest after each beam), the Moldy Corpse's standing up. The AI check warns when a "plus mine" script plays animations on these
+    enemies.
+  - `anim` and `attack N` are now also ignored where the Frozen Shade's turn and dash, Malachi's melee attack and
+    landing, the Amalaric Sniper's jump and the Nova Skeleton's beam wait on their animations (another animation could
+    freeze the Frozen Shade's dash for good), whether or not your AI started them. The texts say so per enemy.
+  - `jump` beside its own AI rose too little for the Dead Warrior and the Moldy Corpse (about 34 px for `jump 48`) and
+    for the Axe Knight while it approaches (about 35 px): their own AI adds a pull of its own while they are in the
+    air, which the jump now allows for.
+  - Smaller: the AI preview follows the engine when `walls on` is said in mid-air, and does not start over the
+    animation a base-game enemy is playing; the preview note no longer says the Moldy Corpse's attack has timer parts.
+- **Fixed after a sixth review** (beside its own AI unless said):
+  - The base-game names of sakyu and succ were swapped in the Enemy Maker and the AI check: sakyu is the Succubus,
+    succ is Yorick (their sprites: the Succubus's animations are named fly, kiss, bite; Yorick is a skeleton). The
+    "its own AI" entries are renamed too; the Succubus's, which read her leap at a player as a skull kick, is
+    rewritten with her animations' names and her code: her disguise as a woman in a red dress, her wait for a player
+    before she walks, her leap (a slowing lunge), a bite only when she touches a standing or walking player (she clings
+    for 0.9 s, then springs back) and, on a miss, her walk again after 0.8 s. Yorick's throw is no longer called a
+    cast.
+  - With `walls off`, the Skeleton stays in its fall state on solid ground (its own AI finds no floor under it): its
+    picture is hidden and its falling pose shown, its own walk and throw stop (it glides on in its falling pose
+    unless your AI moves it), `attack own` is refused and your `anim` plays on the hidden picture. Glasya Labolas,
+    the Fleaman, the Cave Troll, Malachi and the Merman wait for a floor in some of their own states (a landing, or
+    the Merman's walk) that never comes with walls off. The AI check now warns for each (read in the game's code,
+    still to check in the game).
+  - The warning on enemies whose own AI moves on only at the end of an animation offered "only my AI" "for full
+    control" on enemies that don't have that mode: it now offers it only where it exists (the Axe Knight), and gives
+    the right reason (switching animations there, or `attack N` again and again, would hold it in that state).
+  - Texts: "play animation" of the animation already playing does nothing until that run ends (it said it never
+    starts again; a finished one-shot does play again), so right after `attack N`, `anim N` does not make it loop
+    until said again; that note now shows in both modes with an AI of your own (not with "Its base's AI"). The waits named on the page are not only attacks (the
+    Frozen Shade's turn, the Moldy Corpse's rising and turn, Malachi's landing, the Sniper's jump). The Nova
+    Skeleton's animations do play in its 1 s rest after each beam (its start lasts a single frame). The preview note
+    on ignored animations now also shows for "plus mine" scripts that play animations without `attack own`.
+  - The "its own AI" summaries now name the level editor's boxes: the Spittle Bone spits only with "Spit" (its head
+    shake is that sweep-and-spit; it has no quicker variant), Persephone's "Vacuum" is her vacuum mode, and the
+    Amalaric Sniper appears at once unless "Hidden" is set, when it waits for a player within 400 px before it moves.
+- **Fixed in the AI preview**: `jump` now works only when the enemy stands (it jumped again in mid-air), and the Dead
+  Warrior and the Man-eating Plant are drawn facing the right way (their pictures face right).
+- **Preview in game** rooms are now at least the size of the game's view (120 x 68 cells, as the level editor's
+  minimum and Test in game's arena), the floor near the bottom, so the room no longer sits in a corner of the screen
+  under the HUD with a jumping camera.
+- **Preview in game's room has a background**: it was plain black in the game, because Chapter 1's commonest
+  background tile, which the room laid on every open cell, is an all-black filler. The room now leaves the
+  background tiles empty when that tile is such a filler, so Chapter 1's far picture shows behind it. Not seen in
+  the game yet.
+- **The AI preview looks like the game**: the enemy is drawn with its own sprite animations, playing the ones its AI
+  plays, with their real lengths. They are mirrored by its facing and use your colours. The player is the character
+  picked under the preview, drawn with its idle animation from your game files. The room is drawn in tiles, framed
+  like the game's close view, with shots as glowing markers and `say` as speech bubbles. The preview uses the same
+  **Layout**, **Distance** and **Facing** as Preview in game (platforms, slopes, a pit, a wall, a ledge). The
+  enemy walks, falls, stands on slopes and finds walls and ledges there with the game's own collision rules.
+  **Each character's real body** counts: its box from the game's player code (Maria's is 32 px tall against Soma's
+  40, Simon's and Getsu Fuma's 30), and the enemy aims at its middle, as in the game. A sprite that isn't available
+  (a character pack not installed, a base-game enemy without sprites) is drawn as an outline of the body, and the
+  note says so.
+- **Fixed in the AI preview**: `anim_done` was true on every frame until an animation played, so `if anim_done` rolls
+  fired constantly. It now follows each animation's real length and loop setting, as the game does: a looped one
+  ends once a cycle, a one-shot once.
+- **Preview in game** (the AI page, under the preview): starts the game with fast Play straight into a small room with
+  the enemy you are editing, so you see the real enemy and its AI in the game. Pick the **Character** (or the one the
+  menus pick), the **Layout** (same level, the enemy on a platform above or a floor below, a 45° or 2-cell slope up or
+  down between you, a pit, a wall, or the enemy on a ledge; the same rooms the preview above draws), the **Distance**
+  and whether it starts **facing** you. It saves the enemy first, asks before starting, uses the Play slot (chapter
+  32, replacing the level editor's Play copy) and asks before closing a game that is running; the line under it
+  follows the start. A cloned enemy needs its module built first, as for Test in game. Not tried in the game yet.
+- **Its own AI**: the AI section of an enemy made from a base-game or DLC enemy now shows what that enemy's own AI
+  does: a short summary, its states, and how close the written copy is (close, partial or rough). **Show original
+  AI** opens it in HoD Script (read-only) with a list of what the script can't express. **Copy to my AI** copies it
+  into your own AI like "Start from…". Both ask before replacing any AI of your own (even rules with only start
+  actions, a one-state machine, or a script kept from another level) and name what goes. From "Its base's AI" the copy
+  runs as "Only my AI" and the status says so, and that the copy is an approximation of the real AI. In "Its base's AI
+  plus mine" it first asks whether to switch to "Only my AI": beside the original, once the copy says `move` its
+  movement replaces the enemy's own, but every attack happens twice, and the copy's `move` can stop the enemy's own
+  attacks that come from its movement. Bases whose summary isn't written yet say so; a damaged file says it is damaged.
+  The written copies were checked again: R. The Count no longer spins in place before a dash (he turns once and dashes
+  away from the player to the room edge behind him), R. The Creature and R. Mummy Man no longer restart their standing
+  animation every frame, Legion sheds all 9 pieces below half HP and sends no background bodies during an attack,
+  R. Medusa's lane and reappearing are written out, R. Vampire Bat's swoop now drops to the player's height,
+  R. Skele-Dragon's fireball flies straight (the shot ignores the aim), and R. Skeleton's ledge jump, R. Dragon Cannon,
+  Slogra, R. Grim Reaper and R. Axe-Man follow their code more closely. Summaries say how to see R. Queen Medusa,
+  R. Fish Man and R. Black Knight wake in the preview.
+- Building a cloned enemy's modules no longer leaves about 140 MB of temporary files per game version behind in
+  `work\enemy_modules`: they go once the module is built (a failed build keeps them, to see what went wrong), and
+  with the build when it is removed. **Clean up builds** also offers to remove the ones earlier builds left; it
+  never touches a build that is still running (a failed build's files are offered after 3 hours).
+- The Enemy Maker's AI check now has the same size limit as Install: an AI just under 64 KB passed the check and
+  then failed at Install with "the AI is too large" (the last 8 bytes hold the enemy's gravity).
+- Enemies made from base-game enemies, with an AI and colours of their own (phase 1, not checked in the game yet):
+  **Make from** lists the 43 base-game enemies ("Base game (HoD proxy, no build)"). Such an enemy needs no module and
+  no build, on both recomps: the HoD proxy gives each of its objects a copy of its class's function table whose think
+  and first update are the proxy's (the original enemies, their tables and their objects are never changed). Its AI
+  runs beside the original's ("Its base's AI plus mine") for all 43, or alone ("Only my AI") for the Zombie, Skeleton,
+  Axe Knight and Bat; its colours and repainted pages come from its own sprite folder in the level's package for 39 of
+  them (not yet for the Treant, Final Guard, Buer and Gurkha Master; a few keep some parts in the stock colours, and
+  the page says which). Install and Play write `hodmods\baseclones.txt` next to the game for the proxy, which checks
+  every line. An AI that no longer compiles, a damaged recipe or a missing sprite file of such an enemy is said by
+  Install, Play and the Mod Loader (that enemy then runs as its base, or in the stock colours); building a level
+  checks that the copied sprite folder has the file the proxy loads (without it the enemy would be invisible). Chapter
+  packages with such an enemy that has an AI or colours of its own are format 5: the Mod Loader of 0.1.1-ALPHA and
+  older says they need newer tools instead of installing plain copies (those made from base-game enemies with neither
+  stay format 3, with cloned enemies format 4). In the editor, such an enemy is drawn in its own colours, as cloned
+  enemies are.
+- **Levels with the new enemy settings are level format 6, and their share packs version 4**: a level with an
+  enemy made from a base-game enemy that has an AI or colours of its own, or with an enemy that has a gravity of its
+  own. The editor of 0.1.1-ALPHA (which keeps an AI and colours on cloned enemies only, and never keeps gravity) now
+  says such a level comes from a newer editor instead of dropping them on its first save, and refuses such a share
+  pack as made with newer tools. Other levels keep their format.
+- Enemies made from base-game enemies, phase 2 (not checked in the game yet): their AI can **shoot** (the same
+  projectiles as cloned enemies, made the way the game makes a DLC enemy's; the players need that DLC; at most 3 a
+  frame and 8 a second, as before), **wall_ahead** and **ledge_ahead** work (the game's own collision queries at the
+  enemy's position) and **move patrol** turns at walls and ledges. Walls, gravity and jump act only on the 28 that
+  have collision of their own; on the 15 others (the Bat, the ghosts, the Witch, the Imp, the demons and other flyers,
+  and the turrets) they do nothing, and the AI check says so. With "Only my AI" the Zombie now shows itself (its own
+  code keeps it underground until it rises), and `anim` / `attack` play an animation from its start, looped as the
+  enemy's own code plays it (`attack` once). An AI now starts only once the enemy is set up in the stage. Such an AI
+  is compiled for the new proxy (engine 2): Install, Play and the Mod Loader write it again; a proxy from older tools
+  leaves those enemies as their bases.
+  In the same phase: `on_ground` reads the game's answer the right way round (it said "in the air" while standing,
+  which also turned round `ledge_ahead`, `jump` and patrol's turns at ledges); `wall_ahead` and patrol look just past
+  every one of the enemy's own collision points, so wide enemies turn at walls too and the Zombie sees a one-tile
+  block on the floor, and they also use the game's own "hit a wall" mark; `ledge_ahead` looks below the enemy's own
+  feet, so enemies that stand above their feet (the Skeleton, the Axe Knight and others) no longer turn round every
+  frame on flat floor; on the 15 without collision of their own "gravity" now does nothing at all, as the AI check
+  says, and the AI preview treats exactly those 15 as flyers on which walls, gravity and jump do nothing; a `jump`
+  turns gravity on when the AI never set it with "Only my AI", and no longer overrides the enemy's own gravity beside
+  its own AI (there it does not jump while the enemy has its gravity off), nor starts while the enemy has turned its
+  own collision off; `anim_done` right after an `anim` or `attack` reads the new animation (it read the old one's
+  end); a shot that finds no room is logged as such and tried again at the next `shoot`. The proxy runs at most 64 such enemies with an AI or
+  colours of their own: Install, Play and the Mod Loader now name the ones past 64 (they run as their bases).
+  Patrol on slopes: going up a 45-degree slope `wall_ahead` no longer sees the solid ground under the slope as a
+  wall (it skips the same points the game's own collision skips on slopes), and going down one `ledge_ahead` no
+  longer sees a ledge at its top (it looks deeper before it calls it a ledge; a real drop of 16 px or more still
+  is one), so a patrolling enemy walks up and down slopes instead of turning at every one. `walls on` no longer
+  makes an enemy fall through the floor when its own code has removed its collision points (the
+  base classes syoku and fm68 do that); an enemy that stands on feet points of its own with gravity off no longer
+  reads a ledge every frame.
+- Enemy AIs move by the game's own rules (not checked in the game yet; for enemies made from DLC enemies, build
+  their modules again: the Enemy Maker marks the ones built by older tools, and Install, Play, the Mod Loader and the
+  chapter and share pack exports now say "built with different AI rules than these tools: rebuild it in the Enemy
+  Maker" too, without stopping anything; also for a module built by newer tools). `jump H` now rises H px under the game's own gravity (it rose about half as high again: the
+  AI assumed a stronger pull than the game's), also for the enemies whose gravity the game makes weaker (Persephone
+  and the Cave Troll), also while running at full speed (the game's speed limit counts the jump and the run together), and
+  at most 1700 px (the AI check warns about a higher one); an AI that turns walls off falls at the game's rate, and
+  `jump H` with walls off rises H px too; `move` goes no faster than the game moves an enemy (8 px a frame; the AI
+  check warns about a faster speed), except the base-game enemy frank, whose own movement has no such limit. Enemies made
+  from DLC enemies: `wall_ahead` and patrol see a wall just past the enemy's own sides, so wide ones (the Warg,
+  Slogra, the Panther, Higuruma, Kyokotsu) turn at walls instead of pushing against them, and low half blocks and,
+  for flyers with walls on, low blocks count (also for short enemies such as the Panther and the Nomi when the
+  game's slope query can't be used); with no stage loaded they see no wall and no ledge; `ledge_ahead` looks below the enemy's own feet, so Slogra no longer
+  sees a ledge every frame on flat floor, and patrols walk down 45-degree and gentler slopes without turning at the
+  top. Enemies made from base-game enemies: turning (patrol, `face`, `turn`, moving toward something) now turns the
+  picture too, the way the game's own turns do (they walked backwards after a turn and shot from their back), and
+  with "Only my AI" a Zombie placed facing right is drawn facing right from the start (it walked right drawn facing
+  left). The AI now turns each of them with its own enemy's turning code from the game (the game's own turn
+  function where the enemy has one, else the same picture flips and the same values its own turn sets with them), so
+  parts that turn with the body follow as in the game: the Axe Knight's shield moves to its front side at every turn
+  (also with "Only my AI"), halfh, cyupa, frank, frdm, thdm, sedm, nirus, syoku, wdrag, oferia and pros turn their
+  other parts with the body as their own code does, maze's parts follow its body, and halfh, pros, evil, fm68 and
+  the Axe Knight walk on the way they face after a turn instead of walking backwards. buer turns the way it bounces
+  off a wall (it rolls the other way and its face, once shown, follows). boosk and ent never turn round in their own
+  code (boosk's changes of direction are its crawl turning round corners), so the AI no longer turns them: as on
+  the DLC enemies that never turn, `face` and `turn` only change which way they go, shoot and look for walls (an AI
+  turn used to send boosk the wrong way at its next corner). dula00 no longer plays its turning animation after an
+  AI turn (it cut its attacks), and an AI turn waits while dula00 is turning by itself and is made once it has
+  finished (it was lost). halfh drawn without its own turn code no longer faces backwards. The side the AI
+  reads is the way the enemy is drawn (some enemies' own AI turns them without the value the AI read before). With
+  "Its base's AI plus mine", a patrol turns once at each wall even when the enemy's own AI keeps facing it the other
+  way (seen on Yorick, which turned about 8 times at each wall; still to check in the game), and a `face` or
+  `turn` holds for the rest of that AI state until the enemy turns itself (at a wall, to attack): the Axe Knight no
+  longer flicks back toward the player a few frames after each AI turn, the Merman (fm68) with `face player` no
+  longer shows its other side for a few frames, and halfh and evil no longer walk into walls or get stuck turning
+  there; the Merman also walks the way it faces while it wanders (it walked backwards after a turn there), the Axe
+  Knight no longer turns round by itself soon after an AI turn (its own turn timer now counts the AI's turns as its
+  own do), pros's own turn toward its target ends a held `face`, and `face player` or moving toward the player no
+  longer turns an enemy back toward a wall or ledge its own code has just turned it away from, nor pushes it that way
+  (buer was pushed into the wall again and again, sparks and sound each time; the Axe Knight walked off ledges and
+  the Merman (fm68) ground against walls: an earlier fix for those two never took effect, because both show their own
+  turn a frame late and look further ahead than the AI did; the AI now asks the Merman's and the Axe Knight's own
+  wall and ledge checks, from the game's code, where they turned, so the Merman also stays at a one-tile step down
+  and the Axe Knight at a wall it turns at from 15 px away; checked in models of their own code, still to check in
+  the game). It waits until the player is no longer past the point where the enemy turned or the AI changes state,
+  so beside its own AI such an enemy does not follow a player down off a ledge it turned at. This applies to the
+  enemies whose own code turns them at walls and ledges: the Merman, the Axe Knight, Malachi (at walls only; its
+  bounce off a wall the AI now notices) and Buer; the Enemy Maker's AI note and check say so only for those, by the enemy's name, and
+  the check also counts `move fly toward`. `wall_ahead` again means only a wall in front: an AI with "wall_ahead:
+  turn" no longer turns the Axe Knight back and forth at a wall or holds the Merman stuck there. The Brute preset
+  now faces the player as it chases and hops at a wall or when its enemy's own AI keeps it turned away, and waits
+  while no player is alive. `move forward`, `shoot`, `turn` and the facing, wall and ledge checks go the way the
+  enemy walks rather than the way its picture faced a frame ago (the Merman with `move forward` ground into a wall
+  it had turned at). A `jump` beside the Axe Knight's own AI now rises as high as asked: its own code adds extra
+  gravity while it is in the air, and the jump now counts it (`jump 48` rose about 30 px, so the Brute could not
+  clear a two-tile wall; seen in the game, the fix still to check there). In the air the AI no longer reacts to the
+  Axe Knight's and the Merman's own wall checks, which in their walk turn them round every airborne frame: the Brute's
+  hop now goes at full speed instead of half, the Merman makes progress in the air, `move forward` moves in the air
+  (it moved 0 px), and shots and the facing, wall and ledge checks no longer swap sides every frame; a `jump` also
+  ends the wait at a wall the enemy's own AI turned at. Malachi, Lerajie, the Disc Armor and the Skeleton Gunman,
+  which the game never stops at a wall sideways, no longer walk into walls under an AI: Malachi stops where its own
+  wall check (from the game's code) finds the wall at the edge of its body, and its bounce off a wall is seen there;
+  the Disc Armor where its own wall check (from the game's code) finds one while it stands, Lerajie and the Skeleton
+  Gunman where a probe 10 px ahead finds one, and the AI check says so (for Lerajie also that its own turn at a wall,
+  which needs it at the wall, is lost). After Malachi's bounce, `turn`
+  turns its walk back (it did nothing) and a turn away no longer sends it back into the wall. The Merman's and
+  Malachi's own wall checks are not asked on an animation frame without a hitbox (they would read a box that is not
+  there). Malachi's walk in its bounce state is a hop and a float, all in the air: the AI now notices its bounce
+  there too (it was ignored in the air), so a chase lets it float away from the wall instead of holding it there and
+  `move forward` follows its bounce, and a turn toward the wall while the wait holds no longer sends it back. In the
+  air the wait at a wall the enemy's own AI turned at now holds unchanged (chase and face turned the Axe Knight toward
+  the wall in the air and it paced at a small step down), a side chosen with `face` or `turn` is kept through a hop
+  (the Axe Knight's own check turned it round on the first airborne frame), and a turn of the enemy's own at a wall on
+  an airborne frame is noticed when it lands. A `jump` beside the Minotaur's, Yorick's and the Mimic's own AI
+  now rises as high as asked too (their code adds extra gravity in the air). Checked in models of the game's order,
+  still to check in the game. With "Its base's AI plus mine" on the Spittle Bone or the Treant, the AI check now warns that `face` and `turn`
+  only change the AI's direction, never the picture (the Treant can visibly walk backwards); the HoD proxy's log no
+  longer runs two lines together (its "baseclones" lines too), and the proxy uses less stack while the game loads it;
+  `anim_done` works for looping animations; `distance(home)` counts from where the enemy stands when its AI
+  starts, so the "chaser" preset walks back home and stops there. Both: a step down of less than 16 px onto a thin
+  platform is no ledge, a short hop no longer finds a ledge on its way up (a patrol turned mid-hop), and a shot starts
+  at the front of the enemy's body at half its height rather than at a fixed spot. The AI preview follows the same
+  rules: jump heights (with the enemy's own gravity where the game changes it), gravity (walls off too), the speed
+  limit (none for frank), turning at walls a body's width away (1 px wider than before for enemies of an odd width), and the four "Only my AI" base-game enemies' looping animations.
+- Enemies made from DLC enemies now move, turn, animate and shoot through the enemy's own game code instead of the
+  AI engine's copies of it (not checked in the game yet; build their modules again: the Enemy Maker marks the ones
+  built by older tools). Speeds, gravity, "walls off", animations and showing the enemy at the start of "Only my AI"
+  use the game's own functions on the enemy. Turning uses the enemy's own turn code for the 16 that have it (the
+  Zombie, the Mummy, the Panther, the Warg, Gaibon, Ryukotsu, Dracula and others), so what turns with them turns
+  too, such as the Zombie's own walking side and the Fuma enemies' extra parts. Shots go out the way the enemy's
+  own code sends them for the 22 that can shoot by themselves. Each of these is checked before it is used; where
+  one can't be confirmed the AI does the same thing itself, as before. Jumps and falls with walls off still use
+  the AI's own maths (the game has no jump function to call).
+  The Bone Pillar, Death, the Ghost, the Medusa Head, the Fleaman and Hisyouka (whose pictures face right) no
+  longer face and walk the wrong way under an AI (`face player`, patrol, `move forward` turned them backwards).
+  Where the AI has to stand in for an enemy's own turn code, it now turns the same parts that code would, the same
+  way (the Oxocutioner's, the Chimyriad's and The Count's extra parts), and the enemy keeps facing the right way
+  afterwards; the enemy's turn code is only used when the enemy has all the parts it turns. The stand-in also sets
+  what that code sets beside the turn (the floor check in front of the Zombie, the Panther, Kyokotsu and six others;
+  the Warg's and Ryukotsu's part link; Ryukotsu's facing in some animations, its animation read through the
+  enemy library's own function as Ryukotsu's code reads it), and where the enemy's turn code can't
+  be confirmed it no longer writes any of its values, only the picture flips. The Count beside his
+  own AI no longer turns back the frame after the AI turns him. The Phantom Bat, Queen Medusa, the Fire Pillar,
+  Peepilliary, Beelzebub and Legion never turn their bodies in their own code: the AI no longer flips their
+  pictures, patrol on them no longer shakes back and forth at a wall (Legion's did), and the AI check says that
+  `face` and `turn` there only change where they go (on Legion `anim` shows nothing either). Calls into the
+  enemy's own code keep their data out of the way of the stack those calls use; a shot that would need more room
+  than the moment has is skipped instead of risked. When the AI has to stand in for the Chimyriad's turn code, its
+  second set of parts is now turned through the enemy library's own function too.
+
+### Guide
+- **New chapter 5, "Giving an enemy a new look"**: an enemy that looks like nothing in the game, from your own pixel
+  art to a level, step by step, with the Wickwalker (shown in the pictures; not shipped with the tools), a new look for
+  R. Fish Man that keeps its frames, hitboxes and code: what you can change and what the base decides, drawing the
+  art, making it in the Enemy Maker, its AI, and putting it in a level. The chapters after it are one number higher
+  (6-13).
+- **Screenshots taken again** from the current tools: the editor window, Copy from stage, Rooms from the game, the
+  inspector (now on an Axe Knight with its placement boxes), the Objects list, Level settings and the level check. The
+  text says what changed on those screens (the difficulty and help buttons in the top bar, Custom enemies in Level
+  settings, the placement boxes).
+- **Annex: Enemy AI script reference** (at the end): every statement, value, sensor, action, move, projectile, AI
+  mode, limit, preset and warning of the Enemy Maker's AI language, how the Rules and State machine tabs map onto it,
+  and example scripts. It is made from the AI code itself (tools/docs_ai_reference.py), and tools/make_guide.py puts
+  the current version into the guide each time it builds the PDF.
+
+## 0.1.1-ALPHA (2026-11-14)
+
+### HoD Tools
+- The **Enemy Maker** has a tab of its own in HoD Tools, next to the Mod Loader and the Level Editor. The editor's
+  "Enemy Maker…" link and the Enemy Maker's "Level editor" link switch tabs instead of replacing the page you are on,
+  so the level you are editing stays open. "HoD Tools.exe enemies" opens on it. Back in the editor, an open Custom
+  enemies dialog shows the enemies made or changed meanwhile.
+- Closing HoD Tools asks first while the Enemy Maker sets up clone building or builds a module (closing stops it), as
+  it already did for unsaved changes; the question names each tool with unsaved changes.
+
+### Enemy Maker
+- **Clone building in a Wrexxial install** ("Set up clone building…" in the Enemy Maker): the tools next to an install
+  made by Wrexxial's setup can now build cloned enemies' modules, which needed a build of the recomp from source before.
+  It fetches the build tools of the game's own release from Wrexxial's GitHub (the release package and toolchain, about
+  170 MB), asks before each download and checks each file against the size and SHA-256 built into the tools for that
+  release (these tools know Wrexxial v0.6.0; an older version is told to update the game with Wrexxial's setup, a newer
+  one to update the tools, in the status line and the dialog). Files already on this PC (the ones the setup kept in
+  .setup\downloads, or earlier downloads) are used only when their SHA-256 is the release's: a damaged copy is skipped
+  and the download is offered instead. Opening the dialog goes online for nothing. Microsoft's C++ headers and libraries
+  come from Visual Studio 2022 or newer when it is installed with C++ tools 14.44 or newer and a Windows SDK; otherwise
+  from the ones the setup kept in .setup\msvc (also after the install was moved); otherwise they are downloaded (a
+  300-500 MB download, about 1.3 GB on disk once unpacked; the step shows both) only after you accept Microsoft's
+  license in the page (its link is shown there; nothing contacts Microsoft before you say yes; after the yes, the
+  license Microsoft's servers name for the download is checked first, and when it is another link the page asks again
+  with that link before anything is downloaded). The free space is checked once, before the first question: about 5.3 GB
+  while the kit is made with Microsoft's components to download, 3 GB without; a Repair of those components alone, 2.3
+  GB and the release package when it is not on this PC. It then runs the release's own build script (the game code is
+  translated, not compiled: about half a minute here) and keeps only what a module build needs, about 230 MB in HoD
+  Editor Files\work\clonekit, with the release's two zips (about 170 MB) kept next to it for a Repair, named per release
+  (harmonyrecomp-package.v0.6.0.zip), so one release's zips never overwrite another's (zips kept under the plain names
+  by earlier builds are renamed when their SHA-256 is a release's, not downloaded again: when a setup starts or
+  something is removed; opening the dialog changes no file). It shows each step with its size and source, can be
+  cancelled and resumed (a download that finished before is checked and used without asking again, and asked about again
+  if it changed meanwhile; when the old copy it replaces, or the download itself, is held by another program, it names
+  the one held: close the program, then Resume; a server that sends more than the release's file is stopped at once and
+  the partial download deleted; a partial download is never resumed for another release; a broken connection says to try
+  again with the button the dialog shows; after a failed build step, the next Resume unpacks the kept zips again). It
+  can't start while a module is being built, nor a build while it works. A No to a question drops the yeses given before
+  it, and only the question on screen can be answered; while it works, only Cancel is offered; the Yes/No box goes when
+  its question does, the list's Remove buttons wait while a question is open, and a Yes pressed just as a run ends is
+  followed like any run (progress, Cancel). "Remove the kit" deletes it, its downloads and, when no other kit uses them,
+  the Microsoft components it downloaded (the question says so); with only downloads left the button says "Clear
+  downloads". Kits and downloads for other releases on this PC (also with another game in use) are listed in the dialog
+  under "Clone kits on this PC", each with Remove, and so are downloads of no known release; a download without its
+  release mark is counted for the release whose SHA-256 it has, and removing one release never deletes another's.
+  Microsoft's components are offered on their own only when no kit uses them, also none set up partly and no setup
+  running (their Remove says a later kit asks the license again). The kit is checked each time it is used: built for
+  another version, or for a game runtime with other functions or a damaged one, it is refused with the reason (reinstall
+  the game with Wrexxial's setup, naming the file; this wins over Repair, which can't fix it, and a setup that ends with
+  such a kit says so instead of "set up"); when Microsoft's components or some of the kit's own files are gone or
+  damaged (its own runtime and the headers every module includes too; Visual Studio removed, .setup\msvc deleted,
+  folders moved or deleted), the page offers **Repair**, which gets only what is missing again (asking first):
+  Microsoft's components, or the kit's own steps from the release files kept on this PC (a file another program holds is
+  named, to close it and try again). It reads the build files CMake writes on a drive without short (8.3) file names
+  (tested with build files rewritten that way, not with CMake run on such a drive), and works when a kit made in a
+  folder without spaces is moved into one with spaces. The status line says whether clones can be built for the game in
+  use. Dojutsu's release has no build files to make a kit from: its clones still need its source checkout.
+
+## 0.1.0-ALPHA (2026-11-14)
+
+### Level editor
+- **Slope line** (Collision layer, S): click the cell corner where a slope starts, then where it ends, and the editor
+  puts the slope pieces that follow the line best: 45°, over 2 or over 4 cells, mixed where the line is between them
+  (always unbroken, each piece one row on from the last), with flat solid cells only where the line is gentler than the
+  4-cell slope (in water, the 2-cell one) or where no mix of pieces fits the width exactly, as few as it takes. Floor or
+  ceiling, in water (water slopes come over 1 or 2 cells only), and an option to fill the cells
+  under it solid down to its low end (over a ceiling, up to its high end). The map previews the pieces while you aim; each click goes on from the last end,
+  a double-click or Esc stops. A line steeper than 45° is drawn at 45° (the game has no steeper slope) and the status says how much short.
+- **Collision types from the game's code**: the platforms and ledges are named after what the game does with them:
+  0x21 "Platform (jump through, top half)" and 0x31 "(bottom half)" are caught in that half of their cell only (players
+  jump up through them), 0x25 and 0x35 are ledges to stand on like 0x01. The map and the list icons draw half-cell
+  types as half a cell. A new folded group, "Not used by the game's stages (untested)", offers the codes the game's code
+  handles but no stage uses: half blocks (0x23 top, 0x33 bottom; 0x2B/0x3B in water), jump-through platforms in water
+  (0x29, 0x39), a ledge in water (0x09), a hazard you stand on (0x05), a solid hazard (0x07) and the slopes over
+  4 cells in water. The level check, the reach preview and feet-on-the-floor count them as floors (half blocks and the
+  solid hazard also as walls). Read in the game's code, not yet tried in the game.
+- **Only this layer** (in the Select area bar): when ticked, copy, cut, move, delete and Save area take only the layer
+  you are editing (Background or Foreground tiles, Collision, Rooms, Enemies with their spawner areas, or Gimmicks)
+  instead of the kinds ticked beside it, and paste puts down only that layer's part of what was copied (a copy of one
+  layer goes down as it is, whatever layer you are on; enemies or gimmicks alone, pasted on the Enemies or Gimmicks layer,
+  stay there with the Brush). A locked layer, or an area with none of the layer's objects, is refused instead of cut or moved. The box shows
+  the layer's name; the choice is remembered. Saved areas' pictures show only the tiles they carry.
+- **Paint into this layer** (above the tile palette): when ticked, every brush paints all its tiles into the layer you
+  are on, Foreground or Background, whichever layer they were taken from (picked tiles, Copy from stage, saved areas,
+  prefabs, rooms; palette tiles already did). A brush with tiles on both layers puts its foreground tile where it has
+  one, else its background tile; the stamp preview shows the result. Locked layers stay as they are; on the Collision
+  or Rooms layer tiles go to their own layers as before. A tileset prefab painted onto the other layer becomes plain
+  tiles. The choice is remembered.
+- **Player HUD in the level check**: the HUD (portrait and bars) covers about 540×180 level pixels at the top left of
+  the picture, so the level's top-left 34×12 cells are always under it where the camera rests in that corner. The check
+  warns about player starts, enemies and gimmicks there (the game's own stages keep it empty), and the map shows the
+  corner dashed. The error for a level smaller than the game's view (under 120×68 cells) now also says the game shows
+  such a level in a corner of the screen, much of it under the HUD.
+- **Slopes named by their shape**: every slope in the collision list has a name that says what it is (Floor or
+  Ceiling, ◣ ◢ ◥ ◤, over 1, 2 or 4 cells, which cell of it, in water) and an icon of the whole slope with that cell's
+  part solid; its tooltip gives the cells left to right (a floor going down to the right over 2 cells is 0x81 then
+  0xA1). Slopes over 4 cells and slopes in water (as the game's stages use them) are in the list too, in groups that start
+  folded (click a group's heading to show it; the editor remembers which are open). The map draws slopes
+  as their shape instead of full squares, so a wrong piece shows as a step. The tile physics buttons use the same
+  names (they had the two 45° floor slopes the wrong way round) and add the 2-cell ceiling slopes.
+- Fix: the level check (player starts with no floor under them), the Reach preview and Test here's landing spot counted ceiling
+  slopes as floor and missed the slopes over 4 cells and the platforms 0x31/0x35; now they count those platforms and the floor slopes
+  only, all lengths.
+- Fix: **spawner areas are shown where the game puts them.** Earlier versions drew every spawner area (zombies,
+  ghosts, Medusa heads…) at half its x, too far left: a spawner's x is plain pixels in the stage files, not pixels × 2
+  like an enemy's. A level copied whole from a game stage kept its spawners right in game; they now also look right. A
+  spawner drawn, moved, duplicated or pasted with an earlier version (also Copy from stage to another place), or in a
+  level later resized at its left edge (also with the middle anchor), was saved off, mostly at twice the x it was shown at, and the game spawned there; it
+  now shows there too. A level saved with an earlier version gets a note in the level check to check its spawners,
+  which stays until you press "Spawners checked" on it, and the check warns about spawner areas that reach past the
+  level's edge. Saved areas from earlier versions put their spawners where those versions showed them, and say to check them. Levels with
+  spawners are saved as level format 4, so earlier versions warn that the level is newer before changing them.
+- Fix: **spawners set to Co-op or Solo spawned nothing.** The game's own spawners never have that choice, and in a solo
+  test a spawner set to Solo spawned nothing (one set to Co-op neither). The inspector (also for a multi-selection) offers the choice for a
+  spawner only to set one back to Always, and the level check gives an error for a spawner that has it.
+- Collision 0x01 is now named "Ledge 0x01 (stand on top)": players stand on it (tested in game). The level check, Reach,
+  Test here and the floor snap for placed objects count it as floor.
+- **Rename collision types**: double-click a type in the collision list to give it your own name (Enter keeps it, Esc
+  cancels, an empty name brings back the built-in one). Names are kept in this browser and show in the tile physics
+  buttons and the cursor readout too.
+- Fix: switching between the Foreground and Background layers no longer replaces a brush chosen from the recent
+  brushes with the palette's selection; the brush moves to the new layer instead.
+- **Enemy Maker** (http://localhost:8765/enemies, linked from the Custom enemies dialog): make enemies once and use
+  them in any level. Each enemy is made from one of the 40 DLC enemies and kept in your enemy library
+  (projects/enemies). You set its name, bestiary text and picture, HP, attack, defences, points, drops, soul and the
+  11 resistances. The preview plays every frame, with hitboxes if you like. Colours work as for custom enemies, and
+  you can repaint the sprite pages: download a page as an indexed PNG, paint it keeping it indexed, upload it. "Test
+  in game" builds a small test room with the enemy and starts it like Play. Enemies are shared as .hodenemy files
+  (Export / Import).
+  - **Own module (clone)**, new: the enemy gets code of its own, a copy of its base's DLL moved to a guest address of
+    its own and recompiled for each recomp ("Build modules", about 40 s, needs that recomp's build tree here). It has
+    its own name, its own sprite files (its colours and repainted pages are its alone, and the original enemy can be in
+    the same stage in its own colours), and no limit of 5 per base. Several of the four DLC bosses can each get their
+    own copy. The game runs it through the **HoD proxy**, a dxgi.dll the editor and the Mod Loader put next to the game
+    (and take away when no installed level needs it, unless Play's fast start uses it). It registers the installed levels' enemy modules with
+    HarmonyRecomp when the game starts. No exe is rebuilt, and Dojutsu's and Wrexxial's builds are both supported.
+    Another dxgi.dll there (such as ReShade) is kept as dxgi.chain.dll and still used.
+  - **Variant**: as the custom enemies so far (the base's code under another name, no module).
+  - **Behaviour (AI)** for cloned enemies, without programming or with it. The mode is its base's own AI, the
+    base's AI plus yours, or yours only. You write it in one of three ways:
+    - **Rules**: "when the nearest player is within 250 px → walk toward them; every 3 s, 40 % chance → shoot an
+      axe";
+    - a **state machine**: states with entry actions, actions each frame, timed actions and arrows with
+      conditions, with a diagram;
+    - **HoD Script**, a small language with states, if/while, variables, `wait`, `every`, `goto`, chance and
+      random. Errors name their line, and the page has a reference.
+
+    What the AI can do:
+    - walk toward or away from the nearest player, patrol, go home, fly, hover;
+    - stay within a range of its start;
+    - turn gravity and walls on or off, jump;
+    - face a direction, play animations, attack with its sprite's attack boxes;
+    - shoot the DLC's projectiles;
+    - sense distances, HP, walls, ledges and the ground.
+
+    Presets copy common behaviours (walker, chaser, flyer, floater, turret, summoner, brute, two-phase boss), and a
+    simulation preview shows the AI in a simple room. The AI runs in the game through an engine in the clone's
+    module and is written into the clone when the level is installed, so changing it needs no module rebuild.
+    Checked in the game on both recomps (a zombie clone): shooting axes beside its own AI, and its own AI replaced
+    to chase and hit the player, fly, patrol and jump. With "only my AI", enemies with something to stand on fall and
+    walk unless the AI says "gravity off"; bats, ghosts, Medusa heads, Death, Dracula and the like fly, through walls,
+    unless the AI says "walls on" (see "Walls for flying enemies"). Enemies
+    can't call other enemies; minions are projectiles, as the bosses' are: "shoot" fires Beelzebub's flies ("fly
+    swarm") or Legion's bodies ("legion body"), and the summoner preset does that (the players need that DLC). An
+    enemy fires at most 3 shots a frame and 8 a second; more are dropped and the AI goes on (a "shoot" in a loop
+    with no wait, or in a rule that runs every frame, would ask for hundreds, each one a heap object in the game).
+    The page warns about such a shoot (the AI is still saved), and a rule whose action becomes "shoot" gets
+    "every 1 s". Every preset fires as before. Facts: docs/research/ENEMY_AI.md.
+- **Custom enemies dialog**: "From your enemy library" adds an enemy from the Enemy Maker (the level keeps a copy that
+  remembers where it came from). When the library has a newer version, "Update from library" brings it in. A cloned
+  enemy's look is changed in the Enemy Maker. The level check says when a placed clone's module is missing, or built
+  for one recomp only.
+- Share packs (.hodlevel) carry the modules and repainted pages of the level's cloned enemies. Importing one that
+  brings modules (native code) asks first, and writes nothing until you agree.
+- Levels with a cloned enemy, an enemy from your enemy library or one made from a base-game enemy are saved as
+  level format 5, and their share packs are version 3: 0.0.4-ALPHA says such a level comes from a newer editor
+  (instead of opening it without a word and, on save, turning its clones into plain variants without their AI and
+  repainted pages and leaving out its base-game enemies) and refuses such a share pack as made with a newer version.
+  Levels whose custom enemies are all plain variants are still format 3 (4 with spawners), with share pack version 2.
+- **Walls for flying enemies** (Enemy Maker AI): bats, ghosts, Medusa heads, Death, Dracula and the other enemies that
+  fly can now be stopped by walls. With "walls on" in their AI, walls, floors and ceilings stop them, "gravity on"
+  makes them fall and land, and "jump" works for them; "walls off" lets them fly through again. Without "walls on"
+  they fly through walls as before. Each enemy gets a body box from its sprite: its bottom is the sprite's lowest
+  visible row + 2 (the bat: lowest visible row 7, bottom 9), so its feet are just below the sprite on the floor. Checked in the game on 2026-11-13 with the bat (it stands on the
+  floor); the other enemies' boxes are not checked in the game yet. The game freezes an enemy whose box starts with a
+  point 16 px or more inside a floor, a ceiling or a wall, so before it asks for the box the engine checks the head,
+  the feet and the wall points, and holds the enemy still meanwhile. While a point is still in the way (its body
+  inside a wall, a side of it in a wall) the box waits and the check comes again 8 frames later, while the enemy flies
+  on. A "jump" said while it waits comes once the box is on, if that is within half a second; later, the AI has moved
+  on and the jump is dropped. With "beside its own AI", an enemy that keeps its own speed from frame to frame goes on
+  with it after being held (the bat's swoop, the Medusa Head's flight). Enemies that move themselves by placing their
+  own position beside your AI (Death, Gaibon, the Medusa Head in part of its flight and others with "beside its own
+  AI") are not held still, and can end up stuck when walls come on. Known limit: "walls on" inside a space tighter
+  than the enemy's box (a corridor lower than the box, or beside a pillar thinner than the box) can still leave it
+  stuck until the AI says "walls off", so turn walls on in the open. A short enemy (16 px tall or less, such as the
+  bat) whose feet start 16 px or more inside a floor waits for the box there instead of being lifted out. Dracula with
+  his own AI beside it gets the box at once, as before, since his own code uses the same probe, so a ceiling lower
+  than his box, or a wall 16 px into the side of his box, can still freeze him. (Not checked in the game yet.) The
+  Enemy Maker's Test room puts such an enemy with its box's feet on the floor. The preview shows all this too. A dying
+  flyer now stops instead of drifting on. Cloned enemies built before need their modules built again for this. Nothing
+  in the game is changed: it is all in the clone's own module.
+- **AIs like the official enemies** (Enemy Maker AI): "Start from" now has ready-made AIs that act like the official
+  enemies and bosses. You can change them like any other rules or states. They are grouped as "Basic", "Like
+  official enemies" and "Like official bosses".
+  - 18 enemies: Zombie, Skeleton, Axe Armor, Spear Guard, Bat, Medusa Head, Ghost, Fleaman, Panther, Raven, Eagle,
+    Bone Pillar, Bone Dragon, Merman, Warg, Slogra, Gaibon and Ukoback.
+  - 6 bosses: Giant Bat, Count Dracula, Grim Reaper, The Creature, Legion and Beelzebub. They get faster below half
+    HP.
+  - Each one names the enemy it fits best, e.g. "Medusa Head (best on R. Medusa)". It says so when your enemy has a
+    different base.
+  - Ones that shoot say which DLC the players need, e.g. Origins for axes, bones and fireballs.
+  - They copy the behaviour in our own AI language and change nothing in the game's own enemies. They hurt by touch;
+    add an attack with your enemy's attack animation if you want one.
+  - The basic turret and two-phase boss now start with fireballs, so they work right away.
+  - Not tried in the game yet.
+- **Custom enemies from base-game enemies**: the custom enemies dialog now also offers 43 enemies of the base
+  game (Zombie, Skeleton, Axe Knight, Bat and more; not the bosses, Medusa Head, Bone Pillar or Dracula). Such an
+  enemy gets its own name, stats, resistances, drops, soul, points, bestiary entry and picture, and its own kill
+  count, but it looks and moves exactly like the original. It needs the HoD proxy (dxgi.dll), which the editor and
+  the Mod Loader put next to the game when you Play or install. Play refuses such a level
+  when the proxy can't be put there (a game started without the proxy would simply leave those enemies out). The
+  level check warns when the proxy can't be used, and the Mod Loader marks such levels. Online, both players need the
+  proxy and the level. After a game update the proxy adds them only once the editor or the Mod Loader has been opened
+  (it checks the new game version; Play refuses such a level until then). Like the AI engine, this relies on the
+  game's internals staying as in the versions the tools were made with. Checked in the game on both recomps with a
+  zombie copy (its own HP, placed and from a spawner); the other enemies, and a second stage in the same game session, are not checked in the game yet.
+- **Clean up builds** (Enemy Maker): removes the built modules that no enemy in your library, no level and no
+  installed package uses. Each build holds one of the 32 guest addresses for cloned enemies, so old builds could use
+  them all up. Deleting a cloned enemy also offers to remove its modules when nothing else uses them.
+- Importing a .hodenemy of a cloned enemy your library already has (a variant whose id is taken is imported with a new
+  id): with the same content, your copy stays exactly as it is (nothing is written, its version number is not
+  changed), only the modules the file brings that you don't have yet are added, and the import says it is already in
+  your library. With other content, it asks before replacing your copy, whatever the version numbers say (they only
+  count the saves of each copy, so yours may hold your own edits): Yes replaces it, with the file's version number or
+  your copy's + 1, whichever is higher; Cancel keeps your copy and imports nothing. In the Enemy Maker, importing
+  while the enemy open there has unsaved changes first asks to save them (the file may hold that enemy), instead of
+  dropping them.
+- Built enemy modules no longer carry paths of your computer (your Windows user folder and user name were in each
+  module, so in every .hodenemy, .hodlevel and .hodchapter that carried one): source paths are written as "." and
+  the debug entry names the PDB file alone. A build that still holds a path fails, and exporting a .hodenemy,
+  .hodlevel or .hodchapter, or installing the level, refuses a module built before this fix and names it: build that
+  enemy's modules again in the Enemy Maker (Build modules).
+- The check for paths of your computer in enemy modules looks at paths only: your user name counts when it is a
+  whole folder of a path (\April\ or /April/, or at the end of a path or before ; , ) >), never as a word in a
+  program's text, so a Windows user called April, Watson or Engine can build and share enemies. Your user folder
+  counts wherever it is (also on another drive, with mixed or doubled slashes). Names in any language count
+  (Hélène, 田中), in UTF-8, UTF-16 and your Windows code page (such as cp1252, or cp932 on Japanese Windows), in
+  upper and lower case. English-letter names shorter than 3 letters count only in your full user folder path. The
+  tools' own paths in a module (its build folder, its guest paths, the base game's original build path) never count.
+
+### Play
+- Play starts the game faster: the HoD proxy (dxgi.dll) skips the logos, presses Start on the title, opens Single
+  Player and picks Start the Game for you, so a cold start reaches the stage in about 11-13 s instead of 26 s
+  (checked on Dojutsu's release and Wrexxial's v0.6.0). No keys are sent for those steps. Only Play's own launches do this; the
+  proxy stays next to the game once Play has used it. To turn it off, create an empty file `fastplay.off` in the
+  game's `hodmods` folder. A problem placing the proxy for this alone never stops Play: it just goes the slow way.
+- Play's fast start is sturdier: when it can't finish a menu step, Play's own keys take over from where the menu
+  really is (they no longer give up on the Single Player page); a press made just as Play takes over is given time to
+  land; a message box on the title (such as "Create save data now?") is answered at once instead of after 20 s; and a
+  game started by another Play never uses up this one's fast start. Turning the fast start off while the game runs no
+  longer stops Play.
+- Play and the Enemy Maker's Test refuse to start a level whose cloned enemies can't run in this game (a module built
+  for another runtime version, or not let in), and say why, instead of starting a stage that would stop the game.
+  Play's copy always gives way to installed chapters: where its cloned enemies need a guest address or a name an
+  installed chapter's use, Play refuses and says which chapter, instead of taking that chapter's module away.
+- Play and Install say what is wrong with the enemy modules next to the game (a module that can't run, another
+  chapter's clash) instead of keeping quiet. When the modules can't be updated at all (the folder can't be written,
+  another program of the tools is busy), Play still starts a level without cloned enemies, with a note.
+- Levels and chapter packages made before enemies could no longer call other enemies ("spawn") install again: those
+  actions are left out (a script's spawn lines become a log line), with a note saying so.
+
+### Mod Loader
+- Chapters with cloned enemies show "enemy modules … (native code)", and the loader asks before planning one in: the
+  modules run as native code in the game, so install them only from people you trust. The loader keeps the HoD proxy
+  and the installed chapters' modules next to the game, and says when two chapters' enemies need the same guest
+  address or a module was built for another version of the game's runtime. It also says when an installed chapter's
+  cloned enemy has no usable module (missing, damaged or from an older version of the tools): install it again.
+  Installing (also from the level editor) refuses a chapter whose cloned enemy is installed elsewhere from a build
+  for another guest address: only one module per enemy can load, so one of the two stages would stop the game.
+  The chapters of one plan or mod list are checked against each other too, and a chapter whose cloned enemies have
+  a module for the other recomp only is refused. When a new chapter's enemy module clashes with the level editor's
+  Play copy, that copy is taken out (the next Play makes it again) instead of staying in the game's list broken.
+- Chapter packages whose enemy module files sit anywhere but the one expected place are refused as damaged.
+- Chapter packages with cloned enemies are format 4 (with enemies made from base-game enemies, format 3): a Mod Loader
+  from 0.0.4-ALPHA refuses them as made with newer tools, instead of installing the clones as plain copies of their base.
+- Enemy modules run only when their level was installed through the editor or the Mod Loader (which ask about
+  native code): a module in a package folder that got there another way, such as a copied DLC folder, is reported
+  and not used.
+- When the game changes while you plan (a level installed or taken out from the editor, another build of the game),
+  the plan's new chapters with enemy modules are checked again; one that can't run now is taken out of the plan,
+  with the reason. Install's problems with a chapter's enemy modules are listed as warnings, not among what was done.
+- The lock file next to the game (`hodmods/sync.lock`) is removed with the folder once nothing else is left there.
+- Moving an installed chapter whose file was replaced since it was installed, when that file brings enemy modules
+  (native code), is refused with a note: take it out and put it in again, so the Mod Loader asks about them first.
+- Such a move is refused only when the new file brings an enemy module you have not agreed to: a file made again
+  with the same modules moves as any other.
+- Saving a mod list with its files refuses a chapter whose enemy modules hold your user folder or user name (built
+  before the tools mapped paths away), before anything is written: export or install that level again with the
+  current tools (for a level that isn't yours: install a newer version of it).
+
+### Package
+- The release package and the GitHub upload folder are checked for this PC's user folder in every file, programs
+  included (the folder's path and the user name as a folder in a path, also as Windows keeps them in programs and in
+  the PC's own code page), and refused if one is found.
+- The build scripts find Visual Studio's C++ tools by themselves (any edition, any drive) instead of one fixed folder.
+- So do the HoD proxy's build script, the enemy module builder (Enemy Maker: Build modules) and the AI interpreter
+  test. To pick the folder yourself: the build scripts (tools\vsenv.cmd) use a VS variable that is already set and
+  holds the C++ tools; the module builder and the AI interpreter test use HOD_VS_DIR instead.
+
+### Guide
+- New part "The Enemy Maker: enemies for every level" (section 4): clones and variants, the look and sprite pages,
+  the AI, Test in game, the enemy library in levels, and a note on modules being native code.
+- Play's fast start (section 7), and share packs carrying cloned enemies' modules (section 8).
+- Custom enemies from base-game enemies (they need the HoD proxy; online, both players), walls for flyers and the
+  official-like AIs, opening the Mod Loader after a game update; the README's custom-enemy and Play notes brought up to date.
+- Removing the tools completely (the HoD proxy's dxgi.dll and hodmods folder next to the game, and putting back another
+  mod's dxgi.dll kept as dxgi.chain.dll), in the guide and the package README.
+
+## 0.0.4-ALPHA (2026-11-11)
+
+### Level editor
+- **Custom enemies** (Level settings, or "Custom enemies…" above the enemy list): enemy types of a level's own. Each
+  one moves and attacks like a DLC enemy you pick (any of the 40 enemies and bosses of One Who is Many, Lord of Flies,
+  Origins and Legend of Fuma) and has its own name and bestiary text, HP, attack, defences, points, common and rare
+  drops, Soma's soul, the 11 resistances, colours (hue, saturation, light, or single colours by hand, with a live
+  preview) and bestiary picture (the original's in your colours, or your own). They are placed like any enemy, and
+  work in spawners, the object list and undo. Up to 10 per level, 5 made from the same enemy.
+  - No game code is changed. The game finds a DLC enemy's code by its name in a case-blind way and its stats by the
+    exact name, so a name like "DLL_FcZombi" runs R. Zombie's code with the level's own record. The level's package
+    gets that record, a copy of the DLC's code and sprite files (taken from the player's own DLC when the level is
+    installed; share packs and chapter packages never carry them), the recoloured palettes and the bestiary entry.
+  - Players need the DLC a custom enemy comes from. A level with custom enemies installs only into package 9, 10 or
+    17-20 (the save keeps kill counts for 256 enemy entries; the official DLC take the rest), so at most six such
+    levels (Play's copy gives up its number when an install needs it) can be installed at once. Play uses a free one of those
+    numbers instead of 31.
+  - They get Monster Compendium entries of their own (checked in the game: name, picture, description, kills and drops
+    of a custom skeleton), numbered from 93 after the official ones. Custom Dracula, Beelzebub and Warg keep their
+    voices (their sound banks are copied from the player's DLC too).
+  - Level check: a DLC enemy and a recoloured custom enemy made from it in one stage share sprite files, so the game
+    draws both in the colours of whichever loads first (a warning; something the player brings, such as Soma's
+    R. Skeleton soul, can load them first too); a custom DLC boss counts for the boss clash;
+    custom enemies that are not placed, or whose DLC is missing, are listed.
+- **Chest pools**: a chest's Pool 1 and Pool 2 are now pickers that list the game's pools with their items (55 pools
+  in the base game and official DLC). The game keeps its pools in its item records, the same for every stage, so a
+  level can't change them; **Level pools…** (in the chest panel) keeps named item lists in the level instead. A chest
+  linked to one (Items from) gets its items as its own, each with an equal share of 1000, and follows every change to
+  the list; the level check warns about chests on an empty pool. Only the chests' items reach the game, so nothing
+  else changes for players or older tools. Research: docs/research/CHEST_POOLS.md.
+- **Rooms from the game** now also lists the rooms of the official DLC stages you have installed (Pyramid, One Who is
+  Many, Lord of Flies, Origins, Legend of Fuma: about 250 more), under their chapter with the DLC's name. A DLC room
+  is placed with that DLC's tiles; the level's package carries its drawn layers, so players don't need that DLC
+  (whoever edits a shared copy of the level does).
+- The level check's DLC boss clash now includes Origins' Dracula (DLL_FcDracula): its code loads at the same
+  address as Beelzebub, Legion and Ryukotsu, so only one of the four can be in a stage.
+
+### Mod Loader
+- Chapter packages with custom enemies show how many they have, are offered only package 9, 10 or 17-20, and get
+  their enemies' files from the player's installed DLC when they are installed. Such packages are chapter package
+  format 2: older loaders refuse them (0.0.3-ALPHA says "made with a newer version", 0.0.1 and 0.0.2 "format 2 is not
+  supported") instead of installing them broken. Levels with custom enemies are saved as level format 3 and share
+  packs of them as version 2, so older editors warn or refuse instead of dropping the custom enemies. A plan whose level needs a DLC that is not installed is refused before anything changes.
+
+### Wrexxial's HarmonyRecomp v0.6.0
+- Checked in the game on v0.6.0 (released 2026-11-08), both as built from its source and as its setup builds it on a
+  player's PC (with its release tag): the Mod Loader's Start the game, its chapter check and its list of packages
+  the game must keep, the level editor's Play with custom enemies (three made from one enemy), and Charlotte's
+  jump-kick mod.
+- v0.6.0 writes its dlc_packages.txt as "file name, tab, DLC id" lines; the tools keep those lines as they are and
+  still add their own packages by name, which v0.6.0 accepts.
+- v0.6.0 saves its window state (fullscreen or not, F11) into the same harmonyrecomp.toml line the Mod Loader's game
+  window setting writes, each time the game closes: change the setting while the game is closed (the Mod Loader warns
+  when it is running).
+- A Wrexxial build made by its setup without title update 2 is told apart from the updated one (same release tag,
+  other code), so game mods tested on the updated build show "may not work" there.
+- The tools work with Wrexxial's Windows build (also under Proton); his native Linux build (new in v0.6.0) is not
+  supported by them.
+- Charlotte's jump-kick mod is version 3: v0.6.0's two builds are added to the builds it was tested on, so the Mod
+  Loader shows it as made for them instead of "may not work". Its game changes are the same; its hash in mod lists is
+  new.
+
+## 0.0.3-ALPHA (2026-11-10)
+
+### Level editor
+- The tile palette's new default layout, **Pieces**: each stage's pieces (walls, windows, ledges, statues) laid out
+  as the stage first shows their tiles, packed close together as wide as the panel (it lays out again when the panel
+  changes width; picking a hidden near-black tile from the map selects the one standing for it). The old "As in the stage" layout kept each tile at
+  its first spot on the full-size stage, so it was mostly blank. Near-black stray tiles (dark fill) are shown once for each kind of collision.
+- **Swap layers** (Select area): the painted tiles in the area move to the other tile layer (foreground and
+  background change places, so every tile is kept; placed prefabs there become loose tiles; undo puts it all back).
+- Gimmick settings checked against the game's own code. Every claim of the community "Object Findings" sheet was
+  compared with each gimmick's set-up code and the shipped stages; the verified settings are now in the inspector.
+  Report: `docs/research/GIMMICK_PARAMS.md` and `docs/research/Gimmick Settings - Sheet vs Game.pdf`.
+  - New settings for gear0, gearobj, snow, viscera, diffusionFloor, opdObject, furiko, rotateNeedle, SearchLight,
+    piano, candleDlc, candleRebirth and survivalItem, and more for attackBreakWall (hit box, layer, depth), candle
+    (drop flags), ironMaiden (Boss uses it) and others.
+  - Corrected: switch's first setting is the lever's handle (was "Look A/B"); ceiling traps drop on a trigger, a
+    timer or a player zone (the zone is now a box); firePillar modes; light and warpFrame wording; cellController
+    cells are clear or solid; searchSwitch's "Needs" 4 is a double jump (it was "not known"); Rock's direction counts only by its sign
+    (a bigger number spins it faster, every rock rolls up to 400 px/s); viscera's colours are confirmed as red, green,
+    blue, opacity; the meaning and
+    defaults of many settings in their tips.
+  - New field kinds: colour pickers, lists of boxes (picked with two clicks on the map), a list of up to four
+    blades, flag checkboxes, and settings that show only in the mode that uses them. Zones and boxes are drawn on
+    the map for the selected gimmick.
+  - Words the editor has to add are filled with the game's defaults (a wall's depth 20000, not 0), and a
+    searchSwitch prize fills in its spot so the game reads it.
+  - New notes in the inspector: a ceiling trap waiting for a trigger it lacks, a fire pillar on a cycle (it ignores
+    its switch), a warp frame not under a light (only a light makes it usable) or out of its light's reach, an
+    eraseWall without a trigger sender, a moving floor whose route the game cannot follow (no points, one point or
+    all points on one spot, with a speed: a crash or a freeze), an attackSwitch linked to nothing, a
+    SearchLight without a switch, piano ignores where it is placed.
+- Treasure chests: the panel shows both drop pools (it showed only the second, as "Chest id"), a Mirrored box and
+  the chest styles (4 = the boss chest, which appears when the boss is defeated; 6 = a mimic); each item's chance is out of 1000, not a share of the total.
+- The enemy-slot check counts style 6 chests as mimics (it counted style 4, the boss chest).
+- Candle pictures follow the game's style table (mount and style together), so they show the right candle,
+  chandelier or candelabra, mirrored where the game mirrors them. The switch picture shows the handle or the stub.
+- Pendulum (furiko) pictures hang the right ball (small on looks 0-3, big on look 4); gear0 values of 11 or more
+  show gear 1 as the game does; breakable walls sit on their 16 px grid; boss doors span x to x + 16; an empty
+  rotateNeedle slot shows its stub; attackSwitch and searchSwitch (invisible in the game) and floors set to none
+  are drawn faded.
+- Ceiling traps: choosing the timer or zone mode adds the words the game reads for it (it reads them without
+  checking, so a short block made it read the next gimmick's bytes); a new zone starts under the trap.
+- Counts and lengths can't go negative: cellController columns and rows, fire pillar length, cloud count and snow
+  flakes (the game counts a negative value down as a huge number and hangs while loading), and pendulum arm,
+  guillotine chain and rock interval (misread). Check level reports such values (errors for the ones that hang),
+  moving floors, chests and needles with too few setting words (the game would read garbage counts), and moving
+  floor routes the game can't follow. Picking a timer, zone, box or turning-beam mode adds the words the game reads
+  for it; changing a shutter's type, snow's area or a light's frames keeps the other settings (only a ceiling trap's
+  mode starts its own words afresh).
+- Check level also reports: gimmicks with fewer setting words than the game always reads (shutters, boss doors, fire
+  pillars, guillotines, pendulums, rocks, gears, viscera, opdObject and others); a 0 the game divides by (a viscera
+  texture repeat of 0 crashes the game; a gear or pendulum time of 0 breaks its angle); pendulum looks,
+  gearobj pictures and cell types past the game's tables; linked gimmicks that load in solo or co-op play while
+  their parent does not, or that find no parent. Links follow the game's own rule (the nearest earlier gimmick
+  exactly one link level up; a top-level one ends the search), and a cellController's blocks count as gimmicks one
+  link level up, as in the game (only when it has columns and rows; a block never sends a signal, and blocks under a
+  light take the places of its frames). The map's link lines and the trigger notes follow the same rule.
+- A gimmick on draw layer 0 does not scroll in the game (that layer never follows the camera), so it is now called
+  "far (fixed to the screen)" and Check level notes it. An attackSwitch's negative hit box acts as the same size
+  without the minus; a chest opens when it gets a trigger; snow flakes and clouds count toward the memory estimate.
+- Saving a level made by an older editor brings it to the current format (its notes about older versions go away).
+- hammer: only "on" drops it (a trigger from its attackSwitch only winds it back up); iron maiden kind 1 is a stand
+  you see, not a platform (the map shows the stand only for it); the foreground tiles sit at depth about 15066;
+  a light's children it never reaches are warned about; chest chances are kept up to 100000.
+- Gimmick pictures have their own format number: when only they change, the first start redoes just that step
+  (seconds) instead of rebuilding the whole library.
+- The map shows what gimmick settings do: candle glows (the game's own light texture, spots and warm orange tint), a
+  cellController's grid of blocks at its real size, mirrored chests and gearobj bars, rotateNeedle's spokes at their
+  angles, every gear0 and gearobj picture, boss doors hanging from the ceiling, boss chests (faded: they appear when the boss is defeated)
+  and mimics marked. Always on the map, faint (bright when selected): warp frame destinations, mirror pairs, prize
+  spots, light beams, clutter boxes, trap zones, a wall's own hit box and a DLC candle's glow.
+- Draw layers use the game's own meaning: a gimmick's Layer setting is far (fixed to the screen), background
+  (with the background tiles, behind characters) or front (with the foreground tiles, in front of characters), as the
+  game's renderer names them (SRN2D_STATICBG, SRN2D_BG, SRN2D_FRONT; characters draw between, on SRN2D_ORTHO2D).
+  Depth tips say where the tiles sit (background 10000, foreground about 15066). The guide's glossary explains layers.
+- Levels record their format and the editor version that created and last saved them. Opening a level saved by an
+  older editor lists what changed (in the status line and under Check level): 0.0.1-ALPHA's own package and chapter
+  numbers are not used, chest loot numbers are chances out of 1000, some gimmick settings have new names (values
+  unchanged). A level from a newer editor opens with a warning to update first.
+
+### Files and versions
+- Every file the tools write says which tool and version made it: levels (created_with / saved_with and their
+  format), share packs and .hodchapter packs (made_with, with the level format) and .hodmod mods (made_with). The Mod Loader shows it in its lists. Files from before have none
+  and still work.
+- A .hodchapter, share pack or .hodmod from a newer version of the tools is refused with "update the tools" and the
+  version that made it, instead of "not supported".
+- Repacking an installed chapter keeps the stamp of the tool that made it.
+- A .hodmod's stamp is left out of its hash in mod lists, so restamping an unchanged mod keeps set codes the same.
+- A library from before the build record existed is rebuilt once (it predates the true sprite colours).
+- Charlotte's jump-kick mod was rebuilt with its stamp; its game changes and its hash in mod lists are unchanged.
+
+### Guide
+- The gimmick reference describes the new settings.
+
+## 0.0.2-ALPHA
+
+### Level editor
+- New → Start from → "A copy of" any stage: the whole stage (size, tiles, collision, rooms, enemies, spawners and
+  gimmicks on Normal and Hard, player starts, music and background) with nothing to set up.
+
+### Mod Loader
+- Export list / Import list: a .hodlist file with the active chapters and game mods (optionally the files too);
+  every file is matched by its SHA-256 hash, and the top bar shows a set code that players with the same setup share.
+- Game mods can ask for a backup of the saves before they first turn on, and show a warning; the loader keeps the
+  copies.
+- The code-injection capability was removed: game mods change data and files only.
+- Charlotte's jump-kick mod tested on Wrexxial v0.5.1 (both builds); untested builds are no longer listed.
+- Packages take free numbers in a better order; package 31 is marked as kept for the editor's Play (chapter 32).
+- The Packages list's Chapter column lines up with its numbers.
+- Closing HoD Tools asks before closing while a level has unsaved changes or the game is running.
+
+### Package
+- The example level (Example Castle) is no longer included.
+- Licenses of the bundled parts are in "HoD Editor Files\licenses".

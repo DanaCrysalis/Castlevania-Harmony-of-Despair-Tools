@@ -1,0 +1,167 @@
+// Custom collision shapes (spec v0.28 C; shapes.js): the Shapes group in the Collision list, codes given per room,
+// the 16-per-room limit, room changes and copy/paste keeping a shape's identity, missing mods as red cells and a level
+// check error, the shape table a save writes (format 9) and the legacy levels that keep none. Run on a freshly loaded
+// editor page (needs the level suite_ch1, which tests/testlevel.js copies from Chapter 1):
+//   await (await fetch('/static/tests/shapes.js', { cache: 'no-store' })).text().then((t) => (0, eval)(t))
+// It changes the level only in memory (with a test list of shapes) and reloads it from disk at the end, unsaved.
+(async () => {
+  const LEVEL = await (await fetch('/static/tests/testlevel.js', { cache: 'no-store' })).text().then((t) => (0, eval)(t));
+  const out = [];
+  const ok = (step, cond, detail = '') => out.push([step, !!cond, typeof detail === 'string' ? detail : JSON.stringify(detail)]);
+  const sleep = async (ms) => { await new Promise((r) => setTimeout(r, ms)); if (S.project) drawNow(); };
+  const open = async (name) => {
+    S.dirty = false; S.edits = 0;
+    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
+    await sleep(300);
+  };
+  for (let k = 0; k < 200 && !S.ready; k++) await sleep(100);
+  const realConfirm = window.confirm;
+  const realIndex = S.index;
+  const MINE = '5b0e9a52-3c1d-4e8f-9a7b-2d6c4e1f0a93', GONE = '11111111-2222-4333-8444-555555555555';
+  const quarter = (k) => [[(k % 2) * 8, (k >> 1 & 1) * 8, (k % 2) * 8 + 8, (k >> 1 & 1) * 8 + 8]];
+  try {
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    await open(LEVEL);
+    const p = S.project;
+    // a test list: Enhanced Level Editor Features (its six from shapes.js) and a mod with 17 shapes
+    S.index = Object.assign({}, realIndex, { collision_shapes: [
+      { uuid: MINE, id: 'my-shapes', title: 'My shapes', on: true, builtin: false, shapes: [
+        { id: 'pool-half', name: 'Pool edge', kind: 'solid', water: true, rects: [[0, 8, 16, 16]] },
+        { id: 'ledge', name: 'Low ledge', kind: 'platform', rects: [[0, 8, 8, 16]] },
+        { id: 'spikes', name: 'Spike strip', kind: 'hazard-platform', rects: [[0, 0, 16, 8]] },
+        { id: 'corner-l', name: 'Corner', kind: 'solid', mask: ['########........', '########........', '########........', '########........',
+          '########........', '########........', '########........', '########........', ...Array(8).fill('################')] },
+        ...Array.from({ length: 13 }, (_, k) => ({ id: `q${k}`, name: `Quarter ${k}`, kind: 'solid', rects: quarter(k) })),
+      ] }] });
+    renderCollisionList();
+    const rows = (u) => document.querySelectorAll(`#coll-list li[data-shape^="${u}/"]`).length;
+    ok('the Collision list: Shapes groups for both mods', rows(SHAPE_ELEF) === 6 && rows(MINE) === 17, [rows(SHAPE_ELEF), rows(MINE)]);
+    ok('… no plain-code rows for 0x11-0x16 any more', !document.querySelector('#coll-list li[data-v="17"]'));
+    ok('the mask shape is drawn from its body', shapeDef(`${MINE}/corner-l`).rects.length === 2, shapeDef(`${MINE}/corner-l`).rects);
+    document.querySelector(`#coll-list li[data-shape="${MINE}/pool-half"]`).click();
+    ok('clicking a shape picks it as the brush', S.collShape === `${MINE}/pool-half` && S.tool === 'collision');
+
+    // two rooms with solid cells
+    const byRoom = new Map();
+    for (let i = 0; i < p.hit.length; i++) if ((p.hit[i] & 0xFF) === 0x03 && (p.hit[i] >> 8)) {
+      const r = p.hit[i] >> 8; if (!byRoom.has(r)) byRoom.set(r, []); if (byRoom.get(r).length < 40) byRoom.get(r).push(i);
+    }
+    const [ra, rb] = [...byRoom.keys()].filter((r) => byRoom.get(r).length >= 20);
+    const A = byRoom.get(ra), B = byRoom.get(rb), xy = (i) => [i % p.width, Math.floor(i / p.width)];
+    ok('the level has two rooms to paint in', ra && rb, [ra, rb]);
+    delete p.collision_shapes; delete p.collision_ext;
+    snapshot();
+    paintCell('collision', ...xy(A[0]));
+    ok('painting a shape: the room\'s first code, a table row, the setting on', (p.hit[A[0]] & 0xFF) === 0x11 && p.collision_ext === true &&
+       JSON.stringify(p.collision_shapes) === JSON.stringify([{ room: ra, code: 0x11, mod: MINE, shape: 'pool-half' }]), [p.hit[A[0]] & 0xFF, p.collision_shapes]);
+    paintCell('collision', ...xy(A[1]));
+    ok('the same shape again in the room: the same code', (p.hit[A[1]] & 0xFF) === 0x11 && p.collision_shapes.length === 1);
+    S.collShape = `${SHAPE_ELEF}/half-right`; paintCell('collision', ...xy(A[2]));
+    ok('an Extended collision block takes its default code when free', (p.hit[A[2]] & 0xFF) === 0x12, p.hit[A[2]] & 0xFF);
+    S.collShape = `${SHAPE_ELEF}/half-left`; paintCell('collision', ...xy(A[3]));
+    ok('… and the next free code when another shape holds it', (p.hit[A[3]] & 0xFF) === 0x13 && shapeKeyOfCell(p, p.hit[A[3]]) === `${SHAPE_ELEF}/half-left`, p.hit[A[3]] & 0xFF);
+    S.collShape = `${MINE}/pool-half`; paintCell('collision', ...xy(B[0]));
+    ok('codes are per room: the same shape in another room gets that room\'s first code', (p.hit[B[0]] & 0xFF) === 0x11 &&
+       p.collision_shapes.some((r) => r.room === rb && r.code === 0x11 && r.shape === 'pool-half'));
+    // fill room A up: 16 different shapes, the 17th refused
+    const keys = [...SHAPES.keys()].filter((k) => k.startsWith(MINE + '/'));
+    for (let k = 0; k < keys.length; k++) { S.collShape = keys[k]; paintCell('collision', ...xy(A[4 + k])); }
+    const codesA = new Set(); for (const i of A) if (shapeKeyOfCell(p, p.hit[i])) codesA.add(p.hit[i] & 0xFF);
+    ok('a room takes 16 different shapes (0x10 last)', codesA.size === 16 && codesA.has(0x10), [...codesA].map(hex));
+    ok('the 17th shape is refused there: the cell keeps its collision, the message names the room',
+       (p.hit[A[4 + keys.length - 1]] & 0xFF) === 0x03 && new RegExp(`Room ${ra} already has 16`).test($('status').textContent), $('status').textContent);
+    // a room change keeps the shape
+    const key0 = shapeKeyOfCell(p, p.hit[A[5]]);
+    S.roomValue = rb; paintCell('room', ...xy(A[5]));
+    ok('the room brush moves a shape into the new room\'s codes', (p.hit[A[5]] >> 8) === rb && shapeKeyOfCell(p, p.hit[A[5]]) === key0, [p.hit[A[5]] >> 8, shapeKeyOfCell(p, p.hit[A[5]])]);
+    const full = p.hit[B[1]];
+    S.roomValue = ra; S.collShape = null;
+    // (the moved cell was its shape's last one in room A: that code is free again, and the refused 17th shape fits now)
+    S.collShape = keys[keys.length - 1]; paintCell('collision', ...xy(A[4 + keys.length - 1]));
+    ok('a code whose last cell left the room is free again', shapeKeyOfCell(p, p.hit[A[4 + keys.length - 1]]) === keys[keys.length - 1]);
+    // (room A is full again: a cell of a shape room A doesn't have can't move there)
+    S.collShape = `${SHAPE_ELEF}/quarter-top-left`; paintCell('collision', ...xy(B[1])); S.collShape = null;
+    const before = p.hit[B[1]];
+    paintCell('room', ...xy(B[1]));
+    ok('moving into a full room: refused for that cell, which keeps its room', p.hit[B[1]] === before && (before >> 8) === rb, [before.toString(16), p.hit[B[1]].toString(16), full]);
+    // copy / paste across rooms
+    S.area = { x0: xy(A[0])[0], y0: xy(A[0])[1], x1: xy(A[0])[0], y1: xy(A[0])[1] };
+    $('area-one').checked = false; $('area-tiles').checked = false; $('area-phys').checked = true; $('area-objs').checked = false;
+    const brush = areaBrush();
+    ok('a copied area carries its shapes by identity', brush.shapes && brush.shapes[0] === `${MINE}/pool-half`, brush.shapes);
+    const json = brushToJson(brush), back = brushFromJson(JSON.parse(JSON.stringify(json)));
+    ok('… also as a saved area', back.shapes && back.shapes[0] === `${MINE}/pool-half`);
+    const hb = Object.assign({}, brush, { useRooms: false });
+    S.brush = hb; applyBrushAt(...xy(B[2]));
+    ok('pasting into another room: that room\'s code for the shape', (p.hit[B[2]] >> 8) === rb && shapeKeyOfCell(p, p.hit[B[2]]) === `${MINE}/pool-half`, p.hit[B[2]].toString(16));
+    S.area = null;
+    // undo brings the table back
+    const rowsNow = JSON.stringify(p.collision_shapes);
+    snapshot(); S.collShape = `${MINE}/spikes`; paintCell('collision', ...xy(B[3]));
+    restore(S.undo, S.redo); await sleep(50);
+    ok('undo restores cells and table together', JSON.stringify(S.project.collision_shapes) === rowsNow);
+    // the save
+    const q = S.project;
+    const ser = serializeProject();
+    ok('a level with shapes saves its table and format 9', Array.isArray(ser.collision_shapes) && ser.format === 9 &&
+       ser.collision_shapes.every((r) => q.hit.some((v) => (v >> 8) === r.room && (v & 0xFF) === r.code)), [ser.format, ser.collision_shapes && ser.collision_shapes.length]);
+    ok('… sorted by room and code, one row each', ser.collision_shapes.every((r, k, a) => !k || a[k - 1].room * 256 + a[k - 1].code < r.room * 256 + r.code));
+    // the check lists them per room
+    const chk = checkLevel();
+    ok('the level check names the mods and the shapes per room', chk.some((m) => m.sev === 'info' && /My shapes/.test(m.msg) && new RegExp(`room ${ra}: 16`).test(m.msg)),
+       chk.filter((m) => /shape/i.test(m.msg)).map((m) => m.msg));
+    // a shape whose mod is not installed
+    q.collision_shapes.push({ room: rb, code: 0x1F, mod: GONE, shape: 'lost' });
+    q.hit[B[4]] = (rb << 8) | 0x1F;
+    const chk2 = checkLevel();
+    ok('a missing mod: an error naming the shape, pointing at a cell', chk2.some((m) => m.sev === 'error' && /lost/.test(m.msg) && m.x !== undefined), chk2.filter((m) => /lost/.test(m.msg)));
+    S.chunks.clear(); drawNow();
+    ok('… drawn red without an error', $('cursor-info') && true);
+    ok('… its label says so', /not installed/.test(shapeLabel(`${GONE}/lost`)));
+    // legacy levels: only the six at their default codes keep no table
+    const leg = { hit: Uint16Array.from([0x0111, 0x0216, 0x0303]) };
+    ok('the six at their default codes: no table (the level saves as before)', shapesForSave(leg) === null);
+    leg.collision_shapes = [{ room: 1, code: 0x11, mod: SHAPE_ELEF, shape: 'half-left' }, { room: 9, code: 0x13, mod: MINE, shape: 'ledge' }];
+    ok('… a row no cell uses is dropped on save', shapesForSave(leg) === null);
+    // a damaged table from a file
+    ok('a damaged table is cleaned', JSON.stringify(shapesClean([{ room: 1, code: 0x11, mod: MINE.toUpperCase(), shape: 'a' }, { room: 1, code: 0x11, mod: MINE, shape: 'b' },
+      { room: 300, code: 0x11, mod: MINE, shape: 'c' }, { room: 2, code: 0x20, mod: MINE, shape: 'd' }, { room: 3, code: 0x12, mod: 'nope', shape: 'e' }, 7])) ===
+      JSON.stringify([{ room: 1, code: 0x11, mod: MINE, shape: 'a' }]));
+    ok('… and none at all is no key', shapesClean([{ room: 'x' }]) === undefined);
+    // Auto rooms with more than 16 shapes in one new room: nothing changes
+    const probe = { hit: Uint16Array.from(keys.map((k, n) => (1 << 8) | 0x11)), collision_shapes: keys.map((k, n) => ({ room: 1 + n, code: 0x11, mod: MINE, shape: shapeKeySplit(k)[1] })) };
+    probe.hit = Uint16Array.from(keys.map((k, n) => ((1 + n) << 8) | 0x11));
+    const over = shapesRenumberRooms(probe, new Uint8Array(probe.hit.length).fill(4));
+    ok('renumbering rooms that would put 17 shapes in one room is refused', over.length === 1 && over[0] === 4 && (probe.hit[0] >> 8) === 1, over);
+    // the checks read a shape as the block it is most like, whatever code the room gave it
+    const t = { hit: Uint16Array.from([(1 << 8) | 0x17, (1 << 8) | 0x18, (1 << 8) | 0x19, (1 << 8) | 0x1A, (1 << 8) | 0x1B, (1 << 8) | 0x11]),
+                collision_shapes: [{ room: 1, code: 0x17, mod: SHAPE_ELEF, shape: 'quarter-top-left' }, { room: 1, code: 0x18, mod: MINE, shape: 'pool-half' },
+                                   { room: 1, code: 0x19, mod: MINE, shape: 'ledge' }, { room: 1, code: 0x1A, mod: MINE, shape: 'spikes' },
+                                   { room: 1, code: 0x1B, mod: GONE, shape: 'lost' }] };
+    ok('check codes: an Extended collision block at another code reads as its own code', shapeCheckCode(t, t.hit[0]) === 0x13);
+    ok('… a solid bottom half as a bottom quarter (a floor 8 px down), a low ledge as 0x31, spikes on top as 0x05',
+       shapeCheckCode(t, t.hit[1]) === 0x15 && shapeCheckCode(t, t.hit[2]) === 0x31 && shapeCheckCode(t, t.hit[3]) === 0x05,
+       [1, 2, 3].map((k) => shapeCheckCode(t, t.hit[k])));
+    ok('… a missing shape as empty, a legacy block as itself, the room kept', shapeCheckCode(t, t.hit[4]) === 0 && shapeCheckCode(t, t.hit[5]) === 0x11 &&
+       (shapeCheckCell(t, t.hit[1]) >> 8) === 1);
+    ok('… so the floor finder stands on any shape', STANDABLE(shapeCheckCode(t, t.hit[1])) && STANDABLE(shapeCheckCode(t, t.hit[2])));
+    // a stray code (0x17 with no row) moved into a room that gives 0x17 to a shape stays plain (0x07), not the shape
+    const st = { hit: Uint16Array.from([(2 << 8) | 0x17, (1 << 8) | 0x17]), collision_shapes: [{ room: 1, code: 0x17, mod: MINE, shape: 'ledge' }] };
+    shapeMoveCell(st, 0, 1);
+    ok('a stray 0x1N moved into a room where that code is a shape becomes the plain 0x0N', st.hit[0] === ((1 << 8) | 0x07), st.hit[0].toString(16));
+    // turning Extended collision off turns every shape into solid and drops the table
+    window.confirm = () => true;
+    $('l-collext').checked = false; $('l-collext').dispatchEvent(new Event('change')); await sleep(50);
+    ok('Extended collision off: shapes become solid, the table goes', !S.project.collision_shapes && extCells(S.project) === 0 && (S.project.hit[A[0]] & 0xFF) === 0x03);
+  } catch (e) {
+    ok('no exception', false, String(e && e.stack || e));
+  } finally {
+    S.index = realIndex; S.collShape = null; window.confirm = realConfirm;
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    await open(LEVEL);
+  }
+  const failed = out.filter((r) => !r[1]);
+  console.table(out);
+  return `shapes: ${out.length - failed.length}/${out.length} passed` + (failed.length ? '\n' + failed.map((r) => `FAIL ${r[0]}: ${r[2]}`).join('\n') : '');
+})();

@@ -1,0 +1,4 @@
+{"tackle": {"anim": 26, "speed": 1.0, "loop": false},
+ "whip_spin": {"action": 191, "anim": 28, "loop": true},
+ "whip_spin_crouch": {"action": 192, "anim": 29, "loop": true},
+ "crouch_enter": {"action": 20, "anim": 30}}

@@ -1,0 +1,13 @@
+{
+  "base": "DLL_PSukobach",
+  "settings": [
+    {
+      "label": "Start",
+      "expr": "field(17612, f32) > 0",
+      "what": "0 starts moving up, 1 moving down (s4 0x887919E8 -> +17612 = -1 / +1)"
+    }
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_PSukobach.md"
+  ]
+}

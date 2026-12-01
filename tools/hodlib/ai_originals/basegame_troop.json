@@ -1,0 +1,47 @@
+{
+  "base": "troop",
+  "kind": "basegame",
+  "title": "Gurkha Master",
+  "summary": [
+    "A 3D-modelled soldier that moves by its animations: it rests 2 seconds between moves.",
+    "It stays idle until a player in its room comes within 250 px; after that it stays awake.",
+    "If the player is more than 128 px away it walks forward, or attacks where it can't walk.",
+    "Up close it turns to face the player, then picks one of five moves at random: a lunge, two different attacks (its own), a walk forward or a step back.",
+    "Before walking or lunging it checks that there is floor 64 px ahead; before stepping back, floor behind."
+  ],
+  "states": [
+    {
+      "name": "rest",
+      "what": "model animation 0, stands 2 s, then decides"
+    },
+    {
+      "name": "decide",
+      "what": "wakes for good when a player in its room is within 250 px; far: walks (or attack B where it can't); close: turns to the player, then one of five moves at random"
+    },
+    {
+      "name": "walk / step back / lunge",
+      "what": "model animations 1 / 3 / 2, moved by the model's own motion"
+    },
+    {
+      "name": "attack A / attack B (its own code)",
+      "what": "model animations 4 / 5: its blade thrown and flying with its own physics, a fast slash, their sounds and effects"
+    },
+    {
+      "name": "dying",
+      "what": "its own code"
+    }
+  ],
+  "script": "# Gurkha Master (troop): its own AI, written down (docs/research/ai_copies/troop.md). Its think 0x823643D8 runs the\n# state function at +0xF3C8 (set by 0x82364788). It is a 3D model that moves by its animations' own motion: the\n# speeds and times of its walk, step back and lunge below are placeholders (not in its code); the ranges, the room\n# test, the 2 s rest, the 1-in-5 choice and the floor checks are. Its two attacks are its own code (attack own 1 / 2:\n# its model animations 4 and 5, its blade, sounds and effects). Its death is always its own.\nstate rest:                    # 0x82364CF0: model animation 0, stands 2 s, then decides (0x82364808)\n    move stop\n    wait 2\n    goto decide\n\nstate decide:                  # 0x82364808\n    if awake == 0 and players and room(player) == room and distance(player) < 250:\n        awake = 1              # +0xF3C0: once a player in its room came within 250 px it stays awake\n    if awake == 0:\n        goto rest\n    if distance(player) > 128:\n        if ledge_ahead == 0 and wall_ahead == 0:\n            goto walk          # 0x82366FA8: open space with floor under it 64 px ahead\n        goto attack_b\n    if facing_player == 0:\n        face player            # player behind: it turns round and decides again\n    pick = randint(0, 5)       # its random number mod 5\n    if pick == 0:\n        if ledge_ahead == 0 and wall_ahead == 0:\n            goto lunge\n        goto attack_b\n    if pick == 1:\n        goto attack_a\n    if pick == 2:\n        goto attack_b\n    if pick == 3:\n        if ledge_ahead == 0 and wall_ahead == 0:\n            goto walk\n        goto attack_b\n    goto step_back             # (its check for floor behind it is not expressible: it tries anyway)\n\nstate walk:                    # 0x82364DC8: model animation 1 once, then decides again\n    move forward 1             # (placeholder speed: its model's motion)\n    wait 1\n    move stop\n    goto decide\n\nstate step_back:               # 0x82364EE0: model animation 3 once, then decides again\n    move away player 1         # (placeholder speed)\n    wait 0.6\n    move stop\n    goto decide\n\nstate lunge:                   # 0x82364FF8: model animation 2 once (an effect at its end), then rests\n    move forward 2             # (placeholder speed)\n    wait 0.6\n    move stop\n    goto rest\n\nstate attack_a:                # 0x823651A8: its own attack A (model animation 4; its blade flies with its own physics)\n    move stop\n    attack own 1   # its own attack A (beside its own AI; refused unless it rests)\n    wait 2         # (its model animation's length: not read)\n    goto rest\n\nstate attack_b:                # 0x82365880: its own attack B (model animation 5, 500 px/s, the cells it passes checked)\n    move stop\n    attack own 2   # its own attack B (beside its own AI; refused unless it rests)\n    wait 2         # (its model animation's length: not read)\n    goto rest\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "It is a 3D model moved by its animations' own motion, which the language can't play: the copy's walk, step back and lunge speeds and lengths are placeholders.",
+    "Its two attacks are left to its own code (attack own 1 / 2), which works only beside its own AI.",
+    "Its floor checks (open space 64 px ahead or behind with floor under it) are stood in for by wall and ledge checks ahead; behind it is not checked."
+  ],
+  "sources": [
+    "docs/research/ai_copies/troop.md (decoded 2026-11-29: the decision with its room test, the attacks the proxy needs)",
+    "0x823643D8 think (state function at +0xF3C8); 0x82364788 set state; 0x82364808 decision (room, 250, 128, random mod 5)",
+    "0x82364CF0 rest (2.0 s); 0x82364DC8 walk; 0x82364EE0 step back; 0x82364FF8 lunge; 0x823651A8 attack A (-300); 0x82365880 attack B (500, 16)",
+    "0x82366FA8 floor check 64 px ahead; 0x82367848 points (8 px)"
+  ]
+}

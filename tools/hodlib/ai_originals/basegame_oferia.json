@@ -1,0 +1,56 @@
+{
+  "base": "oferia",
+  "kind": "basegame",
+  "title": "Frozen Shade",
+  "summary": [
+    "Floats about slowly on a gentle wave, with a flickering see-through look; it passes through walls and floors.",
+    "With a player within 200 px across and 100 px up or down it drifts toward their height; otherwise it drifts slowly back toward where it was placed.",
+    "When a player comes up behind it within 200 px it plays a turning animation and turns to face them.",
+    "With a player in front of it (within 200 px, from 10 px above to 40 px below it) it may attack at the end of each animation cycle: 1 time in 5 its ice shot, 1 time in 5 its second attack.",
+    "Ice shot: it slows to a stop, fires an ice shot of its own just ahead of it and rests until 5 seconds have passed.",
+    "Second attack: it slows to a stop and plays a long casting animation; near its end it aims an attack object of its own at the player for 2 seconds (a sound), then plays a closing animation and floats again."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "state 0: animation 0 and a random timer; its second-attack object is made here"
+    },
+    {
+      "name": "float",
+      "what": "state 1: drifts on a wave from sin/cos of its timer (speed built up by 0.1 a frame to 20 px/s, times a random 0.7..1.0); a player inside 200 px across and 100 px up or down adds a drift toward the player's height (0.15 x the height difference, px/s), else toward its placement (0.1 x the offset); a player behind it within 200 px (100 px up or down) starts the turn; at each cycle end, a player in front within 200 px and -10..40 px vertically: RandInt(0, 5): 1 ice shot, 2 second attack"
+    },
+    {
+      "name": "turn",
+      "what": "state 2: animation 4, its drift slowing by 5% a frame; at the cycle end it flips to the other side, animation 0, floats again"
+    },
+    {
+      "name": "ice shot (its own code)",
+      "what": "state 3: its speed falls by 1 px/s a frame to a stop; its second update fires its ice shot 30 px ahead (no animation change); it rests until 5 s have passed, animation 0"
+    },
+    {
+      "name": "second attack",
+      "what": "state 4: its speed falls by 0.2 px/s a frame to a stop; animation 1 and effect 72; at animation 1's frame 187 its second update plays effect 70 and sound 70 and aims its attack object at the player; animation 2 for 2 s, the object off, animation 3; then animation 0 and float"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "states 6-7: an effect, a sound, its pictures hidden, then removed"
+    }
+  ],
+  "script": "# Frozen Shade (oferia): its own think, states 0-4 below (docs/research/ai_copies/oferia.md). No collision of its own.\n# Speeds in px/s (the script divides by 60). Its ice shot and its frost breath are its own code (attack own 1 / 2).\nstate start:                    # state 0: animation 0, a random timer and wave factor\n    anim 0\n    w = random(0, 6)            # its timer (s)\n    f = random(0.7, 1)\n    sp = 0\n    goto float\n\nstate float:                    # state 1: the wave, plus a drift toward the player's height or back home\n    w = w + frame_time\n    sp = min(20, sp + 0.1)      # its wave speed, built up by 0.1 a frame to 20 px/s\n    v_x = cos(w * 57.3) * sp * f\n    v_y = sin(w * 57.3) * sp * f\n    if players and abs(dx(player)) < 200 and abs(dy(player)) < 100:\n        v_y = v_y + 0.15 * dy(player)   # toward the player's height: 0.15 x the difference, px/s\n    else:\n        v_x = v_x + 0.1 * dx(home)\n        v_y = v_y + 0.1 * dy(home)\n    velocity v_x / 60, v_y / 60\n    opacity (153 + 51 * cos(w * 57.3)) * 100 / 255   # its flicker: alpha 153 +/- 51\n    # a player behind it within 200 px, 100 px up or down: the turn\n    if players and facing_player == 0 and abs(dx(player)) < 200 and abs(dy(player)) < 100:\n        anim 4\n        goto turn\n    # at each animation cycle's end, a player in front within 200 px and -10..40 px vertically: 1 in 5 each\n    if anim_done and players and facing_player and abs(dx(player)) < 200 and dy(player) > -10 and dy(player) < 40:\n        r = randint(0, 5)\n        if r == 1:\n            attack own 1        # its ice shot: it slows, fires its own shot, rests 5 s\n        elif r == 2:\n            attack own 2        # its frost breath: it slows to a stop, animation 1, its breath at frame 187 for 2 s, animation 3\n        else:\n            anim 0\n\nstate turn:                     # state 2: animation 4 while its drift slows 5% a frame; at its end it turns round\n    velocity vx * 0.95, vy * 0.95\n    w = w + frame_time\n    opacity (153 + 51 * cos(w * 57.3)) * 100 / 255\n    if anim_done:\n        face player\n        anim 0\n        sp = sp * 0.95\n        goto float\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its frost breath (its second attack's object, made when it appears and aimed at the player for 2 seconds) is left to its own code (attack own 2), which works only beside its own AI.",
+    "Its ice shot runs as its own code (attack own 1) only beside its own AI, as its own ice shot needs its own AI's states.",
+    "Its wave and flicker speeds come from its own timer, whose rate was read only in outline: the copy's wave and flicker are close, not frame for frame.",
+    "The bobbing of its body's separate parts is not in the copy (they are its own pictures)."
+  ],
+  "sources": [
+    "docs/research/ai_copies/oferia.md (decoded 2026-11-29 from the earlier read: states 0-4, its drift, boxes, attacks, sounds)",
+    "vt 0x821E4AE0: vt+0x68 0x823403B0 activation, vt+0x6C 0x82340788 its second update (both attacks), vt+0x84 0x82341F80, vt+0x88 0x82341F98 death",
+    "0x82340EC8 think (state +0xF3A4, sub-state +0xF568; alpha 153 +/- 51 by cos of its timer)",
+    "0x82341894 state 1: speed +0xF578 up to 20.0 by 0.1, RandFloat 0.7..1.0, box -200..200 / -100..100 (sub_8224EEB8) -> height drift x0.15, else toward its spawn point x0.1; velocity +0x80",
+    "0x82341DC8..0x82341E74 turn checks (sub_8224F0F8 200, -100, 100) -> state 2, animation 4; 0x82341E78..0x82341F18 cycle end, front box (200, -10, 40), RandInt 0..5: 1 -> state 3, 2 -> state 4",
+    "0x8234164C state 3 (ice shot: request +0xF599, 0x82340C5C shot 0x188 bytes, sub_824CFBA0, 30 px ahead, 5.0 s); 0x82341494 state 4 (0.2 a frame, animation 1, effect 72, frame 187; 0x823407C4 effect 70, sound 70 at 0x82340A34, object +0xF594 aimed for 2.0 s, animation 3); sounds 71 / 72 at 0x823413C0 / 0x8234163C (its death and hurt paths, not traced)",
+    "docs/research/ENEMY_AI.md 4.5 (turning: activation flips, A0 toggled in its states; no collision), 4.8 (attack own: state 3)"
+  ]
+}

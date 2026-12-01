@@ -1,0 +1,100 @@
+{
+  "base": "x1dr00",
+  "kind": "basegame",
+  "title": "Dracula",
+  "summary": [
+    "The placed Dracula is an invisible controller: it builds his three forms, each with its own HP (800, 1500 and 1200) and its own stats, and plays them in turn: the fighter, the demon, and his last form.",
+    "Form 1 sits in his chair until a player in his room comes within 192 px across, speaks, starts the boss music, drops his wine glass and vanishes.",
+    "Form 1 then teleports among five spots 108 px apart around his seat: gone 1 s, fades in over 1 s facing the player, attacks, fades out over 1 s laughing. He picks flames (3 in 10: a fan of 3-5), orbs (3 in 10: 4, or 6 on Hard, one every 0.75 s, plus fire pillars at half his HP) or fire pillars under every player in his room (4 in 10).",
+    "At 0 HP form 1 staggers and shatters; the demon (form 2) drops in where he stood. It idles, turns to the player, and every 1 to 2.5 s hops toward them, throws an orb, leaps toward the open side raining rays, pulls with a vacuum that ends in a beam, or throws five fireballs. Its choice depends on where it stands in the arena, and it never repeats the orb or the fireballs.",
+    "At 0 HP the demon roars and changes (the second boss track) into his last form: a giant body with three floating hands that only takes damage on its head.",
+    "The last form slides back toward the arena's middle when it is more than 64 px off, and every 2 s, or at once when a player comes within 128 px, attacks: hand strikes, a trap between its hands, a grab, two charged big attacks, hand flames or a fire pillar. Below half its HP it may take a 10 s aura that blocks one kind of hit.",
+    "The demon and the last form also raise a fire pillar under every player in their room every 5 s. The last form's death clears the stage and counts as a Dracula kill."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "the controller: builds the three forms (first update) and starts the fighter at once (online 1 s after the host's start message)"
+    },
+    {
+      "name": "f1_start / f1_wait",
+      "what": "form 1 seated (animation 12), 60 px above the floor, until a player in his room is within 192 px across"
+    },
+    {
+      "name": "f1_intro / f1_glass",
+      "what": "his words (3.58 s; another line to the player with character 2), the boss music, his glass falls and breaks"
+    },
+    {
+      "name": "f1_out / f1_gone / f1_in",
+      "what": "warp out (animation 13, fades over 1 s, laugh), gone 1 s while he rolls his attack and one of five spots, warp in facing the player over 1 s"
+    },
+    {
+      "name": "f1 attacks (its own code)",
+      "what": "flames: animation 0, 3-5 flames, 0.5 s, animation 1; orbs: 4 (6 on Hard) every 0.75 s, at half his HP fire pillars too, then up to 3 s; fire pillars under the players in his room, 3 s, then a 1 s pose"
+    },
+    {
+      "name": "f1_change (its own code)",
+      "what": "at his 0 HP: animation 4 and a cry for about 3 s, he shatters over 2 s; the controller starts form 2"
+    },
+    {
+      "name": "f2_idle / f2_turn",
+      "what": "form 2 stands (animation 0); after 1 s it turns to a player in its room (1.25 s, animation 9) or acts; at 2.5 s it acts anyway"
+    },
+    {
+      "name": "f2_pick",
+      "what": "its pick by its place in the arena (middle: mostly the vacuum; facing the near wall: the leap; near a side: by the player's distance), never the orb or fireballs twice in a row"
+    },
+    {
+      "name": "f2_hop / f2_air / f2_land",
+      "what": "crouches 0.5 s, hops 300 px/s up and 0.5-1 times the gap sideways (at most 192 px), lands with debris"
+    },
+    {
+      "name": "f2 attacks (its own code)",
+      "what": "orb 30 px ahead, 3 s; leap toward the open side, 400 px/s up, three rays every 0.2125 s; vacuum 2.5 s then a beam for 2 s while it slides back; five fireballs 0.75 s apart (0.5 s on Hard)"
+    },
+    {
+      "name": "f2_change (its own code)",
+      "what": "at its 0 HP: two roars (4.14 s, 3.37 s), its change and the second boss track, a fade; then the controller starts form 3"
+    },
+    {
+      "name": "f3_start / f3_wait",
+      "what": "form 3: 1.25 s, then its wait: every 1 s it re-centres (slide) or checks for a player within 128 px; every 2 s it attacks"
+    },
+    {
+      "name": "f3_pick",
+      "what": "its roll over its attacks (the aura below half HP, the player above it, its luck)"
+    },
+    {
+      "name": "f3_slide_right / f3_slide_left",
+      "what": "after 1 s slides at 240 px/s, slowing to a stop by 1.8 s (about 120 px), then waits"
+    },
+    {
+      "name": "f3 attacks (its own code)",
+      "what": "hand strikes (240 px/s, back at 120); triangle trap around the player for 5 s; grab; big attack 1 (1.35 s charge, Hard adds three fire pillars) and 2 (3.28 s charge), each 5 s from the arena's middle; hand flames 4 s; a fire pillar; a 10 s aura"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "form 3: two death cries, particles and a fade; the controller follows it and clears the stage"
+    }
+  ],
+  "script": "# Dracula (x1dr00): his own AI, written down (docs/research/ai_copies/x1dr00.md). The placed x1dr00 is an invisible\n# controller (think: a shared stub); its first update builds his three forms, each its own object with its own record\n# (50-52) and HP: the fighter (form 1), x1dr01 (form 2, the demon) and DRA3 (form 3). The controller passes its target\n# to the form now fighting, follows that form's position, passes hits on to its HP and starts the next form when the\n# last one is done. This script is the controller's view: one body that plays the three forms in turn.\n# Form changes: each form's own HP runs out (800 / 1500 / 1200 HP); on one HP bar that is at 77 % and 34 %.\n# `attack own N` here means attack N of the form now fighting (fighter 1-3, x1dr01 1-4, DRA3 1-4; DRA3's other four\n# are written as comments: the language has 4 numbers). Sounds are all asked for by name in his code (one number:\n# the flames' 354, played by their own object), so the script plays none. His death is DRA3's own.\nstate start:                    # controller: 1 s after it is active (solo: at once) it starts the fighter\n    gravity off\n    walls off\n    velocity 0, 0\n    goto f1_start\n\n# ---- Form 1: the fighter (think +0xF3A4, states 0-8) ----\nstate f1_start:                 # activation: seated pose (animation 12), 60 px above the floor under it\n    velocity 0, 0\n    anim 12\n    goto f1_wait\n\nstate f1_wait:                  # intro sub 1: a player in its room (room at its own position) within 192 px across\n    velocity 0, 0\n    if players and room(player) == room and abs(dx(player)) < 192:\n        face player             # (voice VX_DRA_EVENT1, or EVENT2 to the player with character 2; the boss music)\n        goto f1_intro\n\nstate f1_intro:                 # intro subs 2-4: 3.58 s of words, the seated pose again, then it drops its glass\n    velocity 0, 0\n    if time_in_state >= 3.58:\n        anim 12\n        goto f1_glass\n\nstate f1_glass:                 # (its glass falls and breaks on the floor, SE_BS_DRA_GLASS: its own pictures)\n    velocity 0, 0\n    if time_in_state >= 3:\n        goto f1_out\n\nstate f1_out:                   # state 3: warp out: animation 13 (SE_BS_DRA_WARP, laugh VX_DRA_WARAI1), fades over 1 s\n    velocity 0, 0\n    if hp_percent <= 77:\n        goto f1_change\n    anim 13\n    opacity 100 - min(time_in_state, 1) * 100\n    if time_in_state >= 1:\n        hide\n        harmless on\n        goto f1_gone\n\nstate f1_gone:                  # state 1: gone 1 s; rolls its next attack and one of five spots\n    velocity 0, 0\n    if hp_percent <= 77:\n        goto f1_change\n    if time_in_state >= 1:\n        roll = randint(0, 10000) % 10   # 0-2 flames, 3-5 orbs, 6-9 fire pillars\n        nxt = 3\n        if roll < 3:\n            nxt = 1\n        elif roll < 6:\n            nxt = 2\n        k = randint(0, 5)               # the five spots: its seat +-0, 108, 216 px, 73 px above the floor\n        teleport home\n        teleport (k - 2) * 108, -13\n        face player\n        anim 13\n        show\n        goto f1_in\n\nstate f1_in:                    # state 2: warp in (SE_BS_DRA_WARP), fades in over about 1 s, then its attack\n    velocity 0, 0\n    if hp_percent <= 77:\n        goto f1_change\n    opacity min(time_in_state, 1) * 100\n    if time_in_state >= 1:\n        harmless off            # (its attack boxes work only at full opacity)\n        if nxt == 1:\n            attack own 1        # state 4 flames: animation 0, 3-5 flames, 0.5 s, animation 1\n            goto f1_after\n        elif nxt == 2:\n            attack own 2        # state 5 orbs: 4 (6 on Hard) every 0.75 s; at half its HP fire pillars too\n            goto f1_after\n        else:\n            attack own 3        # state 6 fire pillars under the players in its room (voice VX_DRA_ATK4)\n            goto f1_after_pose\n\nstate f1_after:                 # (its own attack runs; it ends in its warp out)\n    velocity 0, 0\n    if hp_percent <= 77:\n        goto f1_change\n    if time_in_state >= 2:\n        goto f1_out\n\nstate f1_after_pose:            # after the pillars: 3 s, animation 3, then its pose (state 0: animation 13, 1 s)\n    velocity 0, 0\n    if hp_percent <= 77:\n        goto f1_change\n    if time_in_state >= 4:\n        anim 13\n    if time_in_state >= 5:\n        goto f1_out\n\nstate f1_change:                # state 7 (its own code at its 0 HP): animation 4 (VX_DRA_CHANGE1) 3.07 s, it shatters\n    velocity 0, 0               # (SE_BS_DRA_HENSIN, VX_DRA_CHANGE5) over 2 s; then the controller starts form 2\n    harmless on\n    show\n    opacity 100\n    if time_in_state >= 5:\n        goto f2_start\n\n# ---- Form 2: x1dr01, the demon (think +0xF3A4, states 0-7) ----\nstate f2_start:                 # dropped where form 1 stood (70 px above the floor), facing as it faced\n    gravity on\n    walls on\n    harmless off\n    move stop\n    last = 0\n    goto f2_idle\n\nstate f2_idle:                  # state 0: animation 0; its decision: a check every 1 s, at 2.5 s it acts anyway\n    move stop                   # (a fire pillar under every player in its room every 5 s, in any state: its own code)\n    if hp_percent <= 34:\n        goto f2_change\n    anim 0\n    if time_in_state > 1 and players and room(player) == room:\n        if not facing_player:\n            goto f2_turn\n        goto f2_pick\n    if time_in_state > 2.5:\n        goto f2_pick\n\nstate f2_turn:                  # state 2: animation 9, turns after 1.25 s\n    move stop\n    if hp_percent <= 34:\n        goto f2_change\n    anim 9\n    if time_in_state > 1.25:\n        turn\n        goto f2_idle\n\nstate f2_pick:                  # its pick: by where it stands in its arena (its stage x against 320, the room to the\n    r = randint(0, 10000) % 10  # walls), its facing, the player's distance, and its last pick\n    m = abs(dx(home))           # (from its arena's middle: the copy's start point stands for x 320)\n    d = distance(player)\n    big = (dx(home) > 0) == (dx(player) > 0)    # (faces the side with more room)\n    a = 6                       # facing right: 6 before 3; facing left: 3 before 6\n    b = 3\n    if dx(player) < 0:\n        a = 3\n        b = 6\n    if m < 32:                  # the middle: mostly the vacuum\n        n = 5\n        if r == 7:\n            n = 6\n        if r >= 8:\n            n = 3\n    elif m < 125:\n        if not big:             # facing the near wall: the leap\n            n = 4\n        elif m < 64:\n            n = 1\n            if r < 2:\n                n = 5\n            elif r < 5:\n                n = a\n            elif r < 8:\n                n = b\n        else:\n            n = 1\n            if r < 3:\n                n = a\n            elif r < 6:\n                n = b\n    else:                       # near a side\n        n = 4\n        if d > 192:\n            if r < 3:\n                n = 3\n            elif r < 6:\n                n = 6\n        elif d > 128 and r < 5:\n            n = 1\n    if n == last and (n == 3 or n == 6):    # never the orb or the fireballs twice in a row\n        r = randint(0, 10000) % 10\n        k = 1\n        if r < 5:\n            k = 9 - n\n        elif r < 8:\n            k = 4\n        n = k\n    last = n\n    if n == 1:\n        goto f2_hop\n    if n == 3:\n        attack own 1            # state 3 orb: animation 7, a magic orb 30 px ahead, 3 s\n    if n == 4:\n        attack own 2            # state 4 leap toward the open side (400 px/s up), three rays every 0.2125 s\n    if n == 5:\n        attack own 3            # state 5 vacuum 2.5 s, then its beam for 2 s while it slides back\n    if n == 6:\n        attack own 4            # state 6 five fireballs, 0.75 s apart (0.5 s on Hard)\n    goto f2_idle\n\nstate f2_hop:                   # state 1: animation 1; at 0.5 s it hops (SE_BS_GEGOS_JUMP)\n    move stop\n    anim 1\n    if time_in_state >= 0.5:\n        jx = dx(player)\n        if jx > 192:\n            jx = 192\n        if jx < -192:\n            jx = -192\n        jx = jx * random(0.5, 1)    # px/s sideways: lands 0.5-1 times the gap away\n        velocity jx / 60, -5        # 300 px/s up\n        goto f2_air\n\nstate f2_air:                   # in the air (the game's gravity): animation 2 when falling near the floor\n    velocity jx / 60, vy\n    if wall_ahead:\n        jx = 0\n    if vy > 0:\n        anim 2\n    if on_ground and time_in_state > 0.1:\n        move stop               # (landing debris of its own and SE_BS_GEGOS_FOOT)\n        goto f2_land\n\nstate f2_land:\n    move stop\n    if anim_done or time_in_state > 1:\n        goto f2_idle\n\nstate f2_change:                # state 7 (its own code at its 0 HP): voices VX_DRA_CHANGE2 4.14 s, CHANGE4 3.37 s, its\n    move stop                   # change (SE_BS_DRA_HENSIN, the second boss track), a fade; then the controller starts DRA3\n    harmless on\n    if time_in_state >= 12:\n        goto f3_start\n\n# ---- Form 3: DRA3 (think +0xF3A4, states 0-12; its three hands are parts of its own) ----\nstate f3_start:                 # state 0: 0.25 s, then 1 s more\n    gravity off\n    walls off\n    harmless off\n    velocity 0, 0\n    if time_in_state > 1.25:\n        t1 = 0\n        t2 = 0\n        goto f3_wait\n\nstate f3_wait:                  # state 1 and its brain: every 1 s it re-centres or checks the range, every 2 s attacks\n    velocity 0, 0               # (a fire pillar under every player in its room every 5 s, in any state: its own code)\n    t1 = t1 + frame_time\n    t2 = t2 + frame_time\n    near = 0\n    if t1 > 1:\n        t1 = 0\n        if abs(dx(home)) > 64:  # more than 64 px off its arena's middle: slides toward the side with more room\n            t2 = 0\n            if dx(home) < 0:\n                goto f3_slide_left\n            goto f3_slide_right\n        if players and distance(player) < 128:\n            near = 1\n    if t2 > 2 or near == 1:\n        t2 = 0\n        goto f3_pick\n\nstate f3_pick:                  # its pick: r = RandInt(0, 10000) % 10, f and g in 0.1 steps\n    r = randint(0, 10000) % 10\n    f = randint(0, 11) * 0.1\n    g = randint(0, 11) * 0.1\n    above = 0\n    if players and dy(player) < 0:\n        above = 1               # (the player higher than it)\n    if hp_percent < 50 * 1200 / 3500 and r < 3:\n        # attack own 8          # state 11 buff: 10 s immune to one kind of hit (no number left)\n        goto f3_after\n    if r < 2:\n        if above == 1:\n            # attack own 5      # state 2 hand strikes (r' < 5), else state 3 the triangle trap\n            if randint(0, 10000) % 10 >= 5:\n                attack own 1\n            goto f3_after\n        if dx(home) < 0:\n            goto f3_slide_left\n        goto f3_slide_right\n    if r == 2:\n        # attack own 7          # state 10 fire pillar\n        goto f3_after\n    if r == 3:\n        # attack own 6          # state 9 hand flames\n        goto f3_after\n    if r == 4:\n        # attack own 8          # (no buff on) state 11 buff\n        goto f3_after\n    if r == 5:\n        if f >= 0.5:\n            attack own 4        # state 8 big attack 2\n        else:\n            attack own 3        # state 7 big attack 1\n    elif r == 6:\n        if f < 0.5:\n            attack own 2        # state 6 grab (its own code checks for a player it can grab)\n        elif g < 0.5:\n            attack own 3\n        else:\n            attack own 4\n    else:\n        if f < 0.5:\n            attack own 2\n        else:\n            attack own 1        # state 3 triangle trap\n    goto f3_after\n\nstate f3_after:                 # its own attacks end in state 1 (its wait)\n    t1 = 0\n    t2 = 0\n    goto f3_wait\n\nstate f3_slide_right:           # state 4: after 1 s a slide at 240 px/s (SE_BS_MENAS_CHOP), slowing 240 px/s a second\n    if time_in_state < 1:\n        velocity 0, 0\n        s = 240\n    elif time_in_state < 1.8:\n        s = max(s - 240 * frame_time, 0)\n        velocity s / 60, 0\n    else:\n        velocity 0, 0\n        t1 = 0\n        t2 = 0\n        goto f3_wait\n\nstate f3_slide_left:            # state 5: the same to the left\n    if time_in_state < 1:\n        velocity 0, 0\n        s = 240\n    elif time_in_state < 1.8:\n        s = max(s - 240 * frame_time, 0)\n        velocity -s / 60, 0\n    else:\n        velocity 0, 0\n        t1 = 0\n        t2 = 0\n        goto f3_wait\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "His three forms are separate bodies of his own, each with its own HP, stats and pictures; the copy is one body, so it changes form at 77 % and 34 % of its HP (where his three HP bars would meet) and keeps one picture.",
+    "Only four of his own attacks can have a number per form, so the last form's hand strikes, hand flames, fire pillar and aura are missing (the copy waits instead); its other attacks and all of the first two forms' attacks are left to his own code (attack own).",
+    "His teleport after-images, the falling wine glass, his shattering, the demon's change picture and the last form's three hands are drawn or moved by his own code; the language can't.",
+    "His voices and sounds are asked for by name, not by number, so the script plays none of them.",
+    "The demon and the last form measure the arena from fixed places in the stage and from the walls; the copy measures from where it was placed, so place it in the middle of the arena.",
+    "The fire pillars every 5 s under the players in his room (forms 2 and 3) and the last form's head-only damage and aura are his own code; they run in any mode.",
+    "His first form says another line to the player with character 2; the copy can't tell which character a player is.",
+    "Online play: his own code sends every choice (attack, spot, pillar targets) from the host to the others; the copy's choices send nothing."
+  ],
+  "sources": [
+    "docs/research/ai_copies/x1dr00.md (decoded 2026-11-29: the controller, the fighter, x1dr01 and DRA3, their states, picks, attacks, change and death)",
+    "controller 0x8225D180 ctor (vtable 0x821E1AE8), 0x8225D300 form build, 0x8225D988 start timer, 0x8225DAE8 update (phases +0xF3A8, damage +0x240 passed on)",
+    "fighter 0x82271FA8 (vtable 0x821E21A0): think 0x82273088 (+0xF3A4, states 0-8), intro 0x822759C0, wake test 0x82278960, attacks 0x82274EE8 / 0x82275060 / 0x822752C8, shot maker 0x82272A10",
+    "x1dr01 0x82279B68 (vtable 0x821E22E0): think 0x8227B2E8, decision 0x8227E198, pick 0x822808F8, state setter 0x82279FF0, change 0x8227DE50",
+    "DRA3 0x82281580 (vtable 0x821E2478): think 0x82284478, brain 0x82285360, pick 0x8228C1D8, setter 0x82281D60, extras 0x82283288, death 0x82285218",
+    "EnemyParam.dat records 50-52 (HP 800 / 1500 / 1200)"
+  ]
+}

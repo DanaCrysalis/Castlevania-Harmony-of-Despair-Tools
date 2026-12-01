@@ -1,0 +1,14 @@
+{
+  "base": "boosk",
+  "settings": [
+    {"label": "Speed", "expr": "field(0xF3E0, u8)",
+     "what": "its crawl speed: 2-8 x 60 px/s, 0 or 1 (or more than 8) 60 px/s (vt+0x4C 0x822FA208 stores nibble 0 at +0xF3E0; vt+8 0x822F70C0 sets +0xF3E4)"},
+    {"label": "Hang", "expr": "field(0xF3AC, u8)",
+     "what": "1: it starts on the ceiling above its spot (nibble 1 non-zero -> +0xF3AC = 1; its activation 0x822FA258 looks up for the ceiling)"},
+    {"label": "Cling", "expr": "field(0xF3AD, u8)",
+     "what": "1: it starts on a wall to its right (nibble 2 non-zero -> +0xF3AD = 1; its activation looks right for the wall)"},
+    {"label": "Spit", "expr": "(field(0xF3B0, u32) > 0)",
+     "what": "1: it sweeps and spits (nibble 3 x 128 at +0xF3B0; any non-zero value turns the head shake 0x822FCD58 on)"}
+  ],
+  "sources": ["docs/research/ai_copies/boosk.md"]
+}

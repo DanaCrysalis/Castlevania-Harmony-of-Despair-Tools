@@ -1,0 +1,59 @@
+{
+  "base": "nirus",
+  "kind": "basegame",
+  "title": "Fleaman",
+  "summary": [
+    "How it starts comes from its placement's \"Start\": 0 hops up and down on the spot, 1 sits dormant playing its idle animation, 2 drops from where it was put and then hops on the spot.",
+    "It wakes when a player comes within 200 px sideways and up or down (or when it is hit), and from then on hops without pause.",
+    "Each hop is picked at random from nine, small, medium or big, to the left, to the right or straight up (on Normal 1 hop in 3 is forced straight up); a landing makes a sound.",
+    "Its hops are random, not aimed at the player; 1 time in 3 it turns its body to face the player, and 1 hop in 40 is reversed.",
+    "It never hops out of its room: a sideways hop toward another room is picked again from the other side.",
+    "It falls under its own strong gravity (1500 px/s each second, at most 700 px/s)."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "state 0: by its placement's Start: 0 -> the hop on the spot (state 2), 1 -> dormant (state 1), 2 -> falling first (state 3)"
+    },
+    {
+      "name": "dormant",
+      "what": "state 1: idle animations 7 and 6 by turns every half second until a player is inside a box 200 px each way; then it hops"
+    },
+    {
+      "name": "drop",
+      "what": "state 3: falls until it lands, then the hop on the spot"
+    },
+    {
+      "name": "hop on the spot",
+      "what": "state 2: straight-up hops (one of the three heights) under its gravity; at each landing a player inside the 200 px box starts the real hopping"
+    },
+    {
+      "name": "hop",
+      "what": "state 4: at each landing sound 154 and one of 9 hops (x 0 / 30 / 100 / 150 px/s either way, up 100 / 300 / 450 px/s); on Normal 1 in 3 forced straight up; 1 in 3 it faces the player; 1 in 40 the hop is reversed; a sideways hop into another room is picked again from the other side"
+    },
+    {
+      "name": "air",
+      "what": "state 4 in the air: its own gravity 1500 px/s each second, at most 700 px/s; animation 8 rising, 10 falling fast, 9 otherwise (the small hop always 9)"
+    },
+    {
+      "name": "hit",
+      "what": "its hurt call: dormant or hopping on the spot, it starts hopping at once"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "states 7-8: debris and effects, then removed"
+    }
+  ],
+  "script": "# Fleaman (nirus): its own think, states 0-4 below (docs/research/ai_copies/nirus.md). Its hops: a table of 9 (x, y)\n# speeds in px/s, index 0-2 right, 3-5 straight up, 6-8 left, each small / medium / big:\n# (30, -100) (100, -300) (150, -450); its own gravity 1500 px/s each second, at most 700 px/s down.\n# Speeds in px/s (the script divides by 60).\nstate start:                    # state 0: by its placement's \"Start\"\n    if placement(1) == 1:\n        goto dormant\n    if placement(1) == 2:\n        vy0 = 0\n        goto drop\n    up_only = 1\n    goto pick\n\nstate dormant:                  # state 1: idle animations 7 and 6 by turns, until a player is in its box\n    velocity 0, 0\n    if time_in_state == 0 or floor(time_in_state * 2) != half:\n        half = floor(time_in_state * 2)\n        if half % 2 == 0:\n            anim 6\n        else:\n            anim 7\n    if hit or (players and abs(dx(player)) < 200 and abs(dy(player)) < 200):\n        up_only = 0\n        goto pick\n\nstate drop:                     # state 3: falls until it lands, then hops on the spot\n    g = 0\n    vx0 = 0\n    up_only = 1\n    goto air\n\nstate pick:                     # at each landing (states 2 and 4): its next hop\n    if up_only:                 # state 2: straight up only; a player in its box (or a blow) starts the real hops\n        if hit or (players and abs(dx(player)) < 200 and abs(dy(player)) < 200):\n            up_only = 0\n    if up_only:\n        i = randint(3, 6)\n    else:\n        sound 154   # SE_EN_NOMI_JUMP\n        i = randint(0, 9)\n        if hard_mode == 0 and randint(0, 3) == 0:\n            i = randint(3, 6)   # on Normal 1 in 3 straight up\n        if randint(0, 3) == 0:\n            face player         # its body turns to the player's side, whichever way it hops\n    again = 0\n    goto table\n\nstate table:                    # its table entry i -> its hop speeds\n    size = i % 3\n    side = floor(i / 3)         # 0 right, 1 up, 2 left\n    vx0 = 30\n    vy0 = -100\n    if size == 1:\n        vx0 = 100\n        vy0 = -300\n    if size == 2:\n        vx0 = 150\n        vy0 = -450\n    if side == 1:\n        vx0 = 0\n    if side == 2:\n        vx0 = 0 - vx0\n    if up_only == 0 and again == 0:\n        again = 1\n        if randint(0, 40) == 0:\n            vx0 = 0 - vx0       # 1 hop in 40 reversed\n        # it never hops toward another room (the copy can tell only once it is outside its own): picked again\n        if vx0 != 0 and room != room(home) and sign(vx0) != sign(dx(home)):\n            if vx0 > 0:\n                i = randint(3, 9)\n            else:\n                i = randint(0, 6)\n            goto table\n    g = 0\n    goto air\n\nstate air:                      # its own gravity, at most 700 px/s; animation 8 rising, 10 falling fast, else 9\n    if time_in_state > 0 and on_ground and vy0 + g >= 0:\n        velocity 0, 0\n        goto pick\n    g = g + 1500 * frame_time\n    v = min(700, vy0 + g)\n    a = 9\n    if vy0 < -100 and v < 0:\n        a = 8\n    if vy0 < -100 and v > 20:\n        a = 10\n    if a != shown or time_in_state == 0:\n        shown = a\n        anim a\n    velocity vx0 / 60, v / 60\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "It looks at the room ahead before a sideways hop and never leaves its room; the copy can only tell once it has landed outside, and then hops back toward its start."
+  ],
+  "sources": [
+    "docs/research/ai_copies/nirus.md (decoded 2026-11-29: its placement, states 0-4, the hop table and picks, gravity, sounds)",
+    "vt 0x821E4A08: vt+0x4C 0x8233E528 placement (nibble 0 -> +0xF3DC: 0, 1, else 2), vt+0x68 0x8233E1E8 activation, vt+0x84 0x8233FF78 (states 1 / 2 -> 4: its hurt call by the look of it), vt+0x88 0x8233FFA0 death (state 7), vt+0xB0 0x8233FC70 box test",
+    "0x8233E558 think (state +0xF3A4, sub-state +0xF3B8): state 0 0x8233E5C8, 1 0x8233E684 (anim 6 / 7 by frame % 60 / % 30, box 200), 2 0x8233E744 (RandInt(3, 6)), 3 0x8233EAC0, 4 0x8233EB14 (RandInt(0, 9); not sub_82223348()+0xFC4: RandInt(0, 3) == 0 -> RandInt(3, 6); RandInt(0, 3) == 0 face; RandInt(0, 40) == 0 reverse; 0x8233F808 room ahead vs +0xE4 -> RandInt(3, 9) / RandInt(0, 6))",
+    "0x82903AB0 hop table (9 x, y pairs); gravity 1500 (0x821EFA6C), cap 700 (0x821EFA70); size class +0xF3D0 by vy (-450 / -300 / -100) picks anim 8 / 9 / 10; sound 154 at 0x8233ED80 / 0x8233F0B8",
+    "docs/research/ENEMY_AI.md 4.5 (turning: flips in its activation only)"
+  ]
+}

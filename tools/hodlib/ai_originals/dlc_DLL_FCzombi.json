@@ -1,0 +1,51 @@
+{
+  "base": "DLL_FCzombi",
+  "kind": "dlc",
+  "title": "R. Zombie",
+  "summary": [
+    "Starts buried: invisible and harmless, facing the way it was placed.",
+    "Wakes when a player in its own room comes within 128 px across and 64 px up or down.",
+    "Turns to the player, then rises out of the floor for 1 second (flickering every frame and growing in height); its touch hurts from then on.",
+    "Then shuffles forward at 1 px a frame (60 px/s; 90 px/s on Hard) and never chases: it keeps its direction.",
+    "Turns around at walls; it does not stop at ledges, it walks off and drops straight down.",
+    "With a patrol box from the placement it turns at the box's left and right edges; without one it turns when it walks out of its room (at most once a second)."
+  ],
+  "states": [
+    {
+      "name": "buried",
+      "what": "invisible, harmless and still; waits for a player in its room within 128 px across and 64 px up/down, then faces that player"
+    },
+    {
+      "name": "rising",
+      "what": "1 s: grows in height from the floor while flickering; its touch box is turned on"
+    },
+    {
+      "name": "walk",
+      "what": "60 px/s the way it faces (90 px/s on Hard); turns at a wall; patrol box or room edge turn, at most once a second"
+    },
+    {
+      "name": "fall",
+      "what": "when it loses the floor: stops moving across and drops; on landing it takes the room it is in as its home room and walks on"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4: its death"
+    }
+  ],
+  "script": "# R. Zombie (DLL_FCzombi): its own AI, written down (docs/research/ai_copies/DLL_FCzombi.md). Think 0x88411A00,\n# state +17600: 0 buried 0x88411B68, 1 rising 0x88411C80, 2 walk 0x88411DB0, 3 fall (inline), 4 dying (its own).\nstate start:\n    hide                        # buried: invisible and harmless\n    harmless on\n    myroom = room               # its home room (+543)\n    spd = 1                     # 60 px/s\n    if hard_mode == 1:          # Hard: 90 px/s\n        spd = 1.5\n    cool = 0\n    goto buried\n\nstate buried:                   # state 0\n    move stop\n    if players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 64:\n        face player\n        goto rising\n\nstate rising:                   # state 1: 1 s, flickering every frame; its touch hurts from now on\n    move stop\n    harmless off\n    flick = 1 - flick\n    if flick == 1:\n        show\n    else:\n        hide\n    if time_in_state >= 1:\n        show\n        goto walk\n\nstate walk:                     # state 2: vx = side * 60 px/s; turns at a wall; walks off ledges\n    move forward spd\n    if wall_ahead == 1:\n        turn\n    if cool > 0:                # its room-edge turn, at most once a second\n        cool = cool - frame_time\n    elif room != myroom:\n        cool = 1\n        turn\n    if on_ground == 0:\n        goto fall\n\nstate fall:                     # state 3: vx = 0 until it lands; then the room it is in is its home room\n    move stop\n    if on_ground == 1:\n        myroom = room\n        goto walk\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Rising, it grows in height only (from flat to full height over 1 s); the script can only size the whole picture, so it keeps its size and only flickers.",
+    "Turning at the edges of a patrol box set in its placement (the patrol box is not a placement setting the script can read); the script turns at its room's edge as it does without one."
+  ],
+  "sources": [
+    "0x88411A00 think: state switch on +17600",
+    "0x88411B68 state 0 buried: same room (+545 == +544), |dx| < 128, |dy| < 64, then its turn function toward the player",
+    "0x88411C80 state 1 rising: +17604 += dt to 1.0, part +41 toggled every frame (flicker), part scale y +60 = t, touch box +17480 = 0, vt+544 0x40000008 / 0x40000009",
+    "0x88411DB0 state 2 walk: speed 60 (90 when vt+0x40 s16 = Hard), wall probes +608 / +612, patrol box +17504..+17516 (timer +17624), room +543 vs +545 (timer +17620, 1.0 s), +67 airborne -> 3",
+    "0x88411F78 its turn function (side +17608, floor probe at side*4, 6)",
+    "0x88411678 activation: faces as placed (+188), box from its sprite (+688)",
+    "constants 0x88401CC4..0x88401D18",
+    "docs/research/ai_copies/DLL_FCzombi.md"
+  ]
+}

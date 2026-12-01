@@ -1,0 +1,126 @@
+{
+ "familiars": {
+  "backup": [
+   "saves"
+  ],
+  "features": [
+   "familiars",
+   "card-icon"
+  ],
+  "item_slots_sha256": "71372fd0843fadba3b8a5567ee8a81327dab6d15a22d7717082492d40e98e219",
+  "overlays": {
+   "card-icon-f-ui-equip1a": "e203611d8f55c255d6397c8b33247d32107db89f0647ce6e36de2b00409a7acd",
+   "card-icon-icon00_sub.dds": "2ebe8e56a025f5e0c66585d02cfc148343bd273d034eea38e20702466d4c8ba4",
+   "card-icon-p-ui-equip0": "acb7939cb82fdebe0cec79977a5fc55cefc5caa4246367392033669b41f9ff92",
+   "chests-faerie": "67a9d61ebf8a20424123e1bf6e226bd581854f4b610377362e49fcb76d8aede5",
+   "chests-sword": "b8a886b663c443d536b5384554cf0f655c3c131efb39008634eeb980f10f3981",
+   "enchanted-row": "72cf2a7a9cd3fc25a5c5b5c9ba15ace28c12e69e7e0c4f47dd21abdbb080168c",
+   "enemy-drops": "5a0e248501c1bce5da4f0e9a8f2b5655383069261d5d1924ead01612e6b6221e",
+   "familiar-art-c_arfm.col": "efc83d0cb7b8a1c034afe2faefb2a5353cb24cced116155a292505e31c5a7ac4",
+   "familiar-art-p_aru_00.opd": "d56c4f1f293121e59fd576c48a4c0b2a1ed615107cd39de8f978c4487653f4a0",
+   "familiar-art-t_arfm01.csr": "e386196fb993b34df2d6d7c5e3fbc1edf5a7dded15f55fb7abd85a4d9590d26b",
+   "familiar-art-t_arfm02.csr": "990c6ac9b90b7cae0480371f1a27b9bdfb1f97fe8260dc5c91db0199fd6f31bc",
+   "familiar-art-t_arfm03.csr": "62bd3981aaa0fb766e96aeac02ea3c3ced6b5a5b69b73ce652266aac8ab1b4c9",
+   "familiar-art-t_arfm04.csr": "63585a816dd0ac4771ca42417c9102d0bd02cd051de21762bc24e3ecb7ae1281",
+   "familiar-bank-se_familiar.xsb": "34d52ac48bee9158300b4a81af83950e5d10442138c5551b0e62d03adebbc34b",
+   "familiar-bank-se_familiar.xwb": "7534909a5227e444991753fbdeed4c7e40bf533eff9a3ad20e2c250d60d1936f",
+   "font-arrows": "9a60ec8788a1d912d98e141e5ef7a37b17344261d94045ba13bfc54feb96cd23"
+  },
+  "uuid": "8c2f6b14-9eed-5c18-b1d1-76cce0d910d0",
+  "version": 6
+ },
+ "glyphs": {
+  "backup": [
+   "saves"
+  ],
+  "features": [
+   "refectio",
+   "arma-custos"
+  ],
+  "item_slots_sha256": "b82de26a9be8a626a5654596bb4047c33d1a16f6a0b728443db574c40a7add61",
+  "overlays": {
+   "art-ooe-c_acx00.col": "4a35752dde5dac026be8ae3384601d0087b5756e73d9a90b3c767e1cb0a953de",
+   "art-ooe-c_rfx00.col": "c3502931d9db1ff67d5e114a27df734155ac68750fc49f8b4f9018695bab295e",
+   "art-ooe-f_acx00.csr": "bbee3a28ba1ffc34375869dbda5735302be22c195cec954aa041dd62caa67ecc",
+   "art-ooe-f_acx00_1.csr": "7609139414934f19db9192e06ea6faf1bd40a26efd9b5a8737cd77b5af93d920",
+   "art-ooe-f_acx00_2.csr": "0f0e0bdbbe902ab1caef6db21385e1a639098d7a1161b2780a6607d72e8da1de",
+   "art-ooe-f_rfx00.csr": "3b2bed0257e59588b286252c92a32a56bd2b0f1d462a65cfad83de270f8c2841",
+   "art-ooe-f_rfx00_1.csr": "4f05acf03ce521dcc29ca42d6e4a7f8fd013e1b0c4f78f3291ecaf92a4695344",
+   "art-ooe-p_acx00.opd": "6edb97fd24b2371afad85cf45a8652cd945672920693f01d22884290d393a88a",
+   "art-ooe-p_rfx00.opd": "52c0d34997f0d7b571cb21802c5a54b06128f6bae5739d3af8eac0ed0126b521",
+   "art-own-c_rfx00.col": "6e23eba5912bf977b0013624d72f37f24f552c03326d5db1913c4705c2aa8e1a",
+   "art-own-f_rfx00.csr": "4ca3f53dbe542bc709a2defb92c88792744b8ebfba132689d8c8aeafce44a04b",
+   "art-own-f_rfx00_1.csr": "3602f5ff17ec32ab9ec63aa357855b4348f39c26008dd7904bfd8c9ae0a1efbd",
+   "art-own-f_rfx00_2.csr": "31bf9504d8e266b3a41434270a95126f484dbd8c4e5685985fe8cfde3a0d99fe",
+   "art-own-f_rfx00_3.csr": "5e7f5974870921849727fd9f8f583f265f4564a17e4f69ad85ba5b4facd2d827",
+   "art-own-p_rfx00.opd": "0d917f9f94b599ce0239c47c4768e7f492c04e79181644b9d7cef9e667b18620",
+   "chests-hard-boss": "d9c017d0a0e0b8bac18d220865e6860c4aba2acb8b631c3cd864a91f2a91a3b3",
+   "chests-hard-purple": "66cf7e80701795513a2ccc2529fad909f0a81bfd532727d5471f416e52f0c565",
+   "chests-normal-boss": "28eee10fdc07c12ca84a96774f04c24507b975b7daec66d29d694a3d2b4983a6",
+   "chests-normal-purple": "f512497ce636853da9772d1fa5222eccebf0754387266c984e7eb8715aacbb17"
+  },
+  "uuid": "9e10c84c-f890-58aa-b863-e1243c9c6b46",
+  "version": 6
+ },
+ "shield-rod": {
+  "backup": [
+   "saves"
+  ],
+  "features": [
+   "shield-rod"
+  ],
+  "item_slots_sha256": "23917f57d5a5b5e06b44dbe8dd69fbc3a1403900c48020ca422eaeb852010cab",
+  "overlays": {
+   "chest": "40de47173245fd93751e89ea42f47c063959f909e995401624bab450e62a97de",
+   "rod-sprite-p_arsw1b.opd": "99efeedc99ea50bbc8e322c2ff42889597a2ab3963068dced564ae800fefb67d",
+   "rod-sprite-t_arsw1b.csr": "e538b037923cb798aef8933ce1337156f1dde63d938c39d1c659f6435442aa6e",
+   "shield-rod-bank-se_shieldrod.xsb": "fb39f6de7efd7fb3f4bd1e20dbbd8531f4ac92b84354d988546e7422c40fcb2e",
+   "shield-rod-bank-se_shieldrod.xwb": "d273e79298609ab9f13d1b3f803249c2e29cd4d3eff011f5ee4f8e45d6c8e0a2",
+   "shield-spells-c_arsh00.col": "5e8a0c5135327eedefa4b8130c36b1cab0bed8d02effda791b6c07ce49341372",
+   "shield-spells-c_arsh01.col": "76dc21b9815ad2fe7e1a199a9a4c13f1fd9641ab4b7d7c7f82d2c1dac9f6ffe6",
+   "shield-spells-p_arsh00.opd": "216ce209bbc61f5d3bf482e59189beebb328c1c4e253f5890e09b01e54bf0baf",
+   "shield-spells-p_arsh01.opd": "97f8d9dd5077cc5cb458b9f799855fd50e4d172a86a6025524e15a13c772d87e",
+   "shield-spells-p_arsh02.opd": "ddf92656b55a5789ec1061c4cc9fff4d4c9abe4415bd7f87a205e7cdd1adc6fb",
+   "shield-spells-p_arsh03.opd": "7682fad89939ef1396dda9618ac560ab89241a84a49a03c24dc9f9d6c35e6d7d",
+   "shield-spells-p_arsh04.opd": "fd2e1adaeb5fa626d362f293dfb0911eb9987750dfd12e98bd105ec9eb4cbb5d",
+   "shield-spells-p_arsh05.opd": "d296f3587a2047b4f7a085a68693f6d65d4f252837c79eefc803a316acf78ef3",
+   "shield-spells-p_arsh06.opd": "ed702ddfdb3ffb8f68a90c196c66f3cbc80fd30e3f23a1f89c26b5f1bca9d31c",
+   "shield-spells-p_arsh07.opd": "d5bf6da1d4e79235eaad6b290fce50cfa2f77909fafdf82103291e3bb411b42a",
+   "shield-spells-p_arsh08.opd": "762fdc7ee196e3ffac6e724934cae7ba45b32dab420dfcda3916afe8f9078387",
+   "shield-spells-p_arsh09.opd": "5e71572b8d1be6f3f3c49b69cb482dad80342914d30baec3b18014079d776552",
+   "shield-spells-p_arsh0a.opd": "89b4fbcde0a3daf0455f13d66baa0d1553f6d6fc3ee85fd7e1e19f1d3694701c",
+   "shield-spells-p_arsh0b.opd": "80890aa42a1bbf113389468e81d194a90cfbc129df2b010f8aff466b3007df18",
+   "shield-spells-t_sf080.csr": "19b6156d926ca7f33581d0bb955604b365f29e56151b6560317e925cc5054ba0",
+   "shield-spells-t_sf083.csr": "240418cb47281670bc78a20194652f5875fecbfb6d17203aca80b82d0b8084c0",
+   "shield-spells-t_sf090.csr": "9ac41053b6c6440ace2e259e7f6c33b0d4bd17bf3eb2586ecb59335267bc5f60",
+   "shield-spells-t_sf093.csr": "e3fcc1a960522eea5675c91f033cfac316d9656b24fe3da4381c7ad78b702348",
+   "shield-spells-t_sf0a0.csr": "cb9967376fb2b86096bac3bec883b90975b70cef1445a13e1302f41d567a5216",
+   "shield-spells-t_sf0a1.csr": "05fc3893c3ef90b79b82dc4995e30526ea14d67257fc8a782d6f232e55881b13",
+   "shield-spells-t_sf0a3.csr": "38461d82f0c85110a77450f760045ae383cd6e6429dd68640a407c4c5ae64513",
+   "shield-spells-t_sf0b0.csr": "7121ccf5d9a10193261984dcc9353937adc98bca58ed9284911ec5bea61107d6",
+   "shield-spells-t_sf0b3.csr": "7320cc46de7db008573547dc2a66de744f1f03c9914fa648c0759ec022e0236b",
+   "shield-spells-t_sf170.csr": "e8d30eaac49475aae46c469e02e6ba65abca5b2327ac8c91d1446e68332b0e68",
+   "shield-spells-t_sf171.csr": "42c81b2f5899c3b6b0f870ff2cd73ab8c411076216b1bd487e131e4697744a19",
+   "shield-spells-t_sf173.csr": "a6a66ba28dda3e68d5c34c22c02c2960d99ad7db900338d703aca26ba687d1cf",
+   "shield-spells-t_sf180.csr": "d86747a39f086a799b0da21efd3d5497b33c604140e594d1d72ac7dbc1ab52a1",
+   "shield-spells-t_sf183.csr": "96019af1520b6538aa6a108d28ba3b35635db88e67f90bf32622dbd05f509849",
+   "shield-spells-t_sf190.csr": "ae3e4fe1d87c076e553d30ccc015f0414a986ac4f7907d43f78c2bdfb66cd866",
+   "shield-spells-t_sf193.csr": "d589ff481dd2162cacfe985d4073871b673990c2612ddf6b34528b89f7a282b7",
+   "shield-spells-t_sf1a0.csr": "daac5cb43b14cb4791420dff72ea95965453b1f1498d8c8110b2e96f14d1417e",
+   "shield-spells-t_sf1a3.csr": "657ce9b7022d1d1f7d42575e17c0fa0320461299a96954725b8e1782605c2967",
+   "shield-spells-t_sf1b0.csr": "a3dc2b712a292def11e051becc715251c1519410fac040e907a34a85667f3b70",
+   "shield-spells-t_sf1b3.csr": "9edf3cdcc42ae64c65c0d6b0484703a3e7f507a82015b1cb9148e19fb481679c",
+   "shield-spells-t_sf1c0.csr": "7c13c830d7f7fb911954d194eb651d4acc42f9e295e1d0c4d6ef487f89c45f6c",
+   "shield-spells-t_sf1c2.csr": "a3e29aa5a607051b3c1831f905e5a9cb47b7818ae05619eb4459a5d1ad4c5a41",
+   "shield-spells-t_sf1c3.csr": "6171896fb795a6f1fbfb1715efd5f9bd8c2993652600db73743be7e23e824248",
+   "shield-spells-t_sf1d0.csr": "64f718fe64230281b6ca4f83f01be45657ab2cca0436c1a78681f5e6685a3226",
+   "shield-spells-t_sf1d3.csr": "38427f5f6d8ad82d96faee1081efdc67fbb2517b7817eaf64f6d4eb0dc121c50",
+   "shield-spells-t_sf340.csr": "3be724ec597110d75371cc51b797e7fda892327601652c8ab397e543247a99e2",
+   "shield-spells-t_sf343.csr": "785a9ac78b4fec3dccde370c108947276c8fe97f4c7d814372a49306074facd2",
+   "shield-spells-t_sf3a3.csr": "785a9ac78b4fec3dccde370c108947276c8fe97f4c7d814372a49306074facd2",
+   "shield-spells-t_sfnotice.csr": "dbb6decc991eb9288a7f7a9cd8beebd9b5691557aa8f782ea375968fc3c135df"
+  },
+  "uuid": "f1e44835-7d51-5ac2-8150-fc467dbe4b53",
+  "version": 5
+ }
+}

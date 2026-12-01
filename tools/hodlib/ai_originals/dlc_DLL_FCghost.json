@@ -1,0 +1,46 @@
+{
+  "base": "DLL_FCghost",
+  "kind": "dlc",
+  "title": "R. Ghost",
+  "summary": [
+    "Starts invisible and harmless, floating in place; it has no collision, so it flies through walls.",
+    "Wakes when a player in its own room comes within 128 px both across and up or down.",
+    "Turns to that player and flickers into view for 1 second (shown every other frame); its touch still does not hurt.",
+    "Then its touch hurts and it drifts after the player at 40 px/s (50 on Hard): every half second it takes a new straight-line velocity toward them, each axis nudged by a small random amount, and turns to face them.",
+    "It never gives up the chase.",
+    "When it dies its body vanishes and its death picture plays once."
+  ],
+  "states": [
+    {
+      "name": "start / hidden",
+      "what": "state 0: both pictures hidden, touch box off, still; waits for a player in its room within 128 px on both axes"
+    },
+    {
+      "name": "appear",
+      "what": "state 1: faces the player, flickers (visible every other frame) for 1 s, then shown"
+    },
+    {
+      "name": "drift",
+      "what": "state 2: touch box on; every 0.5 s (the first at once) velocity = 40 px/s (50 on Hard) x (unit direction to the player + a random -0.1..0.1 on each axis), and it faces the player"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 3: stops, hides its body, shows its second picture (its death) and removes itself when that animation ends"
+    }
+  ],
+  "script": "# R. Ghost (DLL_FCghost): its own AI, written down (docs/research/ai_copies/DLL_FCghost.md). Think 0x88191798,\n# state +17600: 0 hidden, 1 appear 0x88191930, 2 drift 0x881919E0, 3 dying (its own code). No collision of its own.\nstate start:                    # its activation 0x88191650: both pictures hidden, its touch box off\n    gravity off\n    walls off\n    move stop\n    hide\n    harmless on\n    goto hidden\n\nstate hidden:                   # state 0: still until a player in its room is within 128 px across and up or down\n    move stop\n    if players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 128:\n        goto appear\n\nstate appear:                   # state 1: turns to the player, then flickers in for 1 s (shown every other frame)\n    face player\n    vis = 0\n    goto appear_flicker\n\nstate appear_flicker:\n    if time_in_state >= 1:\n        show\n        goto drift\n    vis = 1 - vis\n    if vis == 1:\n        show\n    else:\n        hide\n\nstate drift:                    # state 2: its touch box on; every 0.5 s (the first at once) a new velocity\n    harmless off\n    goto drift_loop\n\nstate drift_loop:\n    every 0.5:\n        if players:\n            d = distance(player)\n            ux = 0\n            uy = 0\n            if d > 0:           # the unit direction to the player\n                ux = dx(player) / d\n                uy = dy(player) / d\n            spd = 40            # px/s; 50 on Hard\n            if hard_mode:\n                spd = 50\n            velocity (ux + random(-0.1, 0.1)) * spd / 60, (uy + random(-0.1, 0.1)) * spd / 60\n            face player\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "It locks on to the first player it noticed and follows that player while they live; the copy follows whichever player is nearest.",
+    "The flip of its second picture (its death picture), chosen at random when it is placed, is left to its own code."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCghost.md (decoded 2026-11-29: activation, think states 0-3, wake test, aim)",
+    "0x88191798 think: state switch on +17600, target lock +17624 (0x88193850 lock valid, else the exe's target +17596)",
+    "0x88191650 activation: parts 0 and 1 hidden (+41), touch box off (+17480 = 1), facing from +188",
+    "0x88191CB8 wake test: room(target) +544 == own room +545, |dx| < 128, |dy| < 128",
+    "0x88191930 state 1: faces (0x88191B28), +17608 += dt to 1.0, part 0 visible toggled each frame (+17620)",
+    "0x881919E0 state 2: entry timer 0.5, +17480 = 0; every 0.5 s velocity = 40 (50 when s16 = +560, Hard) x (unit(target - own) + RandFloat(-0.1, 0.1) per axis), faces",
+    "enemyclone.COLLISION (no box: flies)"
+  ]
+}

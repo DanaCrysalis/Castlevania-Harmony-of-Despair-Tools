@@ -1,0 +1,10 @@
+{
+  "base": "imp",
+  "settings": [
+    {"label": "Idle", "expr": "field(0xF440, u8) + 2 * field(0xF441, u8)",
+     "what": "0 waits still, 1 waits bobbing, 2 plays its sound and waits bobbing (vt+0x4C 0x82329BA0, nibble 0)"},
+    {"label": "Sight", "expr": "(field(0xF444, f32) < 256) * field(0xF444, f32) / 16",
+     "what": "its wake range in 16 px steps, 0 = 256 px (+0xF444 = nibble 1 x 16.0, 256.0 for 0)"}
+  ],
+  "sources": ["docs/research/ai_copies/imp.md"]
+}

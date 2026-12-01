@@ -1,0 +1,68 @@
+"""HoD tools as one program: what the release package's launchers start (compiled into hodtools.exe with Nuitka by
+tools/build_exe.py; in this checkout `python tools/hodtools.py <command>` does the same).
+
+  hodtools editor [--port 8765] [--no-browser]     the level editor (builds its library from the game's files first)
+  hodtools loader [--no-browser]                   the Mod Loader
+  hodtools play --stage stageNN_NN [...]            start the game straight into a stage (what the editor's Play runs)
+  hodtools use-game <harmonyrecomp.exe> | --default which game the tools use
+
+The editor and the loader also run these themselves: editor-server, loader-server, extract-library,
+extract-portraits, extract-sprites, extract-gimmick-sprites.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def _run(module_main, prog, rest):
+    sys.argv = [prog] + rest
+    return module_main()
+
+
+def main():
+    args = sys.argv[1:]
+    cmd, rest = (args[0], args[1:]) if args else ("editor", [])
+    if cmd in ("editor", "loader"):
+        import start
+        return _run(start.main, "start", [cmd] + rest)
+    if cmd == "editor-server":
+        from editor import server
+        return _run(server.main, "server", rest)
+    if cmd == "loader-server":
+        from modloader import modloader
+        return _run(modloader.main, "modloader", rest)
+    if cmd == "play":
+        import play_chapter
+        return _run(play_chapter.main, "play_chapter", rest)
+    if cmd == "extract-library":
+        import extract_library
+        return _run(extract_library.main, "extract_library", rest)
+    if cmd == "extract-portraits":
+        import extract_portraits
+        return _run(extract_portraits.main, "extract_portraits", rest)
+    if cmd == "extract-sprites":
+        import extract_sprites
+        return _run(extract_sprites.main, "extract_sprites", rest)
+    if cmd == "extract-gimmick-sprites":
+        import extract_gimmick_sprites
+        return _run(extract_gimmick_sprites.main, "extract_gimmick_sprites", rest)
+    if cmd == "use-game":
+        import use_game
+        return _run(lambda: use_game.main(sys.argv[1:]), "use_game", rest)   # (its main takes the arguments)
+    sys.stderr.write(__doc__)
+    return 2
+
+
+def _quiet_main():
+    from hodlib import apprun
+    apprun.allow_ctrl_c()
+    try:
+        return main()
+    except KeyboardInterrupt:   # (Ctrl+C in the window: no traceback; the server child has stopped too)
+        print("\nStopped.")
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_quiet_main() or 0)

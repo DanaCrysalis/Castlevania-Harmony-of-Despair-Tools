@@ -1,0 +1,103 @@
+/* The Enemy Maker page (enemies.html); controls and colours come from editor.css. */
+body.em { display: grid; grid-template-rows: auto 1fr 24px; overflow: hidden; }
+.em-top { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.em-title { font-size: 14px; }
+.grow { flex: 1; }
+.small { font-size: 11px; }
+.muted { color: var(--muted); }
+.hidden { display: none !important; }
+.tag { border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; font-size: 11px; color: var(--muted); }
+.tag.clone { color: var(--accent); border-color: var(--accent); }
+.tag.basegame { color: #6fbf73; border-color: #6fbf73; }
+a { color: var(--accent); }
+.btn-like { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 3px; padding: 3px 7px; cursor: pointer; background: var(--surface); }
+.btn-like:hover { background: var(--surface-hi); }
+button.primary { border-color: var(--accent); }
+button.danger { color: var(--danger); }
+.em-main { display: grid; grid-template-columns: 260px minmax(360px, 1fr) 380px; min-height: 0; }
+.em-list, .em-edit, .em-look { overflow: auto; padding: 10px; border-right: 1px solid var(--border); min-height: 0; }
+.em-h { font-weight: 600; margin: 12px 0 6px; }
+.em-h:first-child { margin-top: 0; }
+#em-list { list-style: none; margin: 0; padding: 0; }
+#em-list li { padding: 5px 6px; border-radius: 3px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+#em-list li:hover { background: var(--surface); }
+#em-list li.active { background: var(--accent-12); }
+#em-list li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#em-list li .sub { display: block; color: var(--muted); font-size: 11px; }
+.em-help { margin-top: 14px; line-height: 1.5; }
+.em-empty { padding: 30px 10px; }
+.em-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; }
+.em-wide { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+.em-snd-list { list-style: none; margin: 4px 0; padding: 0; }
+.em-snd-list li { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.em-snd-list input { width: 14em; }
+.em-wide input { flex: 1; }
+.em-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; }
+.em-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.em-grid input, .em-grid select { color: var(--text); }
+.em-drops { grid-template-columns: 1fr 90px; }
+.em-resist { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.em-resist input.weak { border-color: #d9944a; }
+.em-resist input.strong { border-color: #5b8fd9; }
+.em-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+.em-log { background: var(--bg); border: 1px solid var(--border); padding: 6px; max-height: 160px; overflow: auto; font: 11px var(--mono); white-space: pre-wrap; }
+.em-preview { background: repeating-conic-gradient(#20242c 0 25%, #1a1d23 0 50%) 0 0 / 16px 16px; border: 1px solid var(--border); display: flex; justify-content: center; }
+#pv { image-rendering: pixelated; max-width: 100%; }
+.em-sliders { display: grid; gap: 4px; }
+.em-sliders label { display: grid; grid-template-columns: 70px 1fr 44px; align-items: center; gap: 6px; font-size: 11px; }
+.em-swatches .row { display: flex; gap: 2px; align-items: center; margin: 2px 0; }
+.em-swatches .row b { width: 22px; font-size: 10px; color: var(--muted); }
+.em-swatches input.sw { width: 18px; height: 18px; padding: 0; border: 1px solid var(--border); }
+.em-swatches input.sw.set { border-color: var(--accent); }
+.em-swatches .clear { width: 18px; height: 18px; display: inline-block; background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 8px 8px; }
+.em-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.em-page { border: 1px solid var(--border); border-radius: 3px; padding: 4px; }
+.em-page.set { border-color: var(--accent); }
+.em-page img { width: 100%; image-rendering: pixelated; background: repeating-conic-gradient(#333 0 25%, #222 0 50%) 0 0 / 8px 8px; }
+.em-page .acts { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; font-size: 11px; }
+.em-status { padding: 3px 10px; background: var(--bg); border-top: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.em-status.err { color: var(--danger); }
+@media (max-width: 1100px) { .em-main { grid-template-columns: 220px 1fr; } .em-look { grid-column: 1 / -1; } body.em { overflow: auto; } }
+/* AI editor (enemies_ai.js) */
+.em-tabs { display: inline-flex; gap: 0; }
+.em-tabs button { border-radius: 0; }
+.em-tabs button.on { border-color: var(--accent); color: var(--accent); }
+#ai-text, #ai-own-text { width: 100%; font: 12px/1.45 var(--mono); tab-size: 4; white-space: pre; }
+#ai-ref { white-space: pre-wrap; font: 11px var(--mono); }
+.ai-rule, .ai-state { border: 1px solid var(--border); border-radius: 4px; padding: 6px; margin: 6px 0; background: var(--bg); }
+.ai-rule .row, .ai-state .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 3px 0; }
+.ai-rule input[type=number], .ai-state input[type=number] { width: 70px; }
+.ai-act { display: inline-flex; gap: 4px; align-items: center; border: 1px dashed var(--border); border-radius: 3px; padding: 2px 4px; }
+.ai-state h5 { margin: 0; display: flex; gap: 6px; align-items: center; }
+.ai-diagram { width: 100%; height: 160px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.em-sim canvas { width: 100%; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); image-rendering: pixelated; }#ai-status.err { color: var(--danger); }
+#ai-status.ok { color: var(--accent); }
+/* "Its own AI": the base's AI written down (hodlib/aioriginals.py) */
+.ai-own { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin: 6px 0; background: var(--bg); }
+.ai-own.beside { border-color: var(--accent); }
+.ai-own ul { margin: 4px 0; padding-left: 18px; }
+.ai-own li { margin: 2px 0; }
+.ai-own p { margin: 4px 0; }
+#ai-own-beside { color: var(--accent); }
+#ai-own-text { color: var(--muted); background: var(--surface); }
+.tag.fid.close { color: #6fbf73; border-color: #6fbf73; }
+.tag.fid.partial { color: #e8b84a; border-color: #e8b84a; }
+.tag.fid.rough { color: #d9944a; border-color: #d9944a; }
+/* clone building (clonekit) */
+dialog.em-kitdlg { width: min(640px, 94vw); }
+.em-kitsteps { margin: 8px 0; padding-left: 20px; font-size: 12px; }
+.em-kitsteps li { margin: 3px 0; }
+.em-kitsteps li.done { color: var(--muted); }
+.em-kitsteps li .st { display: inline-block; min-width: 54px; font-size: 11px; }
+.em-kitsteps li.ask .st, .em-kitsteps li.blocked .st { color: var(--danger); }
+.em-kitsteps li .src { display: block; color: var(--muted); font-size: 11px; word-break: break-all; }
+.em-kitask { border: 1px solid var(--accent); border-radius: 4px; padding: 6px 8px; margin: 8px 0; }
+.em-kitask p { margin: 0 0 6px; }
+#kit-log { max-height: 140px; }
+#kit-log:empty { display: none; }
+.mono { font-family: var(--mono); }
+/* Preview in game (enemies_preview.js) */
+.em-game { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.em-game .em-row { flex-wrap: wrap; gap: 6px; }
+#ai-game-status.err { color: var(--danger); }
+#f-gravity.err { border-color: var(--danger); color: var(--danger); }

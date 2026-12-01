@@ -1,0 +1,45 @@
+{
+  "base": "DLL_FuHiguruma",
+  "kind": "dlc",
+  "title": "Gyropyre",
+  "summary": [
+    "Rolls forward at 150 px/s from the start and never stops; it pays no attention to players.",
+    "It turns around only where its room ends (64 px ahead).",
+    "At a wall, at a ledge, or before a small step up (under 16 px, within 40 px ahead) it jumps (200 px/s up, about 33 px high) and keeps rolling through the air.",
+    "In the air a wall in front stops its forward speed, so it drops back and jumps again.",
+    "A ceiling stops its rise; on landing it rolls on."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "stops for a frame, then rolls"
+    },
+    {
+      "name": "roll",
+      "what": "rolls ahead at 150 px/s; turns back where its room ends 64 px ahead; jumps at a wall, a ledge or a small step"
+    },
+    {
+      "name": "jump",
+      "what": "jumps (200 px/s up), still rolling ahead; a wall stops it across, a ceiling stops the rise; back to rolling when it lands"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "its own death"
+    }
+  ],
+  "script": "# Gyropyre (DLL_FuHiguruma): its own AI, written down (docs/research/ai_copies/DLL_FuHiguruma.md). Think 0x891118B8,\n# state +17600: 0 start, 1 roll 0x891119B8, 2 jump 0x89111AE0 (3 and 4 are never entered), 5 dying (its own).\nstate start:                    # state 0: speed 0, then rolls\n    move stop\n    home_room = room\n    out = 0\n    goto roll\n\nstate roll:                     # state 1: 150 px/s = 2.5 px a frame\n    move forward 2.5\n    # its turn is where its room ends 64 px ahead; the copy turns once it has rolled out of its room\n    if room != home_room:\n        if out == 0:\n            turn\n            out = 1\n    else:\n        out = 0\n    if wall_ahead == 1 or ledge_ahead == 1:\n        goto jump\n\nstate jump:                     # state 2: vy = -200 px/s, about 33 px high with the game's gravity\n    move forward 2.5\n    jump 33\n    goto air\n\nstate air:\n    if room != home_room:\n        if out == 0:\n            turn\n            out = 1\n    else:\n        out = 0\n    if wall_ahead == 1:         # a wall ahead stops its speed across while in the air\n        move stop\n    else:\n        move forward 2.5\n    if time_in_state > 0.1 and on_ground == 1:\n        goto roll\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "It turns back 64 px before its room ends (it looks ahead); the copy can only tell which room it is in, so it turns once it has rolled just out of its room and comes back.",
+    "Jumping onto a small rise (less than 16 px within 40 px ahead): the copy jumps only at walls and ledges.",
+    "A ceiling above stops its rise at once; the copy's jump goes on until it falls back."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FuHiguruma.md (decoded 2026-11-29)",
+    "0x891118B8 think: state switch on +17600; state 0 inline: vx 0, part 0 +16 = 0, then state 1",
+    "0x891119B8 state 1 roll: vx = side*150, RoomAt(x + side*64) vs +545 -> turn (0x89111FC8), wall probes +608 / +612 or floor probe +600 == 0 or step test 0x891120B0 -> state 2",
+    "0x89111AE0 state 2 jump: vy = -200 on entry, room test -> turn, wall -> vx 0, ceiling probe +604 -> vy 0, falling and not airborne (+67) -> state 1",
+    "0x89111C08 / 0x89111D30: jumps with vy -260 / -80, no store of 3 or 4 to +17600 anywhere in its code",
+    "0x891120B0 step test: up to 5 floor-below queries at x + side*40 from y - 2; a rise of less than 16 px"
+  ]
+}

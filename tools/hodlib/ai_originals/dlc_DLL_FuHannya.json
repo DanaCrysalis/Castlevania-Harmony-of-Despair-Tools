@@ -1,0 +1,50 @@
+{
+  "base": "DLL_FuHannya",
+  "kind": "dlc",
+  "title": "Pejora's Mask",
+  "summary": [
+    "Flies straight across its room at 120 px/s (160 on Hard), at its starting height, through walls.",
+    "Where its room ends it turns around; when its placement's \"Travel\" gives it a second height (16 px steps below its start), it first moves straight down or up to the other height and cruises back there.",
+    "When a player in its room is under or over it (within 64 px across), it dives straight up or down to the player's height.",
+    "Each time it starts a crossing it picks 50/50 whether to dive as soon as the player is under it, or only once the player has passed out from under it.",
+    "At the player's height it turns to the player and sweeps across for up to 1.5 s, then flies straight back to its cruising height.",
+    "After a dive it waits 1.5 s before it can dive again."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "state 0: its cruise heights: its start and Travel x 16 px below it"
+    },
+    {
+      "name": "cruise",
+      "what": "state 1: 120 px/s across (160 on Hard); the room ending 64 px ahead: turns, or changes height with Travel; the dive test (50/50 at once or once the player has passed)"
+    },
+    {
+      "name": "change height",
+      "what": "state 2: turns and moves straight to its other cruise height"
+    },
+    {
+      "name": "dive / sweep / return",
+      "what": "state 3: straight up or down to the player's height, across toward the player for up to 1.5 s, straight back to its cruise height; then a 1.5 s pause before the next dive"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4"
+    }
+  ],
+  "script": "# Pejora's Mask (DLL_FuHannya): its own AI, written down (docs/research/ai_copies/DLL_FuHannya.md). Think 0x890116E0,\n# state +17600: 0 start (inline), 1 cruise 0x890117D8, 2 change height 0x890119F8, 3 dive/sweep/return 0x89011B70,\n# 4 dying (its own). \"Player below\" 0x89011F38: same room, |dx| < 64, |dy| < 512.\nstate start:                    # state 0: its cruise heights (+17624 its start, +17628 Travel x 16 px below)\n    gravity off\n    walls off\n    spd = 2                     # 120 px/s; 160 on Hard\n    if hard_mode == 1:\n        spd = 160 / 60\n    low = placement(1) * 16     # \"Travel\": the second height, px below its start (0: none)\n    lvl = 0                     # the height it cruises at: 0 its start, 1 the second\n    cd = 0                      # its pause after a dive\n    myroom = room\n    edge = 0\n    goto cruise\n\nstate cruise:                   # state 1: 50/50 a dive at once, or once the player has passed under it\n    late = 0\n    if randint(0, 100000) >= 50000:\n        late = 1\n    seen = 0\n    goto cruise_loop\n\nstate cruise_loop:\n    move forward spd\n    # where its room ends (its code looks 64 px ahead; the script turns as it leaves the room)\n    if room != myroom:\n        if edge == 0:\n            edge = 1\n            if low == 0:\n                turn\n            else:\n                goto change\n    else:\n        edge = 0\n    if cd > 0:\n        cd = cd - frame_time\n    else:\n        below = players and room(player) == room and abs(dx(player)) < 64 and abs(dy(player)) < 512\n        if late == 0:\n            if below:\n                goto dive\n        elif below:\n            seen = 1\n        elif seen == 1:\n            goto dive\n\nstate change:                   # state 2: turns, then straight to its other cruise height\n    turn\n    lvl = 1 - lvl\n    goto change_go\n\nstate change_go:\n    h = 0 - dy(home)            # its height below its start\n    tgt = lvl * low\n    velocity 0, spd * sign(tgt - h)\n    if abs(tgt - h) <= spd:\n        teleport 0, tgt - h\n        goto cruise\n\nstate dive:                     # state 3, part 0: straight up or down to the player's height\n    velocity 0, spd * sign(dy(player))\n    if abs(dy(player)) <= spd or room != myroom:\n        teleport 0, dy(player)\n        face player\n        goto sweep\n\nstate sweep:                    # part 1: toward the player for up to 1.5 s, or where its room ends\n    move forward spd\n    if time_in_state > 1.5 or room != myroom:\n        goto back\n\nstate back:                     # part 2: straight back to its cruise height, then a 1.5 s pause\n    h = 0 - dy(home)\n    tgt = lvl * low\n    velocity 0, spd * sign(tgt - h)\n    if abs(tgt - h) <= spd:\n        teleport 0, tgt - h\n        cd = 1.5\n        goto cruise\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "It turns 64 px before its room ends (and stops a dive 48 px before the room ends above or below it); the script can only tell its room where it is, so it turns as it leaves the room and a dive stops there."
+  ],
+  "sources": [
+    "0x890116E0 think: state switch on +17600; state 0 inline: +17624 = y, +17628 = y + 16 * +17632",
+    "0x89011590 vt+16 (s4, the placement value) -> +17632 (u32; the level editor's \"Travel\")",
+    "0x890117D8 state 1 cruise: speed 120 (160 when vt+0x40 s16 = Hard), RandInt(0, 100000) < 50000 -> +17636 = 0 (dive at once) else 1, RoomAt(x + side*64, y) vs +545, turn when +17632 == 0 else state 2, dive pause +17638 / +17608 < 1.5",
+    "0x890119F8 state 2: turn, vy = +-speed toward +17628 / +17624 (+17620 the height in use), RoomAt 48 px vertically (0x89011FC8)",
+    "0x89011B70 state 3: +17604 0 vertical to the player's y, 1 horizontal toward the player 1.5 s or room end 64 px ahead, 2 vertical back to the cruise height, then state 1 with +17638 = 1",
+    "0x89011F38 player below: +545 == +544, |dx| < 64, |dy| < 512",
+    "constants 0x89001CD4..0x89001D14",
+    "docs/research/ai_copies/DLL_FuHannya.md"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "base": "DLL_FCredskl",
+  "kind": "dlc",
+  "title": "R. Red Skeleton",
+  "summary": [
+    "Starts as a pile of bones that does not hurt players.",
+    "Stands up (its rise animation) when a player in its room comes within 80 px across and 64 px up or down; only then does its touch hurt.",
+    "Then it walks in separate steps: once a second it turns to the player and takes one step (one walking animation at 50 px/s), then stands still. On Hard: 100 px/s, a step every 0.2 s.",
+    "It turns around at walls and ledges.",
+    "When no player has been in its room for 5 seconds (being hit starts that count again) it collapses back into a harmless pile and waits again.",
+    "Its death is its own: it falls apart, and when the game revives it, it rises again at the spot where it fell."
+  ],
+  "states": [
+    {
+      "name": "pile",
+      "what": "state 0: its rise animation held on its first picture, harmless; wakes for a player in its room within 80 px across and 64 px up or down (after a revive it rises at once)"
+    },
+    {
+      "name": "rise",
+      "what": "state 1: the rise animation once, then its touch hurts and it walks"
+    },
+    {
+      "name": "walk",
+      "what": "state 2: every 1 s (0.2 s on Hard) it faces the player and takes one step, one walking animation at 50 px/s (100 on Hard); turns at walls and ledges; 5 s without a player in its room: collapse"
+    },
+    {
+      "name": "collapse",
+      "what": "state 3: its collapse animation (4) once, harmless, then the pile"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 4: stops, keeps where and which way it fell; the game's revive puts it back there and it rises at once"
+    }
+  ],
+  "script": "# R. Red Skeleton (DLL_FCredskl): its own AI, written down (docs/research/ai_copies/DLL_FCredskl.md). Think 0x885917B0,\n# state +17600: 0 pile 0x885919D8, 1 rise (inline), 2 walk 0x88591AE8, 3 collapse (inline), 4 dying (inline, its own).\nstate start:\n    harmless on                 # a pile: its touch box off (+17480)\n    spd = 50 / 60               # its step: 50 px/s, one a second\n    gap = 1\n    if hard_mode == 1:          # Hard: 100 px/s, a step every 0.2 s\n        spd = 100 / 60\n        gap = 0.2\n    goto pile\n\nstate pile:                     # state 0: its rise animation (5) held on its first picture\n    move stop\n    harmless on\n    anim 5\n    goto pile_wait\n\nstate pile_wait:\n    if players and room(player) == room and abs(dx(player)) < 80 and abs(dy(player)) < 64:\n        goto rise\n\nstate rise:                     # state 1: the rise animation once, then its touch hurts\n    anim 5\n    goto rising\n\nstate rising:\n    if time_in_state > 0.1 and anim_done == 1:\n        harmless off\n        t = gap                 # (its first step at once)\n        away = 0\n        goto stand\n\nstate stand:                    # state 2, between steps: counts to its next step\n    move stop\n    t = t + frame_time\n    if wall_ahead == 1 or ledge_ahead == 1:\n        turn\n    if hit == 1:                # being hit starts its 5 s count again\n        away = 0\n    if room(player) != room:    # 5 s without a player in its room: it collapses\n        away = away + frame_time\n        if away > 5:\n            goto collapse\n    else:\n        away = 0\n    if t > gap:\n        face player\n        anim 3\n        move forward spd\n        goto step\n\nstate step:                     # state 2, one step: its walking animation, then it stands\n    if wall_ahead == 1 or ledge_ahead == 1:\n        turn\n    if hit == 1:\n        away = 0\n    if room(player) != room:\n        away = away + frame_time\n        if away > 5:\n            goto collapse\n    else:\n        away = 0\n    if time_in_state > 0.1 and anim_done == 1:\n        t = 0\n        goto stand\n\nstate collapse:                 # state 3: falls apart (animation 4), harmless, then a pile again\n    harmless on\n    move stop\n    anim 4\n    goto collapsing\n\nstate collapsing:\n    if time_in_state > 0.1 and anim_done == 1:\n        goto pile\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "As a pile it shows the first picture of its rise animation held still; the script plays that animation once instead (an animation can't be held on one picture).",
+    "Its walking animation runs at a speed tied to its step speed and is frozen between steps; the script plays it at its normal speed.",
+    "After the game revives it, it rises at once at the spot where it fell (its death and revive are its own code)."
+  ],
+  "sources": [
+    "0x885917B0 think: state +17600 (0-4); +17624 (OnDied 0x88591DF8) -> state 4; +17623 (OnDamaged 0x88591DE8) resets the 5 s timer +17628",
+    "0x885919D8 state 0: anim 5 held (part +16 = 0), wake: +545 == +544, |dx| < 80, |dy| < 64; previous state 4 (revive) -> 1 at once",
+    "0x885917B0 state 1 (inline 0x88591934): anim 5 at rate 1 once, then touch box on (+17480 = 0), state 2",
+    "0x88591AE8 state 2: speed 50 / interval 1.0 (100 / 0.2 when vt+0x40 s16 = Hard), step timer +17612, sub-state +17608, faces the player (0x88591D68), vx = side * speed, anim 3 at rate speed * 0.02; walls +608 / +612 and floor +600 turn it; not in the player's room for 5.0 s (+17628) -> state 3",
+    "0x885918CC state 3: anim 4 once, touch box off (+17480 = 1), then state 0",
+    "0x8859184C state 4: keeps position +17632/+17636 and side +17640; 0x88591E08 revive puts it back there",
+    "constants 0x88581CC8..0x88581D20",
+    "docs/research/ai_copies/DLL_FCredskl.md"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "base": "DLL_FCbigbat",
+  "kind": "dlc",
+  "title": "R. Phantom Bat",
+  "summary": [
+    "Flies freely (no walls, no gravity) and never turns its picture.",
+    "Sleeps until a player in its room comes within 192 px across and up/down (or until it is hit, unless it is a Giant).",
+    "Then it repeats: hover still for 1 second, spit a fireball straight at the player (three, 30 degrees apart, on Hard), and fly 0.5 s at 120 px/s toward a point 32 px above where the player was.",
+    "When the player is right below it after a hover (less than 80 px across and 0-80 px down) it winds up for 1 second instead and swoops at that spot at 200 px/s, its dive bending back up (180 px/s each second), for 1.2 seconds.",
+    "With the placement's \"Giant\" set it decides at the start of its hover and hovers 1.5 s (1 s on Hard), its swoop range is 100 px across and 160 px down, and while the player was in its start room it cuts a flight or swoop short when it leaves that room.",
+    "When it dies it stops and plays its death animation, then is removed."
+  ],
+  "states": [
+    {
+      "name": "sleep",
+      "what": "still; wakes when a player in its room is within 192 px across and up/down (or when hit, not as a Giant); then flies at the player (a Giant hovers 1.5 s first)"
+    },
+    {
+      "name": "hover",
+      "what": "still; after 1 s (a Giant: at once, then still for 1.5 s, 1 s on Hard) it notes where the player is: right below it -> swoop, else -> spit"
+    },
+    {
+      "name": "spit",
+      "what": "still; a fireball aimed at the noted spot (on Hard two more, 30 degrees up and down), 0.3 s, then the flight"
+    },
+    {
+      "name": "fly",
+      "what": "0.5 s at 120 px/s in a straight line toward 32 px above the noted spot; then hovers again"
+    },
+    {
+      "name": "swoop",
+      "what": "still for 1 s, then 200 px/s at the noted spot (straight across when it is above it), its dive bending up at 180 px/s each second, for 1.2 s; then hovers again"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "stops, plays its death animation, then removes itself"
+    }
+  ],
+  "script": "# R. Phantom Bat (DLL_FCbigbat): its own AI, written down (docs/research/ai_copies/DLL_FCbigbat.md). Think 0x88A91AB0,\n# state +17600: 0 sleep / 1 hover (decision 0x88A922B0), 2 fly 0x88A91CE0, 3 swoop 0x88A91D90, 4 spit 0x88A91F70,\n# 5 dying (its own), 6 the Giant's wait 0x88A92020. Placement \"Giant\" (+17660): its own decision path.\nstate sleep:                    # state 0\n    gravity off\n    walls off\n    velocity 0, 0\n    giant = placement(1)\n    lockroom = 0                # +17624: cut a flight or swoop short outside its start room (a Giant only)\n    if players and room(player) == room and abs(dx(player)) < 192 and abs(dy(player)) < 192:\n        goto wake\n    if hit and giant == 0:      # (a hit wakes it; not a Giant)\n        goto wake\n\nstate wake:                     # its flight direction: toward 32 px above the player (0x88A92B30)\n    fx = dx(player)\n    fy = dy(player) - 32\n    n = sqrt(fx * fx + fy * fy)\n    if n > 0:\n        fx = fx / n\n        fy = fy / n\n    if giant == 1:              # a Giant waits first (state 6), then flies\n        nxt = 2\n        lockroom = 1\n        goto giant_wait\n    goto fly\n\nstate hover:                    # state 1\n    velocity 0, 0\n    if giant == 1:\n        goto decide\n    wait 1\n    goto decide\n\nstate decide:                   # 0x88A922B0: the spot where the player is now (+17648), the flight direction\n    tx = dx(player)\n    ty = dy(player)\n    fx = tx\n    fy = ty - 32\n    n = sqrt(fx * fx + fy * fy)\n    if n > 0:\n        fx = fx / n\n        fy = fy / n\n    nxt = 4                     # spit\n    if giant == 1:\n        if ty > 0 and ty < 160 and abs(tx) < 100:\n            nxt = 3             # swoop\n        lockroom = 0\n        if room(player) == room(home) and room == room(home):\n            lockroom = 1\n        goto giant_wait\n    if ty > 0 and ty < 80 and abs(tx) < 80:\n        goto swoop\n    goto spit\n\nstate giant_wait:               # state 6: still 1.5 s (1 s on Hard), then what it decided\n    velocity 0, 0\n    gw = 1.5\n    if hard_mode:\n        gw = 1\n    if time_in_state >= gw:\n        if nxt == 2:\n            goto fly\n        if nxt == 3:\n            goto swoop\n        goto spit\n\nstate spit:                     # state 4: a fireball (type 8, id 23) aimed at the spot, unit-speed as its own\n    velocity 0, 0\n    if tx < 0:\n        face left\n    else:\n        face right\n    a = atan2(0 - ty, abs(tx))\n    shoot \"fireball\" speed 1 / 60 angle a\n    if hard_mode:               # on Hard two more, turned 30 degrees each way\n        shoot \"fireball\" speed 1 / 60 angle a + 30\n        shoot \"fireball\" speed 1 / 60 angle a - 30\n    wait 0.3\n    goto fly\n\nstate fly:                      # state 2: 120 px/s in a straight line, 0.5 s\n    velocity fx * 2, fy * 2\n    if time_in_state >= 0.5 or (lockroom == 1 and room != room(home)):\n        goto hover\n\nstate swoop:                    # state 3: a 1 s wind-up, then the dive at the spot (never upward)\n    velocity 0, 0\n    wait 1\n    n = sqrt(tx * tx + ty * ty)\n    ux = 0\n    uy = 0\n    if n > 0:\n        ux = tx / n\n        uy = ty / n\n    if uy < 0:                  # (its angle is clamped to straight across)\n        ux = sign(ux)\n        if ux == 0:\n            ux = 1\n        uy = 0\n    wx = 200 * ux\n    wy = 200 * uy\n    goto swoop_go\n\nstate swoop_go:\n    wy = wy - 180 * frame_time  # it bends up\n    velocity wx / 60, wy / 60\n    if time_in_state >= 1.2 or (lockroom == 1 and room != room(home)):\n        goto hover\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "It keeps the same player as its target until that player is gone (a Giant picks the nearest player in its start room); the copy always goes after the nearest player.",
+    "Its wings beat twice as fast during the swoop's wind-up (its animation's speed); the copy's animation plays at its normal speed.",
+    "Online play: a Giant's decisions are sent to the other players' games by its own code; the copy's choices send nothing, as our AI language can't send network messages."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCbigbat.md (decoded 2026-11-29: placement, activation, think, the two decision paths, states 2-4 and 6, the shot)",
+    "0x88A91710 placement: bit 0 -> +17660 (Giant); 0x88A917E0 activation: Giant: HP and attack up, +17624 = 1; +17712 = 1.0 Hard / 1.5",
+    "0x88A91AB0 think: hit +17622 -> +17625, died +17623 -> 5, target lock +17656 (reset to +17596 when gone)",
+    "0x88A922B0 decision: not Giant: hover 1.0 s, below test 0x88A92A60 (0 < dy < 80, |dx| < 80) -> 3 else 4; sleep wake 0x88A92990 (same room, |dx|, |dy| < 192) or hit -> 2. Giant: nearest player in its home room (0x88A927A0), below test |dx| < 100, 0 < dy < 160, lock = both in the home room, then state 6 (wait +17712); online host sends the command (0x88A92200)",
+    "0x88A92B30: direction = unit(target - (0, 32) - position); speed 120, time 0.5 (state 2 0x88A91CE0, cut short by +17624 and +545 != +543)",
+    "0x88A91D90 state 3: 1.0 s (animation speed 2), then u = unit(target spot - position), angle atan2(ux, uy) clamped to +-pi/2, v = 200 u, ay = -180, 1.2 s",
+    "0x88A91F70 state 4 / 0x88A92C70: shot type 8 id 23 through PushEffect 0x88A94A28, velocity = the unit direction; Hard: two more rotated +-0.5236 rad; 0.3 s",
+    "enemyclone.NO_FLIP (never turns its body)"
+  ]
+}

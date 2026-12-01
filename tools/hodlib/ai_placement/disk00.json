@@ -1,0 +1,8 @@
+{
+  "base": "disk00",
+  "settings": [
+    {"label": "Pattern", "expr": "field(0xF3B1, u8)",
+     "what": "1 = a guard that never walks: it only stands, turns to a player it sees and throws (vt+0x4C 0x822DA830: bit 0 of the placement word -> +0xF3B1)"}
+  ],
+  "sources": ["docs/research/ai_copies/disk00.md"]
+}

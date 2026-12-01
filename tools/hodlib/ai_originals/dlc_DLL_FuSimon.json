@@ -1,0 +1,44 @@
+{
+  "base": "DLL_FuSimon",
+  "kind": "dlc",
+  "title": "Hellmont",
+  "summary": [
+    "A walking knight with a whip.",
+    "It walks at 40 px/s (64 on Hard), turning at walls and ledges.",
+    "When a player in its own room comes within 128 px across and 80 px up or down, it turns to them and follows, looking back every 0.5 s and standing at walls and ledges.",
+    "Every 0.8 s at most, when it faces the player within 80 px, it swings its whip (its hit box only on one frame, 8-48 px in front).",
+    "When the player has been out of range for 5 s it goes back to walking. Its death hides it at once with its own death effect."
+  ],
+  "states": [
+    {
+      "name": "walk",
+      "what": "40 px/s (64 on Hard), turning at walls and ledges; a player in its room in range: chase"
+    },
+    {
+      "name": "chase",
+      "what": "turns to the player, walks on (stands at walls and ledges), looks back every 0.5 s; swings when facing the player within 80 px and its 0.8 s pause is over; 5 s out of range: walk"
+    },
+    {
+      "name": "swing",
+      "what": "animation 1 once, its hit box on its key frame; then chase"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "hidden at once, its own death effect"
+    }
+  ],
+  "script": "# Hellmont (DLL_FuSimon): its own AI, written down (docs/research/ai_copies/DLL_FuSimon.md). Think 0x88F11828,\n# state +17600: 0 walk 0x88F118B0, 1 chase 0x88F11A08, 2 swing 0x88F11CD8, 3 dying (its own).\n# In range 0x88F120A0: same room, |dx| < 128, -80 < dy < 80.\nstate start:\n    spd = 0.67                  # 40 px/s, 64 on Hard\n    if hard_mode:\n        spd = 1.07\n    goto walk\n\nstate walk:                     # state 0\n    move forward spd\n    if wall_ahead == 1 or ledge_ahead == 1:\n        turn\n    if players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 80:\n        pause = 0.8\n        face player\n        lost = 0\n        goto chase\n\nstate chase:                    # state 1\n    if players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 80:\n        lost = 0\n    else:\n        lost = lost + frame_time\n        if lost > 5:\n            goto walk\n    if wall_ahead == 1 or ledge_ahead == 1:     # it stands at a wall or ledge (no turn)\n        move stop\n    else:\n        move forward spd\n    every 0.5:\n        if facing_player == 0:\n            move stop\n            face player\n    if pause < 0.8:             # its swing pause +17624, up to 0.8 s\n        pause = pause + frame_time\n    elif facing_player == 1 and abs(dx(player)) < 80 and abs(dy(player)) < 80:\n        goto swing\n\nstate swing:                    # state 2: animation 1 once\n    move stop\n    attack 1\n    goto swing_end\n\nstate swing_end:\n    if players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 80:\n        lost = 0\n    else:\n        lost = lost + frame_time\n        if lost > 5:\n            goto walk\n    if anim_done == 1:\n        pause = 0\n        goto chase\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its swing hurts only on one frame of its animation (8 to 48 px in front, 16-22 px up); the copy's attack switches its touch box on for 0.6 s."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FuSimon.md (decoded 2026-11-29)",
+    "0x88F11828 think: state switch on +17600, damage/death flag +17616 -> state 3",
+    "0x88F118B0 state 0 walk: speed 40 (64 with s16 = Hard), wall probes +608 / +612, floor probe +600, in range -> state 1 with +17624 = 0.8",
+    "0x88F11A08 state 1 chase: face player on entry, lost timer +17620 > 5.0 -> 0, 0.5 s look-back timer +17604, wall/ledge -> vx 0, swing pause +17624 < 0.8, swing range |dx| < 80, -80 < dy < 80 in front",
+    "0x88F11CD8 state 2 swing: anim 1 once, hit box record (36 bytes, vector +396) on key frame 4: x side*8..side*48, y -22..-16; anim done -> state 1",
+    "0x88F11ED0 state 3 dying: part 0 hidden, gravity off (s163), effect record into +380",
+    "0x88F120A0 in range: +545 == +544, |dx| < 128, -80 < dy < 80"
+  ]
+}

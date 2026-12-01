@@ -1,0 +1,62 @@
+{
+  "base": "ent",
+  "kind": "basegame",
+  "title": "Treant",
+  "summary": [
+    "Stands in place until a player comes within about 300 px to either side (150 px up or down); then it stays alert.",
+    "Each time its idle or walk cycle ends it may attack: a quick swing when the player is within 100 px in front, or a heavy slam within 150 px (a coin toss picks which it tries).",
+    "Otherwise it lumbers toward a player within 300 px: forward when the player is in front, backwards when behind (it never turns round).",
+    "It stops at walls and ledges its own checks see, then tries the other way or stands.",
+    "After an attack it goes back to walking toward the player, or stands when none is near."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "state 0: goes to idle"
+    },
+    {
+      "name": "idle",
+      "what": "state 1: model motion 0 looped; notes a player in the box -300..300 x -150..150 px; at a loop's end, when alert: coin toss for swing (player within 100 px in front) or slam (within 150 px), else walk forward or backwards toward the player if it can go that way"
+    },
+    {
+      "name": "walk forward",
+      "what": "state 2: model motion 1; footstep sounds (0x7E) and falling leaves; at each loop's end the same choice; a player within 300 px behind -> walk backwards, else idle; when it can't go on, backwards or idle"
+    },
+    {
+      "name": "walk backwards",
+      "what": "state 3: model motion 2, the same the other way"
+    },
+    {
+      "name": "slam",
+      "what": "state 4: model motion 5, sound 0x12D, debris 1.85-1.95 s in; then walk toward a player within 300 px or idle"
+    },
+    {
+      "name": "swing",
+      "what": "state 5: model motion 3, sound 0x82; then walk toward a player within 300 px or idle"
+    },
+    {
+      "name": "dying",
+      "what": "states 7-10 (vt+0x88): death motion 4, then it burns and crumbles"
+    }
+  ],
+  "script": "# Treant (ent): its own think 0x8230AA28, state = +0x133DC, step = +0x13404. It never turns its picture: a player\n# behind it makes it walk backwards (\"move toward player\" does that here, as its side never changes).\n# Its walking speed comes from its 3D model's walk motion, not from its code: 0.5 below is a stand-in, not a real\n# number. Its attacks are model motions with no sprite animation, so they are only waits here.\nstate start:                     # state 0 -> 1\n    gravity on\n    aware = 0\n    goto idle\n\nstate idle:                      # state 1: model motion 0 (idle loop); decides when a loop ends\n    move stop\n    if abs(dx(player)) < 300 and abs(dy(player)) < 150:\n        aware = 1                # (+0x13434, sub_8224EEB8 box -300..300 x -150..150)\n    if aware == 1 and time_in_state > 2:   # (stand-in for \"at the end of its idle loop\": the loop's length is the model's)\n        goto decide\n\nstate decide:                    # the choice it makes at a loop's end (also from walk)\n    if chance(50):\n        if facing_player == 1 and abs(dx(player)) < 100 and abs(dy(player)) < 150 and wall_ahead == 0 and ledge_ahead == 0:\n            goto swing           # state 5\n    else:\n        if facing_player == 1 and abs(dx(player)) < 150 and abs(dy(player)) < 150 and wall_ahead == 0 and ledge_ahead == 0:\n            goto slam            # state 4\n    if abs(dx(player)) < 300 and abs(dy(player)) < 150:\n        goto walk                # state 2 (player ahead) or 3 (player behind: it walks backwards)\n    goto idle\n\nstate walk:                      # states 2 / 3: model motion 1 (forward) or 2 (backwards), footsteps and leaves\n    move toward player 0.5       # (stand-in speed: see the top)\n    if wall_ahead or ledge_ahead:\n        move stop                # (its own 80 / 120 px checks: it can't go on -> the other way or idle)\n        goto idle\n    if time_in_state > 2.2:      # (its walk loop: leaves fall at 0.9-1.0 s and 2.1-2.2 s into it)\n        goto decide\n\nstate swing:                     # state 5: model motion 3 (sound 0x82); then walks on or idles\n    move stop\n    wait 1.6\n    goto after_attack\n\nstate slam:                      # state 4: model motion 5 (sound 0x12D, debris at 1.85-1.95 s)\n    move stop\n    wait 2\n    goto after_attack\n\nstate after_attack:\n    if abs(dx(player)) < 300 and abs(dy(player)) < 150:\n        goto walk\n    goto idle\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Its body is a jointed 3D model: every walk, step and attack is the model's own animation (its moves, their lengths and where they hurt come from the model), which our AI language can't play; the copy only waits as long as each move about lasts.",
+    "Its walking speed comes from the model's walk motion; the script's 0.5 is a stand-in, and its idle, walk and attack lengths are about the right size, not read.",
+    "Its own can-walk checks probe ledges and sweep for walls 40 to 120 px ahead; the copy checks just ahead.",
+    "Its footsteps, falling leaves and debris are its own code's: the copy runs beside its own AI, which makes them."
+  ],
+  "sources": [
+    "docs/research/ai_copies/ent.md (2026-11-29: why it stays rough)",
+    "0x8230AA28 think: state switch on +0x133DC (table 0x821DF448, states 0-9)",
+    "0x8230AD04 state 1: alert box sub_8224EEB8 (-300, -150, 300, 150), random 0/1 at 0x8230ADB0, attack boxes sub_8224F0F8 100 / 150 px",
+    "0x8230B034 state 2 walk (motion 1, footsteps 0x7E, leaves 0.9-1.0 s / 2.1-2.2 s, 300 px box at 0x8230B5E0)",
+    "0x8230B6B0 state 3 walk backwards (motion 2)",
+    "0x8230BC9C state 4 (motion 5, sound 0x12D, 1.85-1.95 s)",
+    "0x8230BFCC state 5 (motion 3, sound 0x82)",
+    "0x8230D420 can-walk check (sub_8224E7C0 ledge probes, 80 / 120 / 40 / 70 px)",
+    "0x8230D830 (vt+0x88) death -> state 7",
+    "docs/research/ENEMY_AI.md 4.5 (ent never turned)"
+  ]
+}

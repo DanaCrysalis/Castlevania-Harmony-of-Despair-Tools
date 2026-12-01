@@ -1,0 +1,79 @@
+{
+  "base": "sakyu",
+  "kind": "basegame",
+  "title": "Succubus",
+  "summary": [
+    "Comes in two kinds by placement: by default she stands still, disguised as a woman in a red dress, and turns into the succubus when hit; with the level editor's \"No disguise\" box she starts in her winged form and moves about.",
+    "The mover first plays animation 1 (\"fly\") where she is until she notices a player on about her level and in sight (or a flag of her own, +0xF3C8, is set); she faces that player and walks.",
+    "She walks at 60 px/s (animation 1), turns at walls and ledges, and turns round when a player is behind her on her level.",
+    "With a player within 70 px in front, she mostly closes in slowly for 1.3 seconds and then either attacks (animation 2, \"attack\") or leaps (animation 4, \"tobituki\"): about 27% into that animation she lunges forward at 112.5 px/s, slowing by 140.6 px/s each second (so she stops after 0.8 s, about 45 px on).",
+    "Only if her body touches her target player while that player stands or walks does the leap become a bite: she clings 15 px to the player's side, plays animation 6 (\"bite\") with a tick every 0.3 s, lets go after 0.9 s and springs backwards at 90 px/s, slowing, with animation 1 for 1 s. If she misses, she walks again after 0.8 s.",
+    "Sometimes (30%) she leaps back instead (animation 5, \"tobituki:kaeri\").",
+    "The disguised one (animations 8 to 11) turns to face players on her level and reacts to one within 40 px in front."
+  ],
+  "states": [
+    {
+      "name": "notice",
+      "what": "the mover's start (0x823489B0): animation 1 (\"fly\"), stays where she is until a player on about her level and in sight (or her flag +0xF3C8), then faces that player and walks"
+    },
+    {
+      "name": "move",
+      "what": "animation 1 (\"fly\"), 60 px/s, turns at a wall or ledge 8 px ahead (her own check); turns to a player behind her on her level and in sight"
+    },
+    {
+      "name": "approach",
+      "what": "a player in front within 70 px (0..44 px above her): 70% of the time 35 px/s for 1.3 s, then 50% her attack (animation 2) or her leap"
+    },
+    {
+      "name": "leap",
+      "what": "animation 4 (\"tobituki\", leaping onto): about 27% into it she lunges forward at 112.5 px/s, slowing by 140.6 px/s each second; if her body touches her target player (standing or walking): the bite; if not, she walks again after 0.8 s"
+    },
+    {
+      "name": "bite",
+      "what": "she clings 15 px to the player's side and plays animation 6 (\"bite\") with a tick every 0.3 s; after 0.9 s she lets go"
+    },
+    {
+      "name": "spring back",
+      "what": "after the bite: backwards at 90 px/s, slowing, with animation 1 for 1 s, then she walks again"
+    },
+    {
+      "name": "leap back",
+      "what": "30% of the time: animation 5 (\"tobituki:kaeri\") with an effect, moving at 90 px/s for about half a second (she checks for walls behind her)"
+    },
+    {
+      "name": "disguised",
+      "what": "the standing placement (no \"No disguise\" box): animation 8 (a woman in a red dress), faces a player on her level, animation 9 for 0.85 s when one is within 40 px in front"
+    },
+    {
+      "name": "change",
+      "what": "hit while disguised: animations 10 (0.8 s) and 11 (0.85 s), her change from the woman into the succubus, then she walks"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "animation 7 (\"die\") and her death"
+    }
+  ],
+  "script": "# Succubus (sakyu), her own AI read from her think sub_82348210: the state is a function pointer at +0xF3A8,\n# chosen by her activation sub_82347758 from her placement byte +0xF3A5 (the level editor's \"No disguise\" box).\nstate start:\n    if placement(1) == 0:        # \"No disguise\" clear (the default): the disguised stander (sub_82348600)\n        goto stand\n    goto notice\n\n# ---- the mover\nstate notice:                    # sub_823489B0: animation 1 (\"fly\") where she is, until she notices a player\n    move stop\n    anim 1\n    goto notice__wait\n\nstate notice__wait:\n    # a player on about her level and in sight (sub_8234AB38 / sub_8234B430; or her flag +0xF3C8): she faces\n    # that player and walks (sub_82348B10)\n    if players > 0 and dy(player) > -44 and dy(player) <= 0:\n        face player\n        goto walk\n\nstate walk:                      # sub_82348B10\n    anim 1                       # animation 1 (\"fly\") looped\n    goto walk__loop\n\nstate walk__loop:\n    move patrol 1                # 60 px/s; her own check (sub_8234B7D0) turns her at a wall or ledge 8 px ahead\n    # a player behind her on about her level (sub_8234AB38 / sub_8234B430: 0..44 px above, in sight): she turns round\n    if players > 0 and facing_player == 0 and dy(player) > -44 and dy(player) <= 0:\n        face player\n    # a player in front within 70 px on about her level (sub_8234AC10): 30% a step back, else an approach\n    if players > 0 and facing_player and abs(dx(player)) < 70 and dy(player) > -44 and dy(player) <= 0:\n        if chance(30):\n            goto leap_back       # sub_823493A0 (with an effect)\n        sound 194   # SE_EN_SACUBAS_TOBITSUKI (her own leap's sound is her approach's)\n        attack own 1             # her own leap and bite (beside her own AI; refused unless she walks)\n        goto approach            # sub_82348D98 (with a sound)\n\nstate approach:                  # 35 px/s forwards for 1.3 s (stops at a wall or ledge), then one of two moves\n    if time_in_state == 0:\n        sound 191   # SE_EN_SACUBAS_BACKDASH; (sub_8234B6A0's sound)\n    move forward 0.583\n    if wall_ahead or ledge_ahead:\n        move stop\n    if time_in_state >= 1.3:\n        move stop\n        if chance(50):           # sub_8234BA28\n            goto attack          # sub_82348FD0\n        goto leap                # sub_823498B8\n\nstate attack:                    # animation 2 (\"attack\"), about 0.65-0.8 s\n    move stop\n    sound 192   # SE_EN_SACUBAS_HIKKAKI; (sub_8234BA28's two sounds: 192 / 194)\n    anim 2\n    wait 0.8\n    goto walk\n\nstate leap:                      # sub_823498B8: animation 4 (\"tobituki\")\n    move stop\n    sound 194   # SE_EN_SACUBAS_TOBITSUKI\n    anim 4\n    goto leap__wind\n\nstate leap__wind:                # the lunge starts about 27% into animation 4 (her own frame test; 0.2 s here)\n    if time_in_state >= 0.2:\n        goto leap__lunge\n\nstate leap__lunge:\n    # forwards at 112.5 px/s (1.875 px a frame), slowing by 140.6 px/s each second (0x82349CE4..0x82349D28):\n    # stopped after 0.8 s, about 45 px on\n    v = max(0, 1.875 - 2.344 * time_in_state)\n    move forward v\n    # only her body touching her target player, standing or walking (0x82349A3C..0x82349AD0), makes the bite\n    # (a 16 x 24 px box stands in for the touch; the player's own state can't be read)\n    if players > 0 and abs(dx(player)) < 16 and abs(dy(player)) < 24:\n        goto bite\n    if time_in_state >= 0.8:     # a miss: she walks again after 0.8 s\n        move stop\n        goto walk\n\nstate bite:                      # sub_82349DA8 (0x8234A100..0x8234A198): she clings 15 px to the player's side\n    # and plays animation 6 (\"bite\") with a tick every 0.3 s; after 0.9 s she lets go. (Holding on to the player\n    # can't be written: here she stops beside them)\n    move stop\n    anim 6\n    wait 0.9\n    goto spring_back\n\nstate spring_back:               # 0x8234A1E8..0x8234A250, 0x82349E5C: backwards at 90 px/s, slowing, animation 1, 1 s\n    anim 1\n    goto spring_back__move\n\nstate spring_back__move:\n    v = max(0, 1.5 * (1 - time_in_state))   # (its rate of slowing was not read: evenly to a stop here)\n    move forward -v\n    if time_in_state >= 1:\n        move stop\n        goto walk\n\nstate leap_back:                 # animation 5 (\"tobituki:kaeri\"), 90 px/s for about half a second (she checks behind her)\n    anim 5\n    move forward -1.5\n    wait 0.5\n    move stop\n    goto walk\n\n# ---- the disguised stander (sub_82348600)\nstate stand:\n    move stop\n    anim 8                       # animation 8 looped (the woman in a red dress)\n    goto stand__loop\n\nstate stand__loop:\n    if hit:                      # hit, the woman turns into the succubus (animations 10, then 11), then walks\n        anim 10\n        goto change\n    if players > 0 and dy(player) > -44 and dy(player) <= 0:\n        face player              # turns to a player on about her level\n    if players > 0 and facing_player and abs(dx(player)) < 40 and dy(player) > -44 and dy(player) <= 0:\n        anim 9                   # sub_823487D0: animation 9 for 0.85 s\n        wait 0.85\n        goto stand\n\nstate change:                    # sub_82348870 / sub_82348910: animation 10 for 0.8 s, animation 11 for 0.85 s\n    move stop\n    if time_in_state >= 0.8:\n        anim 11\n        goto change2\n\nstate change2:\n    if time_in_state >= 0.85:\n        goto walk\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Her bite: she clings 15 px to the player's side and moves with them for 0.9 s, acting on the player every 0.3 s; the copy can't hold on to a player, so it stops beside them and plays the bite animation.",
+    "Her leap becomes a bite only when her body touches a player who is standing or walking; the copy can't read what the player is doing and tests a small box around her instead.",
+    "Her lunge starts at a frame of her leap animation, and her attack and leap back last as their animations do; the copy uses times close to them (0.2 s, 0.8 s, 0.5 s), and her spring back slows evenly.",
+    "Her own flag that also ends her wait for a player is not in the copy, and her 'in sight' test is the copy's height window.",
+    "Her bite's hold on the player is left to her own code (attack own 1), which works only beside her own AI."
+  ],
+  "sources": [
+    "docs/research/ai_copies/sakyu.md (decoded 2026-11-29: her placement, the change when hit, sounds; the rest from review round 54)",
+    "0x82348210 think (state function +0xF3A8), 0x82347758 activation (placement byte +0xF3A5, the \"No disguise\" box)",
+    "0x823489B0 the mover's start (animation 1; a player on its level and in sight, 0x8234AB38 / 0x8234B430, or +0xF3C8; faces the player) -> 0x82348B10",
+    "0x82348B10 walk (60 px/s, animation 1), 0x8234B7D0 wall / ledge check, 0x8234AB38 / 0x8234AC10 / 0x8234B430 player tests (44, 70 px)",
+    "0x8234B6A0 (30 / 70%), 0x82348D98 approach (35 px/s, 1.3 s), 0x8234BA28 (50 / 50)",
+    "0x82348FD0 attack (animation 2), 0x823498B8 leap (animation 4; the lunge 112.5 px/s slowing by 140.625 px/s^2 at 0x82349CE4..0x82349D28; the body touch on its target player, standing or walking, 0x82349A3C..0x82349AD0)",
+    "0x82349DA8 bite (clings at +-15 px, animation 6, a tick every 0.3 s, lets go after 0.9 s: 0x8234A100..0x8234A198) and spring back (90 px/s backwards, slowing, animation 1 for 1 s: 0x8234A1E8..0x8234A250, 0x82349E5C)",
+    "0x823493A0 leap back (animation 5, 90 px/s)",
+    "0x82348600 / 0x823487D0 stander (animations 8 / 9, 40 px, 0.85 s); 0x82348870 / 0x82348910 (animations 10 / 11)",
+    "docs/research/ENEMY_AI.md 4.5 (turning: flips with +0xF3CC)",
+    "p_sakyu.opd animation names: start, fly, attack, kiss, tobituki, tobituki:kaeri, bite, die; 8 to 11 unnamed (8: a woman in a red dress)",
+    "sounds: 191 in sub_8234B6A0 (0x8234B770), 192 / 194 in sub_8234BA28 (0x8234BAB0 / 0x8234BAFC; which goes with which move inferred), 193 in vt+0x6C (0x82347F84); placement vt+0x4C 0x823485E0 -> +0xF3A5"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "base": "frdm",
+  "kind": "basegame",
+  "title": "Fire Demon",
+  "summary": [
+    "A flyer that ignores walls and gravity. It appears with a sound and fades in over 2 seconds.",
+    "It hovers at a point 55-85 px from the player on its own side and 55-85 px above them, steering there smoothly (at most 200 px/s).",
+    "After 3 seconds of hovering (1.5 on Hard), once within 30 px of that point, it attacks: 2 times in 5 a dive, 3 times in 5 a close attack.",
+    "Dive: half the time it first climbs over to the player's far side, 85-115 px above; it brakes to a stop, notes where the player is, backs away from that spot for a second, then dives at it (up to 600 px/s) and brakes once past it.",
+    "Close attack: it moves in to 30-75 px beside the player at their height, brakes for 0.4 s, attacks for 0.5 s, is thrown back at 100 px/s and waits a second.",
+    "After each attack it hovers again."
+  ],
+  "states": [
+    {
+      "name": "appear",
+      "what": "sound 211, fades in over 2 s, then hovers"
+    },
+    {
+      "name": "hover",
+      "what": "rolls a point beside and above the player (55-85 px each way, on its own side) and steers to it: acceleration 5 x the offset minus 2 x its velocity, at most 200 px/s; after 3 s (1.5 s on Hard) within 30 px of the point it picks the dive (2 in 5) or the close attack"
+    },
+    {
+      "name": "dive",
+      "what": "half the time a climb to 55-85 px past the player and 85-115 px above them (starting at 100 px/s up); a brake (a = -3 v) to below 10 px/s; the wind-up: notes the player's spot and backs away from it at 100 px/s, slowing, for 1 s; the dive: sound 209, 1000 px/s each second at the spot, at most 600 px/s; past it, a brake to below 40 px/s"
+    },
+    {
+      "name": "close attack",
+      "what": "steers to 30-75 px beside the player within 10 px of their height (until within 15 px of that height), brakes 0.4 s, attacks 0.5 s (its attack object), thrown back at 100 px/s and braking for 0.3 s, then 1 s more"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "its death animation and fireballs, then it removes itself"
+    }
+  ],
+  "script": "# Fire Demon (frdm): its states are functions in +0xF430 (docs/research/ai_copies/frdm.md). Each frame its think\n# clears its acceleration, runs the state, then v += a * dt and caps |v| at the state's top speed (+0xF3CC). It has no\n# collision of its own: it flies through walls. Accelerations in px/s each second, speeds in px/s (/ 60 for velocity).\nstate appear:                   # its appearance: sound 211, fades in over 2 s, then hovers\n    velocity 0, 0\n    sound 211   # SE_EN_F_DEMON_TOUJOU\n    goto appear_fade\n\nstate appear_fade:\n    opacity min(time_in_state / 2, 1) * 100\n    if time_in_state >= 2:\n        goto hover\n\nstate hover:                    # rolls the point it keeps: 55-85 px from the player on its own side, 55-85 px above\n    face player\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    ox = -side * random(55, 85)\n    oy = random(-85, -55)\n    top = 200\n    goto hover_loop\n\nstate hover_loop:               # steers to that point (a = 5 x the offset - 2 v), at most 200 px/s\n    face player\n    px = dx(player) + ox\n    py = dy(player) + oy\n    linger = 3                  # it hovers at least 3 s, 1.5 s on Hard\n    if hard_mode:\n        linger = 1.5\n    if time_in_state > linger and sqrt(px * px + py * py) < 30:\n        if randint(0, 5) < 2:   # 2 in 5: the dive\n            attack own 2        # its own dive (beside its own AI; refused unless it hovers)\n            goto dive\n        attack own 1            # its own close attack (beside its own AI; refused unless it hovers)\n        goto close_in           # 3 in 5: the close attack\n    v_x = vx * 60 + (5 * px - 2 * vx * 60) * frame_time\n    v_y = vy * 60 + (5 * py - 2 * vy * 60) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > top:\n        v_x = v_x * top / s\n        v_y = v_y * top / s\n    velocity v_x / 60, v_y / 60\n\nstate dive:                     # half the time it first climbs to 85-115 px above the player, on the player's far side\n    if chance(50):\n        goto brake\n    face player\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    ox = side * random(55, 85)\n    oy = random(-115, -85)\n    top = 200\n    velocity vx, -100 / 60      # (it starts with 100 px/s up)\n    goto rise\n\nstate rise:                     # steers there (a = 3 x the offset - 1.5 v) until within 40 px\n    face player\n    px = dx(player) + ox\n    py = dy(player) + oy\n    if sqrt(px * px + py * py) < 40:\n        goto brake\n    v_x = vx * 60 + (3 * px - 1.5 * vx * 60) * frame_time\n    v_y = vy * 60 + (3 * py - 1.5 * vy * 60) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > top:\n        v_x = v_x * top / s\n        v_y = v_y * top / s\n    velocity v_x / 60, v_y / 60\n\nstate brake:                    # brakes (a = -3 v) until slower than 10 px/s\n    v_x = vx * 60\n    v_y = vy * 60\n    if sqrt(v_x * v_x + v_y * v_y) < 10:\n        goto wind_up_start\n    velocity (v_x - 3 * v_x * frame_time) / 60, (v_y - 3 * v_y * frame_time) / 60\n\nstate wind_up_start:            # notes the player's spot, backs away from it at 100 px/s\n    face player\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    tx = dx(player) - dx(home)  # (the spot, from its start)\n    ty = dy(player) - dy(home)\n    d = max(distance(player), 1)\n    velocity -dx(player) / d * 100 / 60, -dy(player) / d * 100 / 60\n    goto wind_up\n\nstate wind_up:                  # slows by 100 px/s each second for 1 s, then dives\n    v_x = vx * 60\n    v_y = vy * 60\n    s = max(sqrt(v_x * v_x + v_y * v_y), 0.001)\n    if time_in_state >= 1:\n        goto dive_start\n    velocity (v_x - v_x / s * 100 * frame_time) / 60, (v_y - v_y / s * 100 * frame_time) / 60\n\nstate dive_start:               # its dive: sound 209, at most 600 px/s, 1000 px/s each second at the noted spot\n    sound 209   # SE_EN_DEMON_KICK\n    top = 600\n    goto dive_on\n\nstate dive_on:\n    px = tx + dx(home)\n    py = ty + dy(home)\n    if px * side > 0:           # not past the spot yet\n        d = max(sqrt(px * px + py * py), 0.001)\n        v_x = vx * 60 + px / d * 1000 * frame_time\n        v_y = vy * 60 + py / d * 1000 * frame_time\n        s = sqrt(v_x * v_x + v_y * v_y)\n        if s > top:\n            v_x = v_x * top / s\n            v_y = v_y * top / s\n        velocity v_x / 60, v_y / 60\n    else:                       # past it: brakes (a = -3 v); below 40 px/s back to hovering\n        v_x = vx * 60\n        v_y = vy * 60\n        if sqrt(v_x * v_x + v_y * v_y) < 40:\n            goto hover\n        velocity (v_x - 3 * v_x * frame_time) / 60, (v_y - 3 * v_y * frame_time) / 60\n\nstate close_in:                 # rolls a point 30-75 px from the player on its own side, within 10 px of their height\n    face player\n    side = sign(dx(player))\n    if side == 0:\n        side = 1\n    ox = -side * random(30, 75)\n    oy = random(-10, 10)\n    top = 200\n    goto close_on\n\nstate close_on:                 # steers there (a = 6 x the offset - 3 v) until within 15 px of its height\n    face player\n    px = dx(player) + ox\n    py = dy(player) + oy\n    if abs(py) < 15:\n        goto close_stop\n    v_x = vx * 60 + (6 * px - 3 * vx * 60) * frame_time\n    v_y = vy * 60 + (6 * py - 3 * vy * 60) * frame_time\n    s = sqrt(v_x * v_x + v_y * v_y)\n    if s > top:\n        v_x = v_x * top / s\n        v_y = v_y * top / s\n    velocity v_x / 60, v_y / 60\n\nstate close_stop:               # brakes (a = -5 v) for 0.4 s\n    v_x = vx * 60\n    v_y = vy * 60\n    velocity (v_x - 5 * v_x * frame_time) / 60, (v_y - 5 * v_y * frame_time) / 60\n    if time_in_state > 0.4:\n        goto close_attack\n\nstate close_attack:             # its attack (the object its own code makes, +0xF45C) for 0.5 s, still braking\n    # (its attack is its own object: attack own 1 starts this whole close attack from its hover, beside its own AI)\n    v_x = vx * 60\n    v_y = vy * 60\n    velocity (v_x - 5 * v_x * frame_time) / 60, (v_y - 5 * v_y * frame_time) / 60\n    if time_in_state >= 0.5:\n        velocity -side * 100 / 60, vy\n        goto close_back\n\nstate close_back:               # thrown back at 100 px/s from the player, braking (a = -5 v), 0.3 s; then 1 s more\n    v_x = vx * 60\n    v_y = vy * 60\n    velocity (v_x - 5 * v_x * frame_time) / 60, (v_y - 5 * v_y * frame_time) / 60\n    if time_in_state > 1.3:\n        goto hover\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Its close attack and dive are left to its own code (attack own 1 / 2), which works only beside its own AI.",
+    "Its wing-beat sound, played at a point of its wing animation, and its animations: the copy runs beside its own AI, which plays them.",
+    "The sparks it sheds while fading in are not in the script."
+  ],
+  "sources": [
+    "docs/research/ai_copies/frdm.md (decoded 2026-11-29: the think's steering tail, hover, dive, close attack, the Hard linger time)",
+    "0x8231CCE0 think (state function +0xF430, entered flag +0xF434, acceleration +0xF3C4 cleared each frame, v += a dt, cap +0xF3CC)",
+    "0x8231C1E8 activation (+0xF3D0 = 1.5 on Hard, 3.0 else); 0x8231DF20 appear (sound 211); 0x8231E1B8 hover; 0x8231D7E0 steer; 0x8231F9A0 pick",
+    "0x8231E478 climb, 0x8231E7B8 brake, 0x8231E8F0 wind-up, 0x8231EB50 dive (sound 209); 0x8231EE40 / 0x8231F0B0 / 0x8231F210 / 0x8231F380 / 0x8231F508 close attack",
+    "docs/research/ENEMY_AI.md 4.5 (frdm: no collision of its own; turn 0x8234EEB8)"
+  ]
+}

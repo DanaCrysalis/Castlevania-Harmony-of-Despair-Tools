@@ -1,0 +1,39 @@
+{
+  "base": "DLL_FClance",
+  "kind": "dlc",
+  "title": "R. Black Knight",
+  "summary": [
+    "Walks slowly (30 px/s; 60 px/s on Hard) the way it was placed facing.",
+    "Turns around at walls and at ledges, and also on its own every 3 to 5 seconds (random each time).",
+    "Notices a player in its own room within 128 px across whose body is 0-48 px above its feet: a player standing on its floor, or on a low step, is noticed.",
+    "Once it has noticed a player, or when it is hit, it follows them: it turns toward the player once a second, still at the same slow speed.",
+    "If no player is in that range for 5 seconds, it goes back to wandering.",
+    "When it dies its body is swapped for its death picture, which plays once before it is removed."
+  ],
+  "states": [
+    {
+      "name": "wander",
+      "what": "state 0: walks the way it faces; turns at a wall or ledge, and every 3-5 s on its own; notices a player in its room under 128 px across and 0-48 px above its feet; a hit wakes it too"
+    },
+    {
+      "name": "follow",
+      "what": "state 1: turns to the player's side on entering and then once a second (a wall or ledge turn restarts that second); 5 s without a player in range: back to wander; a hit restarts the 5 s"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 2: stops, gravity and its wall and floor tests off, its body hidden and its death picture shown; removed when that animation ends"
+    }
+  ],
+  "script": "# R. Black Knight (DLL_FClance): its own AI, written down (docs/research/ai_copies/DLL_FClance.md). Think 0x88211930,\n# state +17600: 0 wander 0x88211A58, 1 follow 0x88211C70, 2 dying (its own code). Its speed: 30 px/s, 60 on Hard.\n# Its notice test: a player in its room, under 128 px across, and the player's body centre 0-48 px above its feet\n# (dy(player) is the same point the game gives it: a player standing on its floor is about 20 px above, so it is seen).\nstate wander:                   # state 0, on entering: its turn timer and a turn time of 3-5 s\n    t = 0\n    turn_at = random(3, 5)\n    goto wander_walk\n\nstate wander_walk:\n    speed = 0.5\n    if hard_mode:\n        speed = 1\n    if hit:                     # hurt: it follows (its OnDamaged)\n        goto follow\n    if wall_ahead or ledge_ahead:\n        turn                    # (a wall or ledge turn does not restart its turn timer)\n    else:\n        t = t + frame_time\n        if t > turn_at:         # its own turn every 3-5 s\n            t = 0\n            turn_at = random(3, 5)\n            turn\n    move forward speed\n    if room(player) == room and abs(dx(player)) < 128 and dy(player) > -48 and dy(player) < 0:\n        goto follow\n\nstate follow:                   # state 1, on entering: its turn timer at 1 s (it turns to the player at once)\n    t = 1\n    lost = 0\n    goto follow_walk\n\nstate follow_walk:\n    speed = 0.5\n    if hard_mode:\n        speed = 1\n    if hit:\n        lost = 0\n    if wall_ahead or ledge_ahead:\n        t = 0\n        turn\n    else:\n        t = t + frame_time\n        if t > 1:               # once a second: turns to the player's side (right when straight above)\n            t = 0\n            if dx(player) < 0:\n                face left\n            else:\n                face right\n    move forward speed\n    if room(player) == room and abs(dx(player)) < 128 and dy(player) > -48 and dy(player) < 0:\n        lost = 0\n    else:\n        lost = lost + frame_time\n        if lost > 5:            # 5 s without seeing a player: back to wandering\n            goto wander\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Online play: its random turn times come from the game's shared random numbers; the copy rolls its own, and our AI language can't send network messages, so in online play the copy may turn at different moments on each player's screen."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FClance.md (decoded 2026-11-29: think, states 0-2, the turn function, activation, hooks)",
+    "0x88211930 think: state +17600; +17615 (OnDamaged 0x88211EE8) -> state 1, +17616 (OnDied 0x88211EF8) -> state 2",
+    "0x88211A58 state 0: speed 30 (60 with s16 = +560), RandFloat(3, 5) turn time +17620, timer +17604, wall probes +608 / +612, floor probe +600, notice +545 == +544, |dx| < 128, -48 < dy < 0 (target point = the player's body centre)",
+    "0x88211C70 state 1: timer +17604 starts at 1.0, turns by the sign of dx once a second, lost timer +17624 > 5.0 -> state 0",
+    "0x88211E78 turn function (side +17608, flip part +48, floor probe at side*4, 12); 0x882116A0 activation: faces as placed (+188)"
+  ]
+}

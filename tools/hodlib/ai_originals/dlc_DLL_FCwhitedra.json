@@ -1,0 +1,52 @@
+{
+  "base": "DLL_FCwhitedra",
+  "kind": "dlc",
+  "title": "R. Skele-Dragon",
+  "summary": [
+    "A bone dragon fixed to its spot (it never moves its body or turns): it faces the way it was placed.",
+    "Wakes when a player in its room is in front of it, within 208 px across and 176 px up or down (or when it is hit).",
+    "Stretches its neck 44 px forward over 1 second.",
+    "Then sways its head up and down toward a spot a little above the player (new spot every 0.5 s, head moves 50 px/s).",
+    "Breathes a fireball straight ahead on every second bite of its mouth animation, only while the player is in front (its code aims it at the player, but the fireball itself ignores the aim).",
+    "When it has not seen a player for 5 seconds it keeps swaying at random around its own height until it sees one again."
+  ],
+  "states": [
+    {
+      "name": "idle",
+      "what": "state 0: waits until it sees a player: same room, in front of it (side * dx > 0), |dx| < 208, |dy| < 176"
+    },
+    {
+      "name": "extend",
+      "what": "state 1: neck reach goes from 0 to 44 px forward over 1 s (0.5 s in the fast mode), then attack"
+    },
+    {
+      "name": "attack",
+      "what": "state 2: every 0.5 s picks a head height of the player's dy plus a random -48..-16 px and moves the head toward it at 50 px/s; on frame 1 of the head's animation, every second cycle, asks for a fireball (shot 8/23) from its mouth aimed at the player (only when the player is in front): the fireball ignores the aim and flies straight ahead at its own speed; 5 s without seeing a player -> sway"
+    },
+    {
+      "name": "sway",
+      "what": "state 3: every 0.5 s a random head height -48..48 px around its own, moving at 50 px/s; seeing a player (or being hit) -> attack"
+    },
+    {
+      "name": "dying",
+      "what": "state 4: its seven neck pieces switch to their death pictures and play out"
+    }
+  ],
+  "script": "# R. Skele-Dragon (DLL_FCwhitedra): its own AI, written down (docs/research/ai_copies/DLL_FCwhitedra.md).\n# Think 0x88611B38, state +17600: 0 idle (inline + sight test 0x88612240), 1 extend 0x88611CA0, 2 attack 0x88611DA8,\n# 3 sway 0x88611FE0, 4 dying 0x88612150 (its own); neck pieces placed each frame by 0x88612558.\nstate start:\n    gravity off\n    move stop\n    reach = 1                   # its neck stretch, 1 s (0.5 s on Hard)\n    gap = 2                     # a fireball every second mouth cycle (here 2 s); every cycle on Hard\n    if hard_mode == 1:\n        reach = 0.5\n        gap = 1\n    goto idle\n\nstate idle:                     # state 0: its sight (same room, in front, 208 x 176 px) or a hit wakes it\n    move stop\n    if hit == 1 or (players and room(player) == room and facing_player == 1 and abs(dx(player)) < 208 and abs(dy(player)) < 176):\n        goto extend\n\nstate extend:                   # state 1: the neck stretches 44 px forward (drawn by its own code)\n    if time_in_state >= reach:\n        t = gap\n        seen = 0\n        goto attack\n\nstate attack:                   # state 2: breathes fire while the player is in front\n    move stop\n    t = t + frame_time\n    sight = room(player) == room and facing_player == 1 and abs(dx(player)) < 208 and abs(dy(player)) < 176\n    if sight:\n        seen = 0\n    else:\n        seen = seen + frame_time\n    if facing_player == 1 and t >= gap:\n        t = 0\n        # its fireball (0x886127A0: aimed at the player, but the fireball's own code flies straight ahead)\n        shoot \"fireball\"\n        if hard_mode == 1:      # Hard: three requests (aimed, +30 and -30 degrees; all fly straight ahead)\n            shoot \"fireball\"\n            shoot \"fireball\"\n    if seen > 5:                # 5 s (+17776) without seeing a player: sways\n        goto sway\n\nstate sway:                     # state 3: sways at random until it sees a player or is hit\n    move stop\n    if hit == 1 or (players and room(player) == room and facing_player == 1 and abs(dx(player)) < 208 and abs(dy(player)) < 176):\n        seen = 0\n        goto attack\n",
+  "fidelity": "partial",
+  "not_expressible": [
+    "Its whole motion is drawn by its own code: the 44 px neck stretch and the head swaying toward a height above the player (new height every 0.5 s, 0.3 s on Hard; 50 px/s, 100 on Hard); the script keeps the body still, so its fireballs start from its body, not from its swaying mouth.",
+    "Its fireballs come on every second cycle of its mouth animation (every cycle on Hard), not on a fixed timer; the script uses 2 s (1 s).",
+    "The death pictures of its seven neck pieces (its death is its own code)."
+  ],
+  "sources": [
+    "0x88611B38 think: state switch on +17600, hit flag +17618, death flag +17619",
+    "0x88612240 sight: +545 == +544, +17612 * dx > 0, |dx| < 208, |dy| < 176",
+    "0x88611CA0 state 1: reach +17632 = side * 44 * t / 1.0 (0.5 if s16)",
+    "0x88611DA8 state 2: 0.5 s (0.3) targets dy + RandFloat(-48, -16), head +17636 at 50 px/s (100), shot on head frame 1 every 2nd cycle (+17772), 5 s timer +17776",
+    "0x886127A0 shot: type 8 id 23 (fireball) through PushEffect 0x88613C70, direction player - mouth, no speed; fast mode adds +-0.5236 rad; dllshotFCfireball ignores the direction",
+    "0x88611FE0 state 3, 0x88612150 state 4",
+    "tools/hodlib/enemyai.py PRESETS bone_dragon (an earlier imitation)",
+    "docs/research/ai_copies/DLL_FCwhitedra.md"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "base": "DLL_FuHannya",
+  "settings": [
+    {
+      "label": "Travel",
+      "expr": "field(17632, u32)",
+      "what": "its second cruise height in 16 px steps below its start, 0 = none (vt+16 0x89011590 -> +17632)"
+    }
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FuHannya.md"
+  ]
+}

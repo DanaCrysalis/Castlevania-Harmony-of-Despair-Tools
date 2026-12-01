@@ -1,0 +1,781 @@
+{
+ "rom": "AAME",
+ "sources": {
+  "worm": {
+   "format": "cotm-enemy",
+   "enemy": 50
+  },
+  "boom": {
+   "format": "cotm-sheet",
+   "parts": "0x453FA0",
+   "script": "0x4545A8",
+   "tiles": "0x4548A4",
+   "tiles_size": 7104,
+   "tile_base": 768,
+   "palette": "0x453F00"
+  }
+ },
+ "template": {
+  "opd": "dlc:04/data/enemy/DLL_FCbat/p_FCbat.opd",
+  "csr": "dlc:04/data/enemy/DLL_FCbat/f_FCbat.csr",
+  "col": "dlc:04/data/enemy/DLL_FCbat/c_FCbat.col"
+ },
+ "sprites": [
+  {
+   "opd": "p_PWorm.opd",
+   "pages": "f_PWorm",
+   "col": "c_PWorm.col",
+   "to": "package:data/enemy/DLL_PWorm/",
+   "pack": "rows",
+   "frames": [
+    {
+     "src": "worm",
+     "frame": 0
+    },
+    {
+     "src": "worm",
+     "frame": 1
+    },
+    {
+     "src": "worm",
+     "frame": 2
+    },
+    {
+     "src": "worm",
+     "frame": 3
+    },
+    {
+     "src": "worm",
+     "frame": 4,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 5,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 6,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 7,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 8,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 9,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 10,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 11,
+     "ops": [
+      [
+       "move",
+       0,
+       8
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 12
+    },
+    {
+     "src": "worm",
+     "frame": 13
+    },
+    {
+     "src": "worm",
+     "frame": 14
+    },
+    {
+     "src": "worm",
+     "frame": 15
+    },
+    {
+     "src": "worm",
+     "frame": 16
+    },
+    {
+     "src": "worm",
+     "frame": 17
+    },
+    {
+     "src": "worm",
+     "frame": 18
+    },
+    {
+     "src": "worm",
+     "frame": 19
+    }
+   ],
+   "palettes": [
+    {
+     "src": "worm"
+    }
+   ],
+   "rest": 0,
+   "boxes": {
+    "inset": [
+     2,
+     1
+    ],
+    "min": 2
+   },
+   "anims": {
+    "count": 7,
+    "head": "own",
+    "tail": 1,
+    "set": {
+     "0": [
+      [
+       0,
+       8
+      ],
+      [
+       1,
+       8
+      ],
+      [
+       2,
+       8
+      ],
+      [
+       3,
+       8
+      ]
+     ],
+     "1": [
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       4
+      ],
+      [
+       6,
+       4
+      ],
+      [
+       7,
+       4
+      ],
+      [
+       6,
+       4
+      ],
+      [
+       5,
+       4
+      ]
+     ],
+     "2": [
+      [
+       8,
+       8
+      ],
+      [
+       9,
+       8
+      ],
+      [
+       10,
+       8
+      ],
+      [
+       11,
+       8
+      ]
+     ],
+     "3": [
+      [
+       12,
+       6
+      ],
+      [
+       13,
+       6
+      ]
+     ],
+     "4": [
+      [
+       14,
+       6
+      ],
+      [
+       15,
+       6
+      ]
+     ],
+     "5": [
+      [
+       16,
+       6
+      ],
+      [
+       17,
+       6
+      ]
+     ],
+     "6": [
+      [
+       18,
+       6
+      ],
+      [
+       19,
+       6
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "opd": "p_PWormw.opd",
+   "pages": "f_PWrmw",
+   "col": "c_PWrmw.col",
+   "to": "package:data/enemy/DLL_PWorm/",
+   "pack": "rows",
+   "frames": [
+    {
+     "src": "worm",
+     "frame": 0
+    },
+    {
+     "src": "worm",
+     "frame": 1
+    },
+    {
+     "src": "worm",
+     "frame": 2
+    },
+    {
+     "src": "worm",
+     "frame": 3
+    },
+    {
+     "src": "worm",
+     "frame": 4,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 5,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 6,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 7,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 8,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 9,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 10,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 11,
+     "ops": [
+      [
+       "move",
+       0,
+       16
+      ]
+     ]
+    },
+    {
+     "src": "worm",
+     "frame": 12,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 13,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 14,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 15,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 16,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 17,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 18,
+     "box": false
+    },
+    {
+     "src": "worm",
+     "frame": 19,
+     "box": false
+    },
+    {
+     "src": "boom",
+     "frame": 0,
+     "palette": 1,
+     "box": false
+    },
+    {
+     "src": "boom",
+     "frame": 1,
+     "palette": 1,
+     "box": false
+    },
+    {
+     "src": "boom",
+     "frame": 2,
+     "palette": 1,
+     "box": false
+    },
+    {
+     "src": "boom",
+     "frame": 4,
+     "palette": 1,
+     "box": false
+    },
+    {
+     "src": "boom",
+     "frame": 5,
+     "palette": 1,
+     "box": false
+    },
+    {
+     "src": "boom",
+     "frame": 6,
+     "palette": 1,
+     "box": false
+    }
+   ],
+   "palettes": [
+    {
+     "src": "worm"
+    },
+    {
+     "src": "boom"
+    }
+   ],
+   "rest": 0,
+   "boxes": {
+    "inset": [
+     2,
+     1
+    ],
+    "min": 2
+   },
+   "anims": {
+    "count": 128,
+    "head": 2,
+    "tail": 1,
+    "default": [
+     [
+      8,
+      8
+     ],
+     [
+      9,
+      8
+     ],
+     [
+      10,
+      8
+     ],
+     [
+      11,
+      8
+     ]
+    ],
+    "set": {
+     "113": [
+      [
+       12,
+       6
+      ],
+      [
+       13,
+       6
+      ]
+     ],
+     "112": [
+      [
+       4,
+       4
+      ],
+      [
+       5,
+       4
+      ],
+      [
+       6,
+       4
+      ],
+      [
+       7,
+       4
+      ],
+      [
+       6,
+       4
+      ],
+      [
+       5,
+       4
+      ]
+     ],
+     "100": [
+      [
+       20,
+       4
+      ],
+      [
+       21,
+       4
+      ],
+      [
+       22,
+       6
+      ],
+      [
+       23,
+       6
+      ],
+      [
+       24,
+       6
+      ],
+      [
+       25,
+       6
+      ]
+     ],
+     "96": [
+      [
+       12,
+       6
+      ],
+      [
+       13,
+       6
+      ]
+     ],
+     "97": [
+      [
+       14,
+       6
+      ],
+      [
+       15,
+       6
+      ]
+     ],
+     "98": [
+      [
+       16,
+       6
+      ],
+      [
+       17,
+       6
+      ]
+     ],
+     "99": [
+      [
+       18,
+       6
+      ],
+      [
+       19,
+       6
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "opd": "p_PWorms.opd",
+   "pages": "f_PWrms",
+   "col": "c_PWrms.col",
+   "to": "package:data/enemy/DLL_PWorm/",
+   "pack": "rows",
+   "frames": [
+    {
+     "src": "worm",
+     "frame": 0
+    },
+    {
+     "src": "worm",
+     "frame": 1
+    },
+    {
+     "src": "worm",
+     "frame": 2
+    },
+    {
+     "src": "worm",
+     "frame": 3
+    },
+    {
+     "src": "worm",
+     "frame": 4
+    },
+    {
+     "src": "worm",
+     "frame": 5
+    },
+    {
+     "src": "worm",
+     "frame": 6
+    },
+    {
+     "src": "worm",
+     "frame": 7
+    },
+    {
+     "src": "worm",
+     "frame": 8
+    },
+    {
+     "src": "worm",
+     "frame": 9
+    },
+    {
+     "src": "worm",
+     "frame": 10
+    },
+    {
+     "src": "worm",
+     "frame": 11
+    },
+    {
+     "src": "worm",
+     "frame": 12
+    },
+    {
+     "src": "worm",
+     "frame": 13
+    },
+    {
+     "src": "worm",
+     "frame": 14
+    },
+    {
+     "src": "worm",
+     "frame": 15
+    },
+    {
+     "src": "worm",
+     "frame": 16
+    },
+    {
+     "src": "worm",
+     "frame": 17
+    },
+    {
+     "src": "worm",
+     "frame": 18
+    },
+    {
+     "src": "worm",
+     "frame": 19
+    }
+   ],
+   "palettes": [
+    {
+     "src": "worm"
+    }
+   ],
+   "rest": 0,
+   "boxes": {
+    "inset": [
+     2,
+     1
+    ],
+    "min": 2
+   },
+   "anims": {
+    "count": 7,
+    "head": "own",
+    "tail": 1,
+    "default": [
+     [
+      8,
+      8
+     ],
+     [
+      9,
+      8
+     ],
+     [
+      10,
+      8
+     ],
+     [
+      11,
+      8
+     ]
+    ]
+   }
+  }
+ ],
+ "pictures": [
+  {
+   "name": "DLL_PWorm.png",
+   "to": "package:data/enemy/DLL_PWorm/",
+   "w": 384,
+   "h": 272,
+   "scale": 3,
+   "palette": {
+    "src": "worm"
+   },
+   "poses": [
+    {
+     "src": "worm",
+     "frame": 0,
+     "x": 64,
+     "y": 14
+    },
+    {
+     "src": "worm",
+     "frame": 5,
+     "x": 46,
+     "y": 52
+    },
+    {
+     "src": "worm",
+     "frame": 9,
+     "x": 78,
+     "y": 76
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+{
+  "base": "pros",
+  "settings": [
+    {"label": "Vacuum", "expr": "field(0x12809, u8)",
+     "what": "1 starts her vacuuming, with her vacuum cleaner (vt+0x4C 0x82342E58: nibble 0 non-zero -> +0x12809 = 1)"}
+  ],
+  "sources": ["docs/research/ai_copies/pros.md"]
+}

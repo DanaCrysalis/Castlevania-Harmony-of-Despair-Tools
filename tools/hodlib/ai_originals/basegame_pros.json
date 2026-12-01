@@ -1,0 +1,60 @@
+{
+  "base": "pros",
+  "kind": "basegame",
+  "title": "Persephone",
+  "summary": [
+    "Waits until a player comes within about 300 px sideways and 100 px up or down.",
+    "Then turns to them, winds up and walks toward them at 50 px/s, turning to face them every step cycle.",
+    "Close up (about 120 px) she braces and creeps in at 30 px/s.",
+    "Within about 60 px she picks one of her attacks at random, the closer the more likely the first one.",
+    "When hit she flinches; with no player left she stops and waits again.",
+    "The level editor's \"Vacuum\" box turns on a second mode, her vacuum mode (animations 11 to 14), not read in detail here."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "states 0-2: animation 0; a target in her 300 x 100 px box (and the same kind of map cell) turns her to it and starts the wind-up"
+    },
+    {
+      "name": "wind-up",
+      "what": "states 4-5: animations 1 and 2, each to its end, facing her target"
+    },
+    {
+      "name": "walk",
+      "what": "state 6: animation 3, 50 px/s; at each cycle's end she faces her target; within 120 px (up to 150 px above) she stops (animation 4, state 7)"
+    },
+    {
+      "name": "creep",
+      "what": "state 8: animation 5, 30 px/s; out of her 180 px box back to walking; within 60 px she chooses an attack"
+    },
+    {
+      "name": "attack choice",
+      "what": "a roll of 0-100 scaled by her distance / 60 (0.5-1.5): up to 35 attack 0 (animation 6), up to 70 attack 2 (40 px/s, animation 15), above that 50/50 attack 1 (animation 6 with a 120 px/s move) or 3 (animation 15)"
+    },
+    {
+      "name": "other",
+      "what": "a second mode (+0x12809: other animations 11-14, 20, and a 15% roll at 80 px), her later attack states 10-16, her flinch (state 17, animation 9) and states 18-19, not read in detail"
+    },
+    {
+      "name": "flinch",
+      "what": "state 17, entered from any state when her hit flag is set: animation 9 with a knock-back value; then she walks again (states 18-19 not read)"
+    }
+  ],
+  "script": "# Persephone (pros), its own AI read from its think sub_82343830: a 20-way switch on +0x127DC (table 0x821DEED8).\n# Only her main loop is here (states 0-8 and the attack choice); her other mode (+0x12809) and the later attack\n# states are left out. She turns with her own turn (sub_82346618) toward her target at most once per animation cycle.\nstate start:\n    move stop\n    anim 0                       # state 0\n    goto wait\n\nstate wait:                      # states 1 / 2: a target within 300 px either side and 100 px up or down\n    move stop                    # (sub_82346420 box 300, 300, 100, 100) and in the same kind of map cell\n    if players > 0 and abs(dx(player)) < 300 and abs(dy(player)) < 100:\n        face player\n        anim 1                   # state 1 -> 4: animation 1 with a sound\n        goto windup\n\nstate windup:                    # state 4: animation 1 to its end, animation 2 (state 5) to its end\n    if anim_done:\n        face player\n        anim 2\n        goto windup2\n\nstate windup2:\n    if anim_done:\n        face player\n        anim 3                   # state 5 -> 6: walking, 50 px/s\n        goto walk\n\nstate walk:                      # state 6: at each cycle's end faces her target and walks 50 px/s\n    move forward 0.833\n    if hit:\n        goto flinch\n    if players == 0:\n        move stop\n        anim 0\n        goto wait\n    if anim_done:\n        face player\n        # within 120 px and up to 150 px above (box 120, 120, 150, 0): stops, animation 4 with a sound (state 7)\n        if abs(dx(player)) < 120 and dy(player) > -150 and dy(player) <= 0:\n            move stop\n            anim 4\n            goto brace\n\nstate brace:                     # state 7: animation 4 to its end, then a slow approach\n    move stop\n    if anim_done:\n        face player\n        anim 5\n        goto creep\n\nstate creep:                     # state 8: animation 5, 30 px/s (after its 35th frame)\n    move forward 0.5\n    if hit:\n        goto flinch\n    if players == 0:\n        move stop\n        anim 0\n        goto wait\n    if anim_done:\n        face player\n        if abs(dx(player)) >= 180 or dy(player) < -150 or dy(player) > 0:\n            anim 3               # out of her 180 px box: walking again\n            goto walk\n        if abs(dx(player)) < 60:\n            move stop\n            goto choose\n\nstate choose:                    # sub_82346870: a roll of 0-100 times |dx| / 60 (kept within 0.5-1.5)\n    k = min(1.5, max(0.5, abs(dx(player)) / 60))\n    r = random(0, 100) * k\n    if r <= 35:\n        goto attack_a            # 0: animation 6 (state 10)\n    if r <= 70:\n        goto attack_b            # 2: 40 px/s, animation 15 (state 11)\n    if chance(50):\n        goto attack_a            # 1: (with a sound and a 120 px/s move along an angle: not read)\n    goto attack_b                # 3: (40 px/s and a 200 setting: not read)\n\nstate attack_a:                  # state 10 and after (not read in detail)\n    move stop\n    anim 6\n    goto attack_a__loop\n\nstate attack_a__loop:\n    if anim_done:\n        anim 5\n        goto creep\n\nstate attack_b:                  # states 11-14: animations 15, 16, then 17 / 19 and 18 (not read in detail)\n    move forward 0.667\n    anim 15\n    goto attack_b__loop\n\nstate attack_b__loop:\n    if anim_done:\n        move stop\n        anim 5\n        goto creep\n\nstate flinch:                    # state 17 (her hit flag +0x12810, checked before every state): animation 9\n    move stop\n    anim 9\n    goto flinch__wait\n\nstate flinch__wait:\n    if anim_done:\n        face player\n        anim 3\n        goto walk\n",
+  "fidelity": "rough",
+  "not_expressible": [
+    "Only her main loop was read: what her four attacks do after their first animation (their moves, their reach, any objects of their own) was not, so the copy's attacks play their first animations and go back to creeping.",
+    "Her vacuum mode (the level editor's \"Vacuum\" box: her vacuum-cleaner animations 11 to 14 and its own rolls) was not read: the copy plays her normal mode.",
+    "Her knock-back when hit and her sounds are not in the copy (their values were not read).",
+    "Her target must also stand on the same kind of map cell as her before she wakes; the copy wakes for any player in her box."
+  ],
+  "sources": [
+    "docs/research/ai_copies/pros.md (2026-11-29: her placement field, the flinch; the rest from the earlier read)",
+    "0x82343830 think: preamble (hit flag +0x12810 -> state 17), switch on +0x127DC (table 0x821DEED8, 20 states)",
+    "states 0-8 at 0x82343B00..0x82344790 (animations 0-5, 50 / 30 px/s, boxes 300x100, 120x150, 180x150, 60x150)",
+    "0x82346870 attack choice (|dx| / 60 within 0.5-1.5, thresholds 35, 70, 50)",
+    "0x82346420 box test, 0x82346618 her own turn",
+    "docs/research/ENEMY_AI.md 4.5 (turning: her own turn; gravity scale 0.5)",
+    "vt 0x821E4BE0: vt+0x4C 0x82342E58 placement (nibble 0 -> +0x12809), vt+0x68 0x82343068 activation, vt+0x88 0x82346150 death (sound 75); sounds 73 / 74 in her later attack states (0x82344A90 / 0x82344B50)"
+  ]
+}

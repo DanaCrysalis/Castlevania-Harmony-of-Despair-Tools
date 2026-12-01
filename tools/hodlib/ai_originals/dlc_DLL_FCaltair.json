@@ -1,0 +1,40 @@
+{
+  "base": "DLL_FCaltair",
+  "kind": "dlc",
+  "title": "R. Eagle",
+  "summary": [
+    "Flies straight across at a fixed height, through walls (it has no collision), the way it was placed facing.",
+    "It flies in bursts: 1 second at 130 px/s, then half a second hanging still, over and over (it starts at a random point of that cycle).",
+    "It never looks for players: it only turns around when it is outside the room it started in, at most once a second.",
+    "On Hard it flies without the pauses.",
+    "Its code fires nothing: it hurts players only by touch. When it dies it stops and plays its death animation, then is removed."
+  ],
+  "states": [
+    {
+      "name": "start",
+      "what": "notes its start room; on Hard it flies at once and for good, else it starts flying (half the time, partway into a burst) or hanging still (partway into a pause)"
+    },
+    {
+      "name": "fly",
+      "what": "130 px/s the way it faces; outside its start room it turns around (then not again for 1 s); after 1 s of flying it pauses (never on Hard)"
+    },
+    {
+      "name": "pause",
+      "what": "hangs still for 0.5 s, then flies again"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "stops, plays its death animation, then removes itself"
+    }
+  ],
+  "script": "# R. Eagle (DLL_FCaltair): its own AI, written down (docs/research/ai_copies/DLL_FCaltair.md). Think 0x889917A8,\n# state +17600: 0 start (inline), 1 fly 0x889918C0 (sub-state +17608: 0 fly, 1 pause), 3 dying 0x88991B80 (its own).\nstate start:                    # state 0 / state 1's entry\n    gravity off\n    walls off\n    velocity 0, 0\n    tt = 0                      # +17628: the turn's 1 s lock\n    if hard_mode:               # Hard: flies for good, no pauses\n        t = 0\n        goto fly\n    if randint(0, 10000) < 5000:\n        t = random(0, 1)        # its fly timer starts partway (RandFloat(0, 1)); it flies until it passes 1 s\n        goto fly\n    t = random(0, 0.5)          # its pause timer starts partway (RandFloat(0, 0.5)); it pauses until it passes 0.5 s\n    goto pause\n\nstate fly:                      # sub-state 0\n    if tt > 0:\n        tt = tt - frame_time\n    elif room != room(home):    # outside its start room: turns (130 px/s the other way), then 1 s before the next turn\n        tt = 1\n        turn\n    move forward 130 / 60       # 130 px/s the way it faces\n    if not hard_mode:\n        t = t + frame_time\n        if t > 1:\n            t = 0\n            goto pause\n\nstate pause:                    # sub-state 1\n    velocity 0, 0\n    t = t + frame_time\n    if t > 0.5:\n        t = 0\n        goto fly\n",
+  "fidelity": "close",
+  "not_expressible": [],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCaltair.md (decoded 2026-11-29: activation, think, state 1, the room turn, death)",
+    "0x889917A8 think: state +17600; 0 takes the home room (+543 = +545) and goes to 1; +17623 (OnDied 0x88991C38) -> 3",
+    "0x889918C0 state 1: s16 (vt+64, hard mode) -> fly for good; else RandInt(0, 10000) < 5000 -> fly, timer RandFloat(0, 1), else pause, timer RandFloat(0, 0.5); fly 130 px/s until the timer passes 1.0, pause until 0.5; room turn +543 vs +545 with 1.0 s lock +17628",
+    "0x88991660 activation: side +17616 from the placed facing (+188)",
+    "enemyclone.COLLISION: no box of its own (flies through walls)"
+  ]
+}

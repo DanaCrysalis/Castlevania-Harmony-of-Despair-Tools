@@ -1,0 +1,8 @@
+{
+  "base": "sakyu",
+  "settings": [
+    {"label": "No disguise", "expr": "field(0xF3A5, u8)",
+     "what": "1 starts her in her winged form, 0 (the default) disguised as a woman (vt+0x4C 0x823485E0: the low byte non-zero -> +0xF3A5 = 1)"}
+  ],
+  "sources": ["docs/research/ai_copies/sakyu.md"]
+}

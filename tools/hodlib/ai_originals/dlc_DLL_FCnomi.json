@@ -1,0 +1,60 @@
+{
+  "base": "DLL_FCnomi",
+  "kind": "dlc",
+  "title": "R. Hunchback",
+  "summary": [
+    "A Fleaman: it waits crouched until a player in its own room comes within 128 px both across and up or down, or until it is hit.",
+    "Then it hops along in quick low hops (140 px/s ahead, 90 px/s up: about 7 px high), standing 0.1 s between hops.",
+    "Before each hop it turns to the player only 40% of the time (always on Hard), so it often hops on the way it faces.",
+    "When the player is within 32 px both ways it does a high leap instead (60 px/s ahead, 250 px/s up: about 54 px high).",
+    "Against a wall it only creeps (16 px/s); landing at a wall after a low hop makes its next jump a high leap the same way, landing at a wall after a high leap makes it turn round first.",
+    "After 5 s with no player in its room it crouches and waits again.",
+    "Its placement's Mode: 1 rides an eagle (DLL_FCaltair) until a player is below it, then drops; 16 (Igor mode) sits on a Creature (DLL_FCfranc), which carries and throws it."
+  ],
+  "states": [
+    {
+      "name": "wait",
+      "what": "state 0: crouched (animation 0), still; wakes for a player in its room within 128 px across and up or down (the player's point against its feet), or when hit"
+    },
+    {
+      "name": "pause",
+      "what": "state 1: animation 1, still, 0.1 s; then a high leap after a low hop that landed at a wall, or when a player in its room is within 32 px both ways, else a low hop; 5 s in all with no player in its room (counted here and in its jumps): back to the wait"
+    },
+    {
+      "name": "hop",
+      "what": "state 2: on entering keeps its side after a wall landing, turns round after a leap that landed at a wall, else turns to the player 40% of the time (always on Hard); then 140 px/s ahead (16 against a wall) and 90 px/s up, animation 2 once; on landing at a wall its next jump is a leap the same way"
+    },
+    {
+      "name": "leap",
+      "what": "state 3: the same with 60 px/s ahead and 250 px/s up; landing at a wall makes it turn round before its next jump"
+    },
+    {
+      "name": "carried / drop",
+      "what": "states 4-5 (Mode 1): it rides its eagle, facing the way it flies, until a player in its room is 0-256 px below it and under 64 px across, then drops (animation 2, gravity on) and lands into the pause; with no eagle it drops at once (or, with no room around it, dies)"
+    },
+    {
+      "name": "Igor mode",
+      "what": "states 7-12 (Mode 16): it finds the Creature placed at it, rides on it, is thrown by it (120 px/s ahead, 350 px/s up) and gets back on; with no Creature it stands (animation 1)"
+    },
+    {
+      "name": "dying (its own code)",
+      "what": "state 6: stops, its gravity and probes off, its body hidden and its death picture shown; when that animation ends it hides it and is removed"
+    }
+  ],
+  "script": "# R. Hunchback = Fleaman (DLL_FCnomi): its own AI, written down (docs/research/ai_copies/DLL_FCnomi.md). Think\n# 0x88891E18 -> 0x88891E30 (normal), state +17600: 0 wait, 1 pause, 2 hop, 3 leap, 4 carried, 5 drop, 6 dying (its own\n# code). Its hops set its speed once (the game's gravity does the rest): `velocity` keeps that, with `vy` as it falls.\n# `fresh` marks a state's first frame (its code's \"entered\" byte); `side` is the side it faces (-1 / 1).\nstate start:\n    gone = 0                    # seconds with no player in its room (5: back to the wait)\n    fresh = 1\n    if placement(1) == 1:       # \"rides an eagle\": without its eagle it drops at once (see the notes)\n        goto drop\n    goto wait\n\nstate drop:                     # state 5: stands still in the air, anim 2, falls until it lands\n    if fresh == 1:\n        fresh = 0\n        move stop\n        anim 2\n        gravity on\n    if on_ground:\n        fresh = 1\n        goto pause\n\nstate wait:                     # state 0: crouched (anim 0) until a player in its room is within 128 px both ways, or it is hit\n    if fresh == 1:\n        fresh = 0\n        move stop\n        anim 0\n    if hit or (players and room(player) == room and abs(dx(player)) < 128 and abs(dy(player)) < 128):\n        gone = 0\n        fresh = 1\n        goto pause\n\nstate pause:                    # state 1: stands (anim 1) 0.1 s, then a hop, or a leap when the player is close\n    if fresh == 1:\n        fresh = 0\n        move stop\n        anim 1\n    if players and room(player) == room:\n        gone = 0\n    else:\n        gone = gone + frame_time\n        if gone > 5:            # 5 s with no player in its room: back to the wait\n            fresh = 1\n            goto wait\n    if time_in_state > 0.1:\n        fresh = 1\n        if high == 1:           # it landed against a wall after a low hop\n            high = 0\n            goto leap\n        if players and room(player) == room and abs(dx(player)) < 32 and abs(dy(player)) < 32:\n            goto leap\n        goto hop\n\nstate hop:                      # state 2: a low hop, 140 px/s ahead and 90 px/s up (anim 2, once)\n    up = vy\n    if fresh == 1:\n        fresh = 0\n        if known == 0:          # (the side it was placed facing, read once)\n            known = 1\n            side = 1\n            if dx(player) < 0:\n                side = -1\n            if not facing_player:\n                side = -side\n        if keep == 1:           # after landing at a wall: the same way again\n            keep = 0\n        elif back == 1:         # after a leap that landed at a wall: turns around\n            back = 0\n            side = -side\n        elif hard_mode or randint(0, 10000) < 4000:\n            side = -1           # 40 % (always on Hard): turns to the player\n            if dx(player) > 0:\n                side = 1\n        if side == 1:\n            face right\n        else:\n            face left\n        anim 2\n        up = -1.5\n    ahead = side * 140\n    if wall_ahead:\n        ahead = side * 16       # against a wall it only creeps\n    velocity ahead / 60, up\n    if room(player) != room or not players:\n        gone = gone + frame_time\n    else:\n        gone = 0\n    if up >= 0 and on_ground:   # landed\n        if wall_ahead:\n            keep = 1            # at a wall: next a leap, the same way\n            high = 1\n        fresh = 1\n        goto pause\n\nstate leap:                     # state 3: a high leap, 60 px/s ahead and 250 px/s up (anim 2, once)\n    up = vy\n    if fresh == 1:\n        fresh = 0\n        if known == 0:\n            known = 1\n            side = 1\n            if dx(player) < 0:\n                side = -1\n            if not facing_player:\n                side = -side\n        if keep == 1:\n            keep = 0\n        elif back == 1:\n            back = 0\n            side = -side\n        elif hard_mode or randint(0, 10000) < 4000:\n            side = -1\n            if dx(player) > 0:\n                side = 1\n        if side == 1:\n            face right\n        else:\n            face left\n        anim 2\n        up = -250 / 60\n    ahead = side * 60\n    if wall_ahead:\n        ahead = side * 16\n    velocity ahead / 60, up\n    if room(player) != room or not players:\n        gone = gone + frame_time\n    else:\n        gone = 0\n    if up >= 0 and on_ground:\n        if wall_ahead:\n            back = 1            # at a wall: it turns around before its next jump\n        fresh = 1\n        goto pause\n",
+  "fidelity": "close",
+  "not_expressible": [
+    "Mode 1 (rides an eagle): it can't ride another enemy, so the copy drops at once and lands, as the original does when it finds no eagle.",
+    "Mode 16 (Igor mode): it can't sit on a Creature and be thrown by it, so the copy behaves as a normal Fleaman.",
+    "The side it was placed facing is read when it first jumps (from which way it faces the player), so with no player around at that moment it starts toward the right."
+  ],
+  "sources": [
+    "docs/research/ai_copies/DLL_FCnomi.md (decoded 2026-11-29: placement, think, states 0-6, the carried and Igor modes, hooks)",
+    "0x888917E0 placement (s4): bit 0 -> +17636 carried, else bit 4 -> +17672 Igor; the activation puts state 4 (carried) or 7 (Igor)",
+    "0x88891E18 think: +17672 picks 0x88892A50 (Igor) or 0x88891E30; +17619 (OnDamaged 0x88893A60) wakes state 0 -> 1; +17620 (OnDied) -> state 6",
+    "0x88891F08 state 0: +545 == +544, |dx| < 128, |dy| < 128 (+156/+160 against +164/+168); 0x88891FF8 state 1: anim 1, 0.1 s, +17662 or same room and |dx|, |dy| < 32 -> 3 else 2; +17664 > 5 s out of the target's room -> 0",
+    "0x88892130 state 2: +17660 keep / +17661 turn / face target 0x88893A00 when RandInt(0, 10000) < 4000 or s16 (+560); vx = side x 140, vy = -90, anim 2 mode 0; a wall on its side: vx = side x 16; ceiling +604 stops the rise; landing (+67 == 0, vy > -1e-5) at a wall sets +17660 and +17662",
+    "0x88892368 state 3: vx = side x 60, vy = -250; landing at a wall sets +17661",
+    "0x88892678 / 0x88892868 states 4, 5: rides +17644 (the eagle found by 0x888925A0, 'DLL_FCaltair' 26 px above), drops for a target 0-256 px below, |dx| < 64; drop: anim 2, gravity on (s163)"
+  ]
+}
