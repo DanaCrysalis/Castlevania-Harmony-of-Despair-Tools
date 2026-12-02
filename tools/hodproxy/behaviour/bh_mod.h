@@ -132,6 +132,8 @@ struct Mod {
   uint8_t nbanks;               // hod.sound_bank calls (bh_sound.h)
   uint8_t sound_n;              // hod.sound calls in frame sound_frame (16 per frame)
   uint32_t sound_frame;
+  uint8_t music_n;              // hod.music calls in frame music_frame (4 per frame; bh_sound.h)
+  uint32_t music_frame;
   uint64_t net_times[16][4];    // hod.net.send's last 4 sends per player (bh_net.h, 4 a second)
   int nsprites;
   ModStore* store;              // hod.store (bh_store.h; null: the mod has no uuid line, its status is "off")
@@ -173,6 +175,8 @@ static void mod_init(Mod& m, const char* id, uint16_t index, void (*sink)(const 
   m.nbanks = 0;
   m.sound_n = 0;
   m.sound_frame = 0;
+  m.music_n = 0;
+  m.music_frame = 0;
   memset(m.net_times, 0, sizeof m.net_times);
   LARGE_INTEGER q;
   QueryPerformanceCounter(&q);

@@ -47,11 +47,12 @@ HOD_IMPORTS = {
     "on": "i(*iii)", "deferred": "i(i)", "claim_skill": "i(iiiFii)", "damage_rule": "i(iiiiFiFi)",
     "attack_rule": "i(iiiFi)", "modifier": "i(iiiFFFi)", "set_modifier": "i(iFF)", "modifier_limits": "i(iFF)", "drain_hp": "i(iF)", "clear_enemy_shots": "i(iiii)", "withdraw": "i(i)",
     "rule_uses": "i(i)", "body_override": "i(iii*i)", "body_override_palette": "i(iii*i*i)",
+    "body_override_tint": "i(iii*i*i*iF)",
     "get_num": "F(i*i)", "heal": "i(iF)",
     "add_mastery": "i(iiii)", "equip": "i(iii)", "skill_power": "F(iiii)", "sprite": "i(*i)", "sprite_ready": "i(i)",
     "frame_rect": "i(ii*)", "draw": "i(iiFFFFFFii)", "draw_quads": "i(ii*ii)", "players": "i(*i)",
-    "spend_mp": "i(iF)", "restore_mp": "i(iF)", "floor_push": "F(FF)", "wall": "i(FF)", "stage_size": "i(*)",
-    "bytes_len": "i(*i)", "bytes_read": "i(*ii*i)", "sound": "i(*iFF)", "sound_bank": "i(*i*i)",
+    "spend_mp": "i(iF)", "restore_mp": "i(iF)", "floor_push": "F(FF)", "wall": "i(FF)", "stage_size": "i(*)", "camera": "i(*)",
+    "bytes_len": "i(*i)", "bytes_read": "i(*ii*i)", "sound": "i(*iFF)", "sound_bank": "i(*i*i)", "music": "i(*i)", "music_now": "i(*i)", "stage": "i(*i)",
     "net_send": "i(i*ii)", "strike": "i(iFFFFFiFiFi)", "strike_touched": "i(i)", "guard_box": "i(i*)",
     "nearest_enemy": "i(FFF*)",
     # Familiars G3/G5/G11 (bh_strike.h): enemy hurt boxes, owned copies, a strike that re-aims at its target
@@ -64,6 +65,17 @@ HOD_IMPORTS = {
     "item_text": "i(ii)",
     "menu_footer": "i(iii)",
     "input_suppress": "i(iii)",
+    # Dana's request 1 (bh_solid.h): script-made solid cells, the cell read
+    "solid_box": "i(iFFFFi)", "solid_clear": "i(iFFFF)", "cell": "i(FF)",
+    # Lua/WASM parity (bh_debugview.h, bh_game_api.h): the debug view and the ceiling push-out
+    "ceiling_push": "F(FF)", "key": "i(*i)", "collision_boxes": "i(*i)", "cells": "i(FFFF*i*)",
+    "cell_runs": "i(FFFF**i)", "cell_mask": "i(FF*)",
+    # parity stages 2 and 3 (bh_character_api.h, bh_game_api.h): host-character calls, the mod's own enemies and shots
+    "set": "i(i*iF)", "character": "i(i*i)", "grounded": "i(i)", "native_off": "i(i*ii)", "motion_map": "i(i*i)",
+    "mute_native_voice": "i(ii)", "enemy_move": "i(iFF)", "enemy_kill": "i(i)", "enemy_boss_start": "i(i)",
+    "enemy_shot": "i(iiiFFFii)", "enemy_sprite": "i(iiiiii)", "shot_move": "i(iFF)", "shot_place": "i(iFF)",
+    "shot_end": "i(ii)", "shot_mode": "i(ii)", "shot_keep": "i(ii)", "shot_sprite": "i(iiiiiFFF)",
+    "spawn_shot": "i(iiiFFii)", "shot_owner": "i(i)", "decl_id": "i(i*i)", "kind": "i(i)", "net_on": "i(*iii)", "answer": "i(*iF)",
     # Familiars G6/G7/G8 (bh_skill_api.h): status query and cure, a skill object, the soul orb, liveness
     "has_status": "i(ii)", "cure_status": "i(ii)", "cast_skill": "i(iiiiFFi)", "soul_orb": "i(iiFF)", "exists": "i(i)",
     # Familiars G1/G2 (bh_draw_api.h): the player's body sprite, draws with a depth and a draw list

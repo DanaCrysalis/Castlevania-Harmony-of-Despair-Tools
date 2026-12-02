@@ -28,7 +28,7 @@ A `.hodmod` is a **zip** holding:
 | `hodmod.json` | required, UTF-8 JSON: the manifest (sections 2-10) |
 | `files/...` | optional: files the mod carries. Nothing may sit outside `files/`; no `..`, no leading `/` |
 
-Limits: the zip at most 64 MB, 128 MB unpacked, 64 entries (counting `hodmod.json` and folder entries). `files/` entries are read into memory; a carried
+Limits: the zip at most 64 MB, 128 MB unpacked, 256 entries (counting `hodmod.json` and folder entries). `files/` entries are read into memory; a carried
 overlay file must match its `sha256` (section 6) or the mod is refused.
 
 `hodmod.build_patch(manifest, {"files/...": bytes})` makes the zip and parses it the way the loader will (it raises
@@ -150,6 +150,12 @@ the rules are `tools/hodlib/identity.py`).
   row, so the Shield Rod's weapon names `"package": 2`, where its sprite overlays go. The loader then makes that
   kind's table in package N only (it must be installed, hold no table of the kind and have a `data/item` folder and
   the text banks); without `package` the loader picks the lowest package that can. Not for martial arts.
+- **An item's highest index** (`ITEM_SLOTS_SPEC.md` §6; tools after 0.6.1): `"max_index": N` (at least its
+  `tested_index`) when game code only accepts the item up to N, such as Shanoa's weapon gate (dllShanoa takes
+  weapons 139-163 with glyphs v9's writes, `docs/research/WEAPON_INDEX_CAPS.md`): Arcus, Ascia and Scutum at
+  161-163 name `"max_index": 163`. The loader numbers such items first, never above N (an index registered above
+  it moves, with a note); with nothing free up to N the mod can't be on and says why. There is no lowest index:
+  the official ones are always taken.
 - **Who may use an item** (`docs/research/charhost/HOST_CARDS_RE.md` P1): an `item_slots` entry of a kind whose
   character mask is known (weapon, armor, soul, darkmagic, spell, glyph, spirit, beast, martial) may have
   `"characters": [{"character": "<uuid>"}, ...]`, 1 to 4 references: the mod's own characters, or another mod's with
@@ -312,7 +318,7 @@ Rules:
            {"like": 3, "frames": ["new:0", 14], "timing_from": {"file": "data/opd/player/sm/p_sm00.opd", "anim": 7}}]}
 ```
 
-The target must be a base-game `.opd` (not a `dlc:` file). `frames`: up to 32 `{copy: frame number 0-65535, boxes: up to 8 [x, y, w, h]
+The target is a game `.opd`: a base-game one, or (proxy redirects, from 2026-12-03) an official DLC's, `dlc:NN/data/opd/...` (the `yoko-dive-kick` built-in: Yoko's sprite in package 14); a carried file is still refused on a `dlc:` target. `frames`: up to 32 `{copy: frame number 0-65535, boxes: up to 8 [x, y, w, h]
 (-32768..32767)}` (a copy of an existing frame with new boxes). `anims`: up to 32, each `like` (an existing animation
 it copies the settings of) plus either `keys` (1 to 64 `[frame, ticks 0-65535]`) or `frames` (1 to 16) with
 `timing_from {file: .opd, anim}`. A frame reference is a number or `"new:<k>"` (the k-th of this recipe's `frames`).
@@ -322,7 +328,7 @@ At least one frame or animation. A write may use the number a new animation got 
 
 | Kind | Target | Params (short) |
 | --- | --- | --- |
-| `chest-items` | `data/stage/stageNN_NN_set[_hard].dat` (or `dlc:NN/...`) | `style` (4 = boss chest), `pools` [w2, w3] (optional), `expect_chests` 1-64 (optional; when given it must equal the chests matched), `add` 1-16 `[category, index, chance]`; the chance counts in **thousandths** (the game multiplies it by 10 and rolls out of max(total, 10000), before luck: 30 = 3%) |
+| `chest-items` | `data/stage/stageNN_NN_set[_hard].dat` (or `dlc:NN/...`) | `style` (4 = boss chest), `pools` [w2, w3] (optional), `expect_chests` 1-64 (optional; when given it must equal the chests matched), `add` up to 16 `[category, index, chance]`; the chance counts in **thousandths** (the game multiplies it by 10 and rolls out of max(total, 10000), before luck: 30 = 3%); `remove` (optional; tools after 0.6.1) 1-16 `[category, index]` taken out of every matched chest: the game's own entries (Dana's Lapiste `[3, 133]` and Pneuma `[3, 134]`) or another mod's already in the file; `add` or `remove` is required, and one item can't be in both. Remove changes only the chest's own entries, never its pools (an item a pool gives stays possible) |
 | `table-row` | `dlc:NN/data/item/<set>_dlcNN.dat` (new) | `from`, `from_sha256` (`from` may be left out when every row is blank), `magic` (4 ASCII), `version`, `size` 4-4096, `first` (required), `last` (optional: the table's last word), and one row's keys or `rows` (1-32): `row`, `check` (≤64 `[offset, u16/u32, value]`), `set` (≤64 `[offset, u8/u16/u32, value]`), `fill` (≤64 `[offset, length, byte]`), `text_ids` (1-16 offsets of u32 text ids), or `{blank: true, set, fill, text_ids}` |
 | `table-row` + `"mode": "append"` | `data/player/<set>.dat` or `dlc:NN/data/item/<set>_dlcNN.dat` | rows added to the target itself: no `from`, no `last`; `first` = the table's next free global index |
 | `text-add` | `data/text/textres_<lang>.txrc` (or `dlc:NN/data/text/textresNN_<lang>.txrc`) | `lang` (de, en, es, fr, it, ja; the bank's own; required only with game strings), `strings` 1-64 `[group 0-255, index 0-65535, text or {"game": [group, index]}]`; each index the group's next free one |
@@ -339,7 +345,7 @@ Item categories (chest-items, drop codes): 3 weapon, 4 armour, 5 sub-weapon, 6 s
 (base, DLC): weaponset 0-134, 135-144; guardset 0-230, 231-249; soulset 0-52, 53-89; glyphset 0-4, 5-7; new rows go
 above them. A DLC table's text indexes count within that package's own text bank. Running `chest-items`,
 `text-add`, `enemy-drops`, `table-bits`, `font-glyphs` or a `table-row` append on its own result changes nothing.
-Across mods: `chest-items`, `table-bits` and `font-glyphs` stack in any order; `text-add` stacks only when the mods add to **different groups**
+Across mods: `chest-items`, `table-bits` and `font-glyphs` stack in any order (a `chest-items` `remove` of another mod's entry only takes it out when that mod is above it in the list, and one mod adding an item another removes depends on their order); `text-add` stacks only when the mods add to **different groups**
 (two mods adding strings to one group conflict: each needs that group's next free index; the built-in Glyphs and
 Familiars mods add to package 01's groups 13/14 and Nathan to the base banks, so pick other groups); `enemy-drops`
 stacks until an enemy's two drop slots are full; two mods appending table rows at the same `first` conflict; `def-field` refuses its own result (the field no longer holds `expect`).
@@ -352,7 +358,7 @@ a package's `make`. The kind decides each output's path and whether it is new. K
 (`{"sprite_id": 1-255, "package": NN}`), `sotn-shield-spells`, `sotn-shield-rod-bank`, `sotn-familiar-art`,
 `sotn-familiar-bank`, `sotn-card-icon` (SotN's familiar-card icon into cell 81 of the base item sub sheet
 `data/gimmick/icon/icon00_sub.dds`), `ooe-refectio-art`, `ooe-arma-custos-art` (params: the glyph's frame layout, which must equal
-the feature's settings), `card-icon-art` (`{"files": {"card_slot_icon_source.png": "files/..."}}`), `cotm-nathan-art`,
+the feature's settings), `card-icon-art` (`{"files": {"card_slot_icon_source.png": "files/..."}}`), `debug-font-art` (`{}`, any mod, capability `sprite-edit`: a white 8x8 block as frame 0 and a 5x7 font as frames 32-126, the ASCII code, for flat colour quads and text tinted with `hod.draw_quads` colours or `hod.draw`'s `tint`; new files `data/opd/skill/dbg/p_dbg00.opd`, `f_dbg00.csr`, `c_dbg00.col`), `cotm-nathan-art`,
 `cotm-nathan-bank`, `nathan-module`, `nathan-menu-art`, `cotm-worm-art`, `cotm-cerberus-art`, `cotm-bomber-art`,
 `cotm-voice-banks`, `cotm-enemy-modules`, `cotm-kit-modules`. **These named kinds only make the built-in ports' files.**
 For your own sprite art from the player's Order of Ecclesia or Circle of the Moon ROM, use the generic kind
@@ -365,6 +371,37 @@ gives the `card-icon` feature's settings, the `ooe-*` kinds need their glyph fea
 block, from one source (a required ps1-disc source, or a ROM source with the right game code; an optional source
 only for a kind that runs without it, and such an overlay must name `res.<source>` in `enabled_if`).
 
+`character-menu-art` (any mod with a character; capability `packages`; reads only the player's game): a character's
+four menu textures from your portrait, laid out like a reference character's. Params `{"files": {"portrait.png":
+"files/..."}, "reference": "dlc:NN" (an official DLC) | "base", "slot": the reference character's menu number (Simon
+in dlc:15: 9; Jonathan in base: 0), "seat": 12-15, "crops" (optional: {"select", "panel", "face"}: [left, top, right,
+bottom] fractions of the portrait)}`; no default seat. Outputs `chara_SEL<NN>.dds`, `ui_chara<NN>.dds`, `ui_face<NN>.dds`,
+`g_face<NN>.dds` (NN = seat - 1) in the package's `data/menu/` (a package's `make`: `"data/menu/": {"kind":
+"character-menu-art", ...}`; when the loader seats the character elsewhere it runs the kind for that seat, as for
+`def-clone`). The face panel's frame
+is the one shared by the reference's panel and the base game's five; your portrait never touches the frame.
+`nathan-menu-art` is this kind with Simon's reference and seat 12.
+
+`module-clone` (any mod; reads only the player's official DLC): one official DLC module cloned into a clone slot.
+Params `{"template": "DLL_FCbat" | "DLL_Region" | "dllshotRegionHuman" | "dllshotSoulFCzombi", "name", "slot":
+"0x86000000"-"0x87F00000" (1 MB steps), "strings": {name: text}, "set": {name: number}}`; `name` is `DLL_` + 5
+letters or digits for an enemy template, `dllshot` + 1-24 letters or digits for a shot template. `strings` renames
+the template's own text in place (never longer than the original; `{name}` is the clone's name): DLL_FCbat
+`common_sprite`, `sprite`, `module_name`; DLL_Region `pdb_path` (Cerberus's clone uses it as a voice bank name),
+`sprite`, `module_name` (`module_name` only with `sprite`: the sprite path holds it); dllshotRegionHuman `sprite`; dllshotSoulFCzombi `common_sprite`, `sprite`. `set` changes
+the template's one-number code words: dllshotRegionHuman `shot_id`, `attack`; dllshotSoulFCzombi `category`,
+`soul_id`, `attack` (only the encoding is checked: an id the game's tables have no row for misbehaves in the
+game). No addresses and no code of your own; the CotM enemies' module names and slots (0x87600000 and up) are
+theirs. `"art": "template"` (DLL_FCbat only; Mod Loader after 0.6.1): an enemy clone with no art of its own
+also gets the template's sheets (`p_FCbat.opd`, `c_FCbat.col`, `f_FCbat.csr`, byte copies from the player's DLC 04) as
+kit sprites of the clone (`<name>/sprites/<name>/`); `strings.sprite` must then be `data/enemy/{name}/p_FCbat.opd`
+(the game looks a module's sheets up in the level's package: a clone left on the template's path is invisible and
+can't be hit). Point `common_sprite` at a missing path of the clone's (as the CotM clones do): the real one asked
+from a level package takes Charlotte's R. Fireball's sprite (the clone may then lack effects the Bat draws from that shared sheet). Output `<name>.dll`: an enemy template's goes in the mod's
+enemy kit (today only the CotM enemies' kit places it; a kit any mod can declare is the next step), a shot template's
+in a package's `dll/shot/` (shot modules stay the tools' own mods' while the HoD proxy registers only the CotM
+enemies' seven names).
+
 ### 7.4 Pull art from a ROM: `rom-sprite` (a walkthrough)
 
 `rom-sprite` makes HoD sprites from frames of the player's own ROM, as your params say. No Python is needed and the
@@ -376,6 +413,7 @@ mod carries no game art: the player's Mod Loader reads their ROM and their game 
 | --- | --- | --- | --- |
 | `YR9E` | Order of Ecclesia (USA), `nds-rom` | `ooe-sprite`: `sprite` (`so/*.dat`), `texture` (`sc2/*.dat`), `palettes` `{at, size, skip}` | `ooe-convert` |
 | `AAME` | Circle of the Moon (USA), `gba-rom` | `cotm-enemy` (`enemy` index), `cotm-sheet` (part block, tiles, palette offsets) | `cotm-convert` |
+| `PC98-RUSTY` | Rusty (PC-98), `pc98-hdi` (either release) | `pc98-tbl`: `tbl` (a `.TBL`), `dat` (default: the `.TBL`'s name as `.DAT`), `rgb` (a stage's `.RGB`), `black`, `origin`, `scale`, `exe` | `pc98-convert` |
 
 1. **Take the ROM's files in `resources` (section 8).** For OoE, take each `sprite`/`texture` file by `path` and the
    palette range by `{offset, size}`. For CotM, take the whole ROM as one range `{"offset": 0, "size": 8388608}`. Every
@@ -418,52 +456,55 @@ A minimal CotM example: two frames of enemy 7 (the Skeleton Bomber) in the 8-bit
                "anims": {"count": 1, "tail": 1, "default": [[0, 8], [1, 8]]}}]}}
 ```
 
+**Rusty (PC-98):** take the sheet's `.TBL` and `.DAT` and a stage palette `.RGB` by path (section 8: a `pc98-hdi`
+source; `docs/research/PC98_RUSTY_FORMATS.md` 7 has a ready block). Only `"pack": "rows"`; `frame` is the `.TBL`'s
+frame number (PAGE0 is Rusty: 0-33 face left, 39-72 are the same frames mirrored). The PC-98 has one palette for the
+screen, so the `.RGB` you name (`BG1.RGB`, the first stage's, ...) is the look you get; palette `index` is 0. The
+sheet's opaque black (colour 0, her outlines) moves to `black` (default: the lowest colour the sheet never draws: 1 for
+PAGE0), as HoD draws colour 0 transparent. The `.TBL` holds no draw offsets: each frame's origin is its bottom centre
+(`origin`: `center` or `top-left` instead); adjust a frame with `["move", dx, dy]`. `"origin": "game"` places frames where Rusty's game draws them:
+PAGE0 (her) and PAGE1 (her whip, lined up with her) with `"exe": "JO.EXE"` (take it too: read from its program), any
+other sheet (enemies, items, bosses) at the game's own draw point. `python tools/pc98_anim.py JO.EXE` (or
+`ENEMY1.COM`, or `DISK.hdi ENEMY1.COM`) prints the game's tables: her frames' places, the whip, hurt and special-move
+tables, each stage's enemy scripts (frames, parts, ticks); her other motions' frames (chosen by code) are a table in
+`PC98_RUSTY_FORMATS.md` 4. PC-98 pixels are 1.2 times taller than
+wide, so
+`scale` (default `"aspect"`) narrows frames to square pixels; `"none"` keeps the raw pixels, `"shanoa"` (or
+`alucard`, `richter`, `yoko`) stands frame 0 as tall as her, and `{"mode": "match" | "factor", ...}` sets a height or
+free factors (`PC98_RUSTY_FORMATS.md` 4).
+
+```json
+"sources": {"rusty": {"format": "pc98-tbl", "tbl": "PAGE0.TBL", "rgb": "BG1.RGB"}},
+"sprites": [{"opd": "p_rusty.opd", "pages": "f_rusty", "col": "c_rusty.col", "to": "package:data/rusty/",
+             "frames": [{"src": "rusty", "frame": 0}, {"src": "rusty", "frame": 1}],
+             "palettes": [{"src": "rusty"}]}]
+```
+
 What it can't do: run ROM code (traces), read other releases or games than the table lists, replace a game file that
 already exists (`file:` outputs are new), or make sounds. Errors name the sprite, the frame and the reason.
-
-`character-menu-art` (any mod with a character; capability `packages`; reads only the player's game): a character's
-four menu textures from your portrait, laid out like a reference character's. Params `{"files": {"portrait.png":
-"files/..."}, "reference": "dlc:NN" (an official DLC) | "base", "slot": the reference character's menu number (Simon
-in dlc:15: 9; Jonathan in base: 0), "seat": 12-15, "crops" (optional: {"select", "panel", "face"}: [left, top, right,
-bottom] fractions of the portrait)}`; no default seat. Outputs `chara_SEL<NN>.dds`, `ui_chara<NN>.dds`, `ui_face<NN>.dds`,
-`g_face<NN>.dds` (NN = seat - 1) in the package's `data/menu/` (a package's `make`: `"data/menu/": {"kind":
-"character-menu-art", ...}`; when the loader seats the character elsewhere it runs the kind for that seat, as for
-`def-clone`). The face panel's frame
-is the one shared by the reference's panel and the base game's five; your portrait never touches the frame.
-`nathan-menu-art` is this kind with Simon's reference and seat 12.
-
-`module-clone` (any mod; reads only the player's official DLC): one official DLC module cloned into a clone slot.
-Params `{"template": "DLL_FCbat" | "DLL_Region" | "dllshotRegionHuman" | "dllshotSoulFCzombi", "name", "slot":
-"0x86000000"-"0x87F00000" (1 MB steps), "strings": {name: text}, "set": {name: number}}`; `name` is `DLL_` + 5
-letters or digits for an enemy template, `dllshot` + 1-24 letters or digits for a shot template. `strings` renames
-the template's own text in place (never longer than the original; `{name}` is the clone's name): DLL_FCbat
-`common_sprite`, `sprite`, `module_name`; DLL_Region `pdb_path` (Cerberus's clone uses it as a voice bank name),
-`sprite`, `module_name` (`module_name` only with `sprite`: the sprite path holds it); dllshotRegionHuman `sprite`; dllshotSoulFCzombi `common_sprite`, `sprite`. `set` changes
-the template's one-number code words: dllshotRegionHuman `shot_id`, `attack`; dllshotSoulFCzombi `category`,
-`soul_id`, `attack` (only the encoding is checked: an id the game's tables have no row for misbehaves in the
-game). No addresses and no code of your own; the CotM enemies' module names and slots (0x87600000 and up) are
-theirs. Output `<name>.dll`: an enemy template's goes in the mod's
-enemy kit (today only the CotM enemies' kit places it; a kit any mod can declare is the next step), a shot template's
-in a package's `dll/shot/` (shot modules stay the tools' own mods' while the HoD proxy registers only the CotM
-enemies' seven names).
 
 ### 7.5 Pull sounds from a ROM: `rom-sound` (a walkthrough)
 
 Spec: `docs/research/ROM_ART_RECIPES.md` section 7. One run makes XACT banks (`<NAME>.xsb` + `.xwb`, and an optional
 VXJ_ twin for Japanese voices) with your cue names, from the player's own Circle of the Moon (`AAME`) or Order of
-Ecclesia (`YR9E`) ROM, or their Symphony of the Night (USA) disc (`"rom": "SLUS_00067"`, its volume id). Capability:
-the ROM's (`cotm-convert` / `ooe-convert` / `sotn-convert`).
+Ecclesia (`YR9E`) ROM, their Symphony of the Night (USA) disc (`"rom": "SLUS_00067"`, its volume id), or their Rusty
+(PC-98) hard-disk image (`"rom": "PC98-RUSTY"`). Capability: the ROM's (`cotm-convert` / `ooe-convert` / `sotn-convert`
+/ `pc98-convert`).
 
 1. **Resources block:** a `gba-rom` source accepting `AAME` that takes the whole ROM (`{"offset": 0, "size": 8388608}`),
    or an `nds-rom` source accepting `YR9E` that takes `data/sound_data.sdat` (each with its sha256), as for `rom-sprite`;
    for SotN a required `ps1-disc` source accepting volume id `SLUS_00067` that takes `SLUS_000.67`, `DRA.BIN` and, for
-   each servant bank a sound names, `SERVANT/<bank>.VH` and `.VB`.
+   each servant bank a sound names, `SERVANT/<bank>.VH` and `.VB`; for Rusty a `pc98-hdi` source that takes the files
+   the sounds name (`VOICES.PPL` + `VOICES.PPT`, or a `.PPS`).
 2. **Sounds:** name each one. CotM: `{"format": "m4a-song", "song": N}` (an m4a song number; CotM's effects and voices
    are songs too). OoE: `{"format": "sdat-strm", "sdat": "data/sound_data.sdat", "strm": "STRM_SHA_A01"}` (a stream by
    its symbol name: Shanoa's voices `STRM_SHA_*`, enemy voices `STRM_EN_*`) or `{"format": "sdat-wave", "sdat": ...,
    "swar": "WAVE_SE_00", "wave": 3}`. SotN: `{"format": "sotn-sound", "id": "0x62F", "bank": "common" | "SD_FAIRY"
    ...}` (a sound id of DRA.BIN's sound table, played as the game plays it, scripts and pitch included; rendered at
-   44.1 kHz stereo; `bank` common = DRA.BIN's own, else a `SERVANT/` VAB). Optional `"seconds"` (default 10, at most 20).
+   44.1 kHz stereo; `bank` common = DRA.BIN's own, else a `SERVANT/` VAB). Rusty: `{"format": "pc98-voice", "ppl":
+   "VOICES.PPL", "ppt": "VOICES.PPT", "index": N}` (one of her 72 voices) or `{"format": "pc98-pps", "pps":
+   "GAMES.PPS", "index": 0-13}` (a PPS effect); both are 4-bit linear PCM at 16 kHz, resampled to the bank's `rate`.
+   Optional `"seconds"` (default 10, at most 20).
 3. **Conversion** (whole recipe): `rate` (22050 default; an m4a recipe 44100, 22050 or 11025), `channels` (1 default),
    `trim` and `fade` (true: silence trimmed, 5 ms fade-out). Per cue: `cut` (seconds), `gain_db`, `category`. Per
    bank: `peak` (normalise the bank so its loudest sample is this, e.g. 29000), `volume` (XACT byte, 110 default),
@@ -524,11 +565,11 @@ Shield Rod's sprite is this kind's data (`tools/hodlib/rom_art/shield_rod_sprite
 | --- | --- |
 | limits | 1 to 4 sources, up to 8 accept entries per source, 1 to 256 files, 8 check files per accept entry, 256 MB in all |
 | source `id` | `^[a-z0-9][a-z0-9-]{0,19}$`; `label` ≤80, `hint` ≤300 |
-| source `kind` | `ps1-disc` (.iso, .bin, .cue, .chd), `nds-rom` (.nds), `gba-rom` (.gba); a `.zip` holding one is read too |
+| source `kind` | `ps1-disc` (.iso, .bin, .cue, .chd), `nds-rom` (.nds), `gba-rom` (.gba), `pc98-hdi` (.hdi, .nhd: a PC-98 hard-disk image's first FAT12/16 partition); a `.zip` holding one is read too |
 | `required` | default true; an optional source may be named in overlay conditions |
-| `accept` | the dumps you accept: a disc by `volume_id` + its `files` hashes; an NDS ROM by `game_code` + `files` or whole `sha256`; a GBA ROM by `game_code` + whole `sha256`. Every variant has at least one file taken from it |
+| `accept` | the dumps you accept: a disc by `volume_id` + its `files` hashes; an NDS ROM by `game_code` + `files` or whole `sha256`; a GBA ROM by `game_code` + whole `sha256`; a PC-98 disk by its `files` hashes alone (no game code on the disk: its `game_code` is the name recipes use, `PC98-RUSTY`), with an optional `folder`, the release's game folder that every path of that variant is under (Rusty: `RUSTY` on the Japanese disk, the root on the English one), or `"*"`: each file is found by its name anywhere on the disk (the copy with the right sha256); unknown keys are refused here. Every variant has at least one file taken from it |
 | file `name` | `raw/<folder>/<path>` (`<folder>` lower case: `[a-z0-9][a-z0-9_.-]{0,40}`), at most 6 more parts (no part starting/ending with a dot, no Windows device names) |
-| file `get` | `{"path": ...}` inside the dump, or `{"offset", "size"}` (a ROM range; GBA: ranges only) |
+| file `get` | `{"path": ...}` inside the dump, or `{"offset", "size"}` (a ROM range; GBA: ranges only; a disc or PC-98 disk: paths only) |
 | file `sha256` | one value, or `{variant id: sha256}` |
 | file `size` | optional; counts toward the 256 MB limit |
 | accept `id` | distinct, `^[a-z0-9][a-z0-9-]{0,19}$` (default `v<k>`) |
@@ -672,6 +713,56 @@ same kind): the lower one in the loader's order is incompatible, naming the othe
 X's"); choose another `first`. Named motions: a host's free motion ids are its template's motions table `"free"`
 (Simon 43, Soma 45), so `{"<name>": {"anim": n}}` entries take the next of them.
 
+**The templates** (`tools/charhost/templates/<name>.json`; `"host"` and `{"from": {"host": ...}}` take the name):
+`simon` (DLC 15), `soma`, `charlotte`, `shanoa` (base game), `maria` (DLC 12) and **`julius` (DLC 11, 2026-12-02)**.
+Each needs its character's files on the player's PC. `julius` keeps Julius's own whip code native: the up and
+diagonal whips (by the stick, for a weapon of class 17: his copied Vampire Killer row), the whip hold (state 39), the
+Magnes swing (40/41) and his two command specials (37/38); script states take slots 42-52 (11); free motion ids 45;
+`native_off` groups `subweapon`, `weapon_y`, `whip`, `whip_alt` (the 0x100 button, which also whips for him) and
+`action_53`. Research: `docs/research/charhost/JULIUS_TEMPLATE_RE.md`.
+**`jonathan`** (base game, 2026-12-02) keeps Jonathan's own code native: the whip (motion 187, no stick direction) and
+the whip hold (state 43, by the stick), his sub-weapons (0x80), four command specials (37-40) and an MP skill on the
+0x100 button (41 ground, 42 air); script states take slots 44-52 (9); free motion ids 29; `native_off` groups
+`subweapon`, `weapon_y`, `whip`, `mp_skill` (0x100) and `action_53`. His whip art is `wp/p_wp75.opd` under its own
+name. Research: `docs/research/charhost/JONATHAN_TEMPLATE_RE.md`.
+**`richter`** (DLC 13, 2026-12-02) keeps Richter's own code native: the whip (motion 187, no stick direction) and the
+whip hold (state 42), his sub-weapons (0x80), two command specials (37, 41), the item crash (38, the 0x100 button with
+MP), an air move on the backdash button (39) and a move from state 10 on jump (40); script states take slots 43-52 (10);
+free motion ids 32; `native_off` groups `subweapon`, `weapon_y`, `whip`, `item_crash` (0x100), `backdash` (0x200: the
+ground backdash and the air move) and `action_53`. His whip art is `wp/p_wp74.opd`; his body's .opd names its pages in
+capitals. Research: `docs/research/charhost/RICHTER_TEMPLATE_RE.md`.
+**`yoko`** (DLC 14, 2026-12-02) keeps Yoko's own code native: the staff (X: motion 73/74/75, drawn in her body art,
+so her weapon row has no sprite ids and the package no weapon art) and her spells (0x80 plus a direction, the
+sub-weapon path: states 23/25, motion 239/222/223 by the spell); her equipment bits open the guard rows and her three
+spells in `spiritset`. Script states take slots 37-52 (16, the most), on a copy of state 10; free motion ids 25;
+`native_off` groups `spell` (0x80), `weapon_y`, `weapon_x` and `action_53`. No commands (ctrl+528 bit 1 is off, as
+Shanoa's). Her body name's room is 32 bytes, so her per-seat names are Soma's `ch<seat>/p_ch<seat>`. Research:
+`docs/research/charhost/YOKO_TEMPLATE_RE.md`.
+**`alucard`** (base game, 2026-12-02) keeps Alucard's own code native: weapon swings from X and Y (either hand), the
+shield guard (a shield held on X/Y, ctrl+528 bit 0x100), dark magic (0x80 plus a direction, the soul path), the mist
+(state 37/38, the 0x100 button with MP; no bat or wolf exists in his module) and the command moves (state 39); script
+states take slots 40-52 (13); free motion ids 43; `native_off` groups `spells` (0x80), `weapon_y`, `weapon_x`, `mist`
+(0x100), `shield_guard` (clears ctrl+528 0x100 after init), `command_moves` (39 -> 1) and `action_53`. A script must
+never `set_state` out of 37/38 (the mist's hurt lock stays on): turn `mist` off when scripts take states over. His
+equipment bits open the guard rows and `darkmagicset`, not his weapon rows. His sword art is `ar/P_ARSW00.OPD`,
+published in the package as `wp/p_wp00.opd` with `T_ARSW01.CSR` / `C_ARSW01.COL` (the art schema takes `ar/`).
+Research: `docs/research/charhost/ALUCARD_TEMPLATE_RE.md`.
+**`axearmor`** (base game, 2026-12-02: Axe Armor, the hidden id 16) keeps his own code native: X/Y swings (motion 73)
+and his axe throw on the sub-weapon path (0x80 plus a direction: states 23/25, motion 239/240). He has no voice (no
+voice patches; the voice cue's stock answer already is silent) and no equipment (no `equipment` block: his def starts
+him with nothing and no table row has his bit), so a mod brings its own rows. Script states take slots 37-52 (16): his
+init fills them with stock filler objects (vtable 0x2B88), whose vtable the engine points at the seat's copy (Simon's
+slot-37 path for all 16). Free motion ids 56; `native_off` groups `subweapon` (0x80), `weapon_y`, `weapon_x` and
+`action_53`; no commands. Research: `docs/research/charhost/AXEARMOR_TEMPLATE_RE.md`.
+**`fuma`** (Getsu Fuma, DLC 16, 2026-12-02; the name follows his module `dllFuma`) keeps Getsu's own code native: the
+sword (X: motion 73/74/75) and the wave it fires once per swing, and his three sub-weapons (0x80, DLC 16 rows 17-19);
+his module is built on Simon's code. The wave is keyed to his sword's weapon index 144: three `imm16` patches
+(`own_weapon_*`, `package_weapon_index`, as Shanoa's) put the host character's own weapon index there, so the
+package's copy of the sword keeps it. Script states take slots 37-52 (16), on a copy of state 20; 54 free motion ids;
+`native_off` groups `subweapon`, `weapon_y`, `weapon_x` and `action_53`. No commands (no command table: a `host:fuma`
+entry's `commands` is refused) and no voice (his module names no bank). His sword art is DLC 16's `wp/p_wpad.opd`.
+Research: `docs/research/charhost/FUMA_TEMPLATE_RE.md`.
+
 **Character references.** Wherever an item reference may go (recipe params, feature settings), a number may be
 `{"character": "<character uuid>", "as": "id" | "bit" | "index" | "base"}`: `id` the seat (12-15), `bit`
 `1 << (id - 1)` (equipment permission masks), `index` `id - 1` (save rows, menu art), `base` the seat's player-module
@@ -747,8 +838,9 @@ Needs `behaviour`; any mod may have it. Spec: `docs/research/behaviour_api/BEHAV
 | --- | --- |
 | `api` | 1 |
 | names | script ids and the names in `data`, `bins`, `items` and `characters`: `^[a-z0-9][a-z0-9-]{0,39}$` (lower-case letters, digits and `-`; no `_`) |
-| `scripts` | 1-16 `{"id", "lua" \| "wasm": "files/behaviour/..."}`; Lua text ≤1 MB; WebAssembly ≤4 MB, MVP only, imports only from `"hod"` with the API's names and signatures, memory max ≤256 pages, `hod_init` `() -> ()` (`tools/hodlib/wasmcheck.py` says why one is refused) |
-| `data` | `{name: "files/behaviour/<x>.json"}`, ≤32, ≤4 MB together; not `items`, `assets`, `characters` (the loader's). A value may instead be `{"build": {"kind", "params", "output"}, "sha256"}`: a resource recipe's output made at each start (its kind named in `needs`; the output must be one the kind makes as behaviour data, e.g. `sotn-familiar-art`'s `art.json`), checked as JSON then. Or `{"computed": "<feature id>"}`: that feature's settings the loader works out at each start (`nathan-dss`: `{"pair_text_first": n}` from the number the mod's package was installed under; `card-icon`: its frames); the mod must name the feature in `features` |
+| `scripts` | 1-16 `{"id", "lua" \| "wasm": "files/behaviour/..."}`, and for a wasm script an optional `"compile": "auto"` (default) or `"never"`: where the tools have `wamrc`, the Mod Loader compiles each WASM script on the player's PC at Start (the compiled tier); `"never"` keeps that script on wasm3, the interpreter (for a script that mostly calls `hod.*`, which runs a little slower compiled; `WASM_LOADTIME_COMPILE.md` §13); Lua text ≤1 MB; WebAssembly ≤4 MB, MVP only, imports only from `"hod"` with the API's names and signatures, memory max ≤256 pages, `hod_init` `() -> ()` (`tools/hodlib/wasmcheck.py` says why one is refused) |
+| `pure` | optional, ≤8 `{"id", "script", "export", "kind", "default"}`: pure functions (`WASM_LOADTIME_COMPILE.md` §14): `export` (letters, digits, `_`; ≤64) of one of the block's wasm scripts, of an engine kind with its own signature: `damage_formula`, `(f64 amount, i32 element bits, i32 status bits) -> f64` (0 to 1e9), run on every hit a player takes, after the damage rules and before the `hurt` chain; and `stat_curve` (§15), `(i32 stat, i32 total) -> f64` (±1e9), called once at load for every stat 0-15 and whole total 0-1023 (the game has no levels: the input is the game's own total) and kept as a table that a player's STR (2), INT (3), DEF (4), LCK (5) and ATK (6) totals go through, interpolated between whole totals, before the modifiers (a failure while it is baked refuses the mod); `cell_height` (§17), `(i32 x 0-15) -> i32 top row 0-16`, baked for the 16 columns and named by a `collision_shapes` entry's `"height"` (the shape's body is rows top..15 of each column; needs `hodkinds 3`); `hit_filter` (§18), `(i32 attacker, i32 target, i32 how) -> i32` 1 keep / 0 no hit, baked over 8 × 8 × 4: attacker and target are the class of each side's source object (0 none: stage hurt boxes and hazards; 1 stage object; 2 player; 3 enemy; 4 player sub-weapon; 5 enemy shot; 6 player main weapon (Simon's whip; other characters not checked); 7 other), `how` 0 when the attacker's record is an attack (a sub-weapon), 1 contact (enemy bodies, the main weapon, some shots), 2-3 reserved; read after the game finds a hit, it only removes hits (body pushing is never filtered); and `shot_path` (§16), named by a declared shot's `"path"`. The export must reach no import, set no global but the stack pointer, never grow memory, have no start function and at most 64 params + locals per function; its stores may only touch its 4 KB shadow stack (`-z stack-size=4096`, initial memory ≤8 pages): numbers in, numbers out, the same answer everywhere. `default`: `"native"` (the default: the game's value) or a number in the kind's range, the answer when a call fails (a trap, its gas or depth cap, NaN); a failure also turns the mod off for the start (`tools/hodlib/wasmpure.py` says why one is refused) |
+| `data` | `{name: "files/behaviour/<x>.json"}`, ≤32, ≤4 MB together; not `items`, `assets`, `characters` (the loader's). A value may instead be `{"build": {"kind", "params", "output"}, "sha256"}`: a resource recipe's output made at each start (its kind named in `needs`; the output must be one the kind makes as behaviour data, e.g. `sotn-familiar-art`'s `art.json`), checked as JSON then. Or `{"computed": "<feature id>"}`: that feature's settings the loader works out at each start (`nathan-dss`: `{"pair_text_first": n}` from the number the mod's package was installed under; `card-icon`: its frames); the mod must name the feature in `features`. Three computed ids need no feature: `package-text`, `music-zones` and `options` (the mod's own options as the player chose them, `{option id: value}`, the Debug switch left out) |
 | `bins` | `{name: "files/behaviour/<x>.bin"}` or `{name: {"build", "sha256"}}` (a recipe output the kind makes as data, bin or a feature's data file, e.g. `sotn-shield-spells`' `shield-rod.dat`), ≤8, ≤32 MB together; behaviour.txt gets `bin <name>`, read with `hod.bytes(name)` |
 | `rows` | optional: skill rows that work natively (`{"kind", "index", "default": "native"}` or `{"item": ..., "default"}`) or that the loader can't see. The loader finds the rest itself: the mod's `item_slots` items of a cast kind and the rows past the official ones of every item table its overlays and packages make; each is claimed `refuse` until a script claims it. ≤64 in all |
 | `items` | `{local name: item reference}`: data file `items` with this start's numbers |
@@ -779,9 +871,15 @@ Clear is the way back for a deliberate downgrade.
 | a host character (the mod's own, 9.1) | the template's fields, plus `velocity.x`, `velocity.y`, `grounded`, `crouching`, `seat`, `move.walk_speed`, `move.jump_velocity`, `move.gravity_scale`, `move.air_jumps_max` |
 | `hod.set(p, f, v)` | only a host character of this mod, on its owner's machine: the template's owner-write fields (in range), `velocity.x` / `velocity.y` (-3000..3000 px/s), the `move.*` scales. Not for ordinary players |
 | `hod.draw(sprite, frame, x, y, {...})` | `relative` (`after_body` / `before_body`), `blend` (`alpha` / `add`), `scale_x`, `scale_y` (1/64..64), `angle` (radians), `opacity` (0..1), `flip`, `tint` (0xRRGGBB), `pivot_x`, `pivot_y`, `depth`, `list` (0-6), `palette` (0-255), `palette_of`. `hod.draw_quads{source, verts, blend, relative, depth, list, palette, palette_of}` |
-| `attack` answer | `{add_elements = mask or names, scale = 0..1000}`; nothing else is read (`cancel` is ignored, and `scale = 0` still leaves 1 damage) |
+| `hod.body_override(p, {...})` | `frame_map` (`{[from] = to}`), `palette` (0-255), `palette_of`, `hide`, `tint`: `0xRRGGBB`, or `{c1, ..., c8, period = seconds}` (0.1-60, default 1): the body drawn multiplied by that colour, blending from each colour to the next over `period` (a pulse, a rainbow; white = as the game draws it; proxy after 0.6.1; WASM `body_override_tint`). No options: cleared. One per player per mod, the first mod in load order wins; a stage rule (dropped at the stage clear). What equipment scripts can do, in one table: the spec's "Equipment effects"; a worked item: `examples/silly_soma_item` |
+| `attack` answer | `{add_elements = mask or names, scale = 0..1000, cancel = true}`: `cancel` drops the hit (a whip: its damage only; it still breaks candles) (proxy after 0.6.1; older proxies ignore it) and ends the chain; `scale = 0` still leaves 1 damage |
 | `cast` answer | `"native"`, `"handled"`, `"refuse"` |
-| `hurt` answer | `{amount, cancel = true, strip_status, absorb, ...}` (spec §5.1) |
+| `cast_fire` event | `(player, kind, index, level, x, y, dir)` (proxy after 0.6.1): a cast a script answered `"handled"` (a claim or a `cast` handler) reached the frame where the game would have made its object: `x`, `y` the game's point for it (stage pixels), `dir` 1 / -1. On every machine that ran the cast; none when the cast was cut short or for a native cast. Filter `kind`, `index` as `cast`. A notification (no answer). WASM `v(iiiiFFi)`. Example: `examples/lua/thrown_subweapon/` (a thrown sub-weapon as a Lua actor) |
+| `hod.claim_skill{kind, index, result, mp_cost, player, order}` | `kind` 1-11 or a name of `hod.cast_kinds` (names: proxy after 0.6.1) |
+| `hurt` answer | `{amount, cancel = true, strip_status, absorb, ...}` (spec §5.1). Arguments `(target, source, amount, elements, status, by)`: `by` (proxy after 0.6.1) is the player behind the source (a native sub-weapon's or a whip's hit too), else nil |
+| `hod.modifier{stat = ...}` stats | `mp_gain`, `str`, `int`, `def`, `lck`, `atk`, `mp_regen`; movement in percent of stock: `speed` (walk, air drift), `jump` (take-off speed of the jump and air jump), `attack_speed`; `backdash` (the ground backdash's speed), `kick` (the dive kick's speed, angle kept, 10-400 %); `air_jumps` (a count from the native 1, held at 0-3; base-game characters); `can_kick` (may dive kick: from the character's own 1, or 0 for Charlotte and Yoko; 0.5 or more allows; base-game characters); `air_backdash` (backdashes in the air before landing, from 0, held at 0-3; base-game characters). The last five: proxy after 0.6.1, WASM stats 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash. Remove with `hod.withdraw(h)`; a modifier made after the load is dropped at the stage clear (spec "Equipment moves") |
+| `hod.camera()` | `x0, y0, x1, y1`: this machine's view in stage pixels, or nil (proxy after 0.6.1; WASM `camera(f64* dst)`) |
+| `hod.music(cue)` | switch this machine's music to that cue's track (any in the game: stage, boss, music pack, a level's own): `true` switching or already playing (nothing restarts), `false` no such track, `nil` not now (intro, jingle, a switch under way): ask again later. 4 calls per frame. `hod.music_now()` the cue playing; `hod.stage()` the stage's name, e.g. `"stage31_99"` (proxy after 0.6.1; WASM `music`, `music_now`, `stage`). Used by the built-in Music zones mod |
 
 **Script calls for familiar-style mods (Familiars G1, G2, G9, G3, G5, G11; proxy ec06885 and ce0c377).** Spec: the
 "Familiars G1, G2, G9" and "Familiars G3, G5, G11" sections at the end of `BEHAVIOUR_API_SPEC.md`; the engine headers'
@@ -818,6 +916,33 @@ calls above; the Lua Familiars proof uses all five (the Faerie's cure and Heal, 
 `union` (9). The names `soul`, `dark_magic`, `spirit`, `beast`, `weapon_skill`, `martial_art`, `union` are new.
 `hod.add_mastery` takes only `subweapon`, `glyph`, `spirit`, `beast` (another kind raises).
 
+**Solid cells: terrain a script makes (Dana's request 1, for OoE's Cubus).** Spec: the "Solid cells" section at the
+end of `BEHAVIOUR_API_SPEC.md`; the full rules in `bh_solid.h`. A filled cell is solid (0x03) for every walker
+(players, enemies, items), through the game's own terrain overlay layer. Worked example: the proof
+`tools/hodproxy/behaviour/proof/proof-solid-cells/main.lua` (Y forms a block that falls, stacks, stands and crumbles):
+
+| Call | Rule |
+| --- | --- |
+| `hod.solid_box(owner, x0, y0, x1, y1, ticks)` -> n | Every 16x16 stage cell the box `[x0, x1) x [y0, y1)` covers (world pixels; x1 > x0, y1 > y0; at most 64 cells) is solid for `ticks` stage frames (whole, 1-3600). Only empty cells are filled (stage terrain, ledges, water and native objects' cells are never touched); a cell this owner already holds gets the new time, so call it again to refresh (ask for the rest of your time plus a margin, not 1-2 frames). `owner`: a player, enemy, actor or shot handle, or nil (the mod itself). n: the cells of the box the owner now holds (0: a stale owner, no stage, taken, or the cap). One block whose centre is snapped to the grid on both axes (on landing `y = math.floor((y + 9) / 16) * 16 - 8`, or its box spans two cells): `hod.solid_box(s, x - 8, y - 8, x + 8, y + 8, ticks)`. WASM `solid_box(owner, f64 x0, y0, x1, y1, i32 ticks) -> i32` (owner 0: the mod) |
+| `hod.solid_clear(owner [, x0, y0, x1, y1])` -> n | Empties this mod's cells of that owner (nil: the mod's own), all or those in the box. WASM `solid_clear(owner, f64 x0, y0, x1, y1) -> i32` (x0 NaN: all) |
+| `hod.cell(x, y)` -> code, script or nil | The cell's attribute byte as the game's terrain queries see it (0x03 solid, 0x01 ledge, 0 empty; 0x03 off the map) and whether a script's cell is there; nil without a stage. A plain read, any handler. WASM `cell(f64 x, y) -> i32` (code, `\| 0x100` for a script cell, -1 no stage) |
+| `hod.key(name)` -> bool | The key or pad button is held now (a key: or tapped since the last read) and the game's window is in front (false otherwise). `F1`-`F24`, `A`-`Z`, `0`-`9`, `NUM0`-`NUM9`, `SHIFT`, `CTRL`, `ALT`, `SPACE`, `TAB`, `ENTER`, `ESC`, `BACKSPACE`, `INSERT`, `DELETE`, `HOME`, `END`, `PAGEUP`, `PAGEDOWN`, `UP`, `DOWN`, `LEFT`, `RIGHT`; XInput pads: `PAD_A`, `PAD_B`, `PAD_X`, `PAD_Y`, `PAD_LB`, `PAD_RB`, `PAD_LS`, `PAD_RS` (stick clicks), `PAD_BACK`, `PAD_START`, `PAD_UP`/`DOWN`/`LEFT`/`RIGHT`. Unknown names raise; keep last frame's value for presses. The recomp uses F2, F3, F4, F6, F7, F11 and the console key. WASM: `key(name, len) -> i32` 1/0 (debug view, proxy after 0.6.1) |
+| `hod.collision_boxes()` -> array | The collision shapes the game registered (823C4C40) or queried with (823C5098) in the last complete frame, ≤1024: `{kind = "rect" \| "circle" \| "quad", x0, y0, x1, y1, cx, cy, r (circle), quad = {8 numbers} (quad), flags (raw request word: 0x2 attack, 0x8 hittable, 0x10 guard, bits 30-31 side), list, query (true: an attacker's query), owner = "player" \| "enemy" \| "other"}`. Each call keeps the capture on for 0.5 s (the first call after a pause is empty). WASM: `collision_boxes(dst, max) -> n`, 20 f64 per box: kind 1-3, x0, y0, x1, y1, cx, cy, r, flags, list, query 0/1, owner 0 other / 1 player / 2 enemy, quad's 8 or zeros |
+| `hod.cells(x0, y0, x1, y1)` -> codes, cx, cy, w, h or nil | The 16 px cells covering the area (clamped to the map, ≤16384), `codes` one byte per cell, row-major, as `hod.cell` reads them. WASM: `cells(x0, y0, x1, y1, dst, max, rect) -> n` (≤ max cells, rect i32[4] = cx, cy, w, h; -1 nil) |
+| `hod.cell_runs(x0, y0, x1, y1, classes)` -> runs or nil | The same cells merged into row runs by your 256-byte class string (a class per code: 0 left out, 1-127 equal neighbours merge, 128-255 one run per cell): flat `{cx, cy, n, code, ...}`, ≤4096 runs. WASM: `cell_runs(x0, y0, x1, y1, classes, dst, max) -> n` (i32[4] per run; -1 nil) |
+| `hod.cell_mask(x, y)` -> kind, water, rows or nil | A `collision_shapes` cell's kind (`solid`, `platform`, `hazard`, `hazard-platform`), water and 16 row masks (rows[1] the top; bit x = column x); nil for a stock cell. WASM: `cell_mask(x, y, rows) -> i32` (0 nil, else kind 1-4 \| 0x100 water; rows i32[16]) |
+| WASM host-character calls (proxy after 0.6.1) | As the Lua ones: `set(p, name, len, f64 v) -> i32` (a field or value never allowed traps), `character(p, dst, cap) -> len` (0 nil), `grounded(p) -> i32` (1/0, -1 nil), `native_off(p, group, len, off 0/1)`, `motion_map(p, i32 pairs {id, anim}, n 0-16)` (n 0: all back), `mute_native_voice(p, on)`; `get_num` reads host fields (`velocity.x`, `move.*`, the template's). Results 1 done / 0 not |
+| WASM enemy and shot calls (proxy after 0.6.1) | As the Lua ones, tables as arguments (NaN or -1 = not given): `enemy_move(e, vx, vy)`, `enemy_kill(e)`, `enemy_boss_start(e)`, `enemy_shot(e, id, category, x, y, power, attributes, marker)` (x, y NaN: the enemy's), `enemy_sprite(e, has, anim, flip, shown, palette)` (has bits 1 anim, 2 flip, 4 shown, 8 palette), `shot_move`, `shot_place`, `shot_end(s, die)`, `shot_mode(s, 0/1 beside/2 instead)`, `shot_keep(s, on)`, `shot_sprite(s, has, anim, flip, shown, rotation, scale_x, scale_y)` (has adds 16 rotation, 32 scale_x, 64 scale_y, 128 hide_layers), `spawn_shot(s, kind, id, x, y, dir 0 = s's, level -1 = s's) -> shot`, `shot_owner(s) -> handle`, `decl_id(h, dst, cap) -> len`. `on` takes `think` `v(iF)`, `dying` `i(i)` (-1 no answer, else ticks \| 0x10000 beside \| 0x20000 instead) and `shot_think` `v(iF)`: a WASM handler gets every declaration of its mod (no filter: `decl_id` names it) |
+| WASM object and character events (proxy after 0.6.1) | `on` takes `spawn`, `remove`, `death`, `revive` `v(i)`, `hit` `v(iiFi)` (attacker or 0, target, hp_lost, elements), `character_spawn` `v(i)`, `state_enter` / `state_exit` `v(ii)` (state: native number, script state -(index + 1)), `land` `v(i)`, `display` `v(iiii)` (p, state, a, b; -1 nil). No filters: `kind(h) -> i32` gives 1 player, 2 enemy, 3 actor, 4 shot, 0 nil/gone; character events come only for the mod's own character. |
+| WASM answered events, input, draw_body, net (proxy after 0.6.1) | `on` takes `hurt` `v(iiFiii)` (target, source, amount, elements, status, by; 0 nil), `attack` `v(ii)`, `mp_gain` `v(iFi)`, `mastery` `v(iiii)`, `input` `v(iiii)` (p, held, pressed, released), `draw_body` `v(iii)` (hod_init only; a notice). Answer inside the handler with `answer(key, len, f64 v) -> i32`, Lua's table fields one call each: hurt `amount` / `cancel` / `strip_status` / `absorb`; attack `add_elements` / `scale` / `cancel`; mp_gain `amount`; mastery `points`; input `buttons` / `pressed` / `released` / `consume` (masks as numbers, booleans 0/1; 1 taken, 0 ignored; taken only if the handler ends cleanly; outside such a handler or an unknown key traps). `net_on(name, len, fn v(ii) sender value, order)` = `hod.net.on`. Never emitted (no WASM either): `subweapon_cost`, `character_off` |
+
+Cells go by themselves when their time is used, their owner goes (a shot ends, an enemy is removed), their mod is
+turned off, the stage starts or ends, or the mod is unloaded: none can be left behind. Caps: 64 cells per mod, 256 in
+all; each stage's use is logged (`<mod>: solid cells this stage: ...`). Each machine runs its own scripts and fills its
+own cells (nothing is synced; a glyph cast runs the script on every machine). For a falling block's floor probe use
+`hod.floor_push(x, y + 9)` (it also sees every solid cell, so it finds a landed block below), or keep your own list of
+landed blocks for an exact "block directly below" test, as the proof does.
+
 ### 10.4 Engine kinds: `collision_shapes`, `gimmick_tags`, `menu_icons` (in `behaviour`; need a proxy with `hodkinds 1`)
 
 Tables the markup fills and the HoD proxy applies natively (no script). Spec v0.28 "level and menu kinds"; plan
@@ -827,7 +952,7 @@ mirror tags are `kinds.ELEF_SHAPES` / `ELEF_TAGS` (version 7 of the mod, built w
 
 | Key | Rule |
 | --- | --- |
-| `collision_shapes` | ≤64 `{"id", "name"?, "kind", "rects" \| "mask", "water"?, "default_code"?}`. `id` `^[a-z0-9][a-z0-9-]{0,39}$`, unique in the mod. `kind`: `solid`, `platform`, `hazard`, `hazard-platform` (`walls` comes with v1b). `rects`: 1-16 `[x0, y0, x1, y1]` in the 16×16 cell, ends exclusive; or `mask`: 16 strings of 16 `#`/`.`; never both. v1 bodies: every column empty, full, rows 0-7 or rows 8-15, and columns 0-7 alike and 8-15 alike; not empty, not the whole cell. `water` (bool) only with `solid` / `platform`; `hazard-platform` has no rows-8-15 column. `default_code` 0x11-0x1F only for levels made before shapes had ids (two enabled mods with one code stop the start). `slopes` is reserved (v3) |
+| `collision_shapes` | ≤64 `{"id", "name"?, "kind", "rects" \| "mask" \| "height", "water"?, "default_code"?}`. `id` `^[a-z0-9][a-z0-9-]{0,39}$`, unique in the mod. `kind`: `solid`, `platform`, `hazard`, `hazard-platform` (`walls` comes with v1b). `rects`: 1-16 `[x0, y0, x1, y1]` in the 16×16 cell, ends exclusive; or `mask`: 16 strings of 16 `#`/`.`; or `height`: the id of one of the block's `pure` entries of kind `cell_height`, which makes the body at the start (the same body rules; a refused body or a failed function makes the shape act like its stock code, with a log line; needs `hodkinds 3`; the Level Editor shows a hatched placeholder); exactly one of the three. Bodies: each column is seen by halves (a half counts when 4+ of its 8 rows are body); v1 bodies are exactly empty, full, rows 0-7 or rows 8-15; v2 bodies (free heights) are any body whose every column lies within 4 rows of its halves view and back, and need a HoD proxy with `hodkinds 2`; columns 0-7 alike by halves and 8-15 alike; not empty, not the whole cell. `water` (bool) only with `solid` / `platform`; `hazard-platform` has no rows-8-15 column. `default_code` 0x11-0x1F only for levels made before shapes had ids (two enabled mods with one code stop the start). `slopes` is reserved (v3) |
 | `gimmick_tags` | ≤32 `{"gimmick": "warpMirror", "tag": 4 printable ASCII, "draw"?: bool (true), "activation"?: "prompt" \| "touch", "prompt_text"?: group << 16 \| line}`. The tag is word 3 of the mirror's params (big-endian); `prompt_text` must be in the game's text table |
 | `menu_icons` | ≤5 `{"slot": "enchanted", "characters": [2, 12-15] (1-5, not 1 Soma), "frame", "dim_frame"}` (frame numbers, or a frame named `"<values id>/<key>"`, e.g. `"card-icon/card_frame"`: the number a resource recipe of the mod computes (card-icon-art), worked out at each Start; the mod needs no card-icon feature for it) |
 
@@ -884,7 +1009,7 @@ More: a one-way ledge in the bottom-left quarter `{"id": "ledge-low-left", "kind
 16]]}`; a pool edge `{"id": "pool-half", "kind": "solid", "water": true, "rects": [[0, 8, 16, 16]]}` (solid lower
 half, water above); a spike strip `{"id": "spikes-top", "kind": "hazard-platform", "rects": [[0, 0, 16, 8]]}`.
 
-**3. The loader's checks** (v1, 10.4): every body column empty, full, top half or bottom half, in 8-px column groups;
+**3. The loader's checks** (v1, 10.4; v2, COLLISION_SHAPES.md §7): every body column within 4 rows of the halves it is seen as (a half counts at 4+ body rows; v1 columns are exactly empty, full, top half or bottom half), in 8-px column groups; a start that uses a v2 body needs a HoD proxy with `hodkinds 2`;
 not `rects` and `mask` both; not empty and not the whole plain cell (the game's own codes are those); `water` only
 with `solid` / `platform`; `hazard-platform` only with bodies that start at row 0; at most 64 shapes, ids unique in
 the mod. A failure names the shape and the rule, and the Level Editor leaves that mod's shapes out.
@@ -936,6 +1061,38 @@ collision_shapes on (stage <name>: N shapes from <mods>)`; `hod.debug`'s cell vi
    different groups, `enemy-drops` while drop slots are free).
 5. **Turning on**: options chosen, the files written or served, groups written at their time (5); turning off puts
    everything back.
+6. **Adding** (tools after 0.6.1): besides the checks above, each Lua script of the `behaviour` block is loaded (not
+   run) by the behaviour engine's own Lua 5.4.9 (`tools/bin/luacheck/hodluac.exe`, `hodlib/luacheck.py`: `luac -p`
+   with the engine's patches). A script that won't load in the game is refused at Add with Lua's message
+   (`<script id>:<line>: ...`): a syntax error, **more than 200 locals active in one function** (the main chunk counts
+   every top-level `local`), 255 upvalues, nesting past the engine's 64, the `<close>` attribute, a string literal past
+   64 KB.
+
+### 11.0 Checking a mod and making its hashes: `hodtools check` / `hodtools build-hashes` (tools after 0.6.1)
+
+A modder doesn't have to work out the result hashes: the tools make them on your own game. In the tools folder
+(`HoD Editor Files\tools\hodtools.exe` from a terminal in a release; `python tools/hodtools.py` in a checkout):
+
+```
+hodtools check my-mod.hodmod [--option id=value ...] [--game <harmonyrecomp.exe>]
+hodtools build-hashes my-mod.hodmod [--out new.hodmod | --in-place] [same options]
+```
+
+- `check` reads the mod as the Mod Loader does, runs the Lua check above, checks it on the game the Mod Loader is set
+  to (or `--game`) as the first mod in the list, and lists every overlay or made data file whose `expect_sha256` /
+  `sha256` differs from what comes out. Exit code 0: compatible and every hash matches.
+- `build-hashes` does the same, then writes the mod again with the real hashes: each overlay's `expect_sha256` (the
+  file it starts from: the game's own, or the file this mod's overlay before it on the same target made) and
+  `sha256`, and the `sha256` of features' and the behaviour block's made data files. Every other key and file is kept;
+  the output (default `my-mod-hashed.hodmod`) is read back and checked again.
+- Hashes are made with the numbers the mod was tested with (`tested_index`, `tested`), and only for the overlays the
+  chosen options turn on: run it once per option value that switches overlays (`--option`). Run it on a game without
+  other mods' changes (the Mod Loader never writes into the install).
+- Resource recipes (art and sounds from your own ROM or disc) need the mod's files taken: add the mod in the Mod
+  Loader, take its files in its settings (the gear), then run `build-hashes` (the files are found by the mod's `id`
+  and `resources` block). Until then those overlays are listed as "not made" and keep their old hashes.
+- A table recipe's own `from_sha256` (the source file it reads) is part of its params: `check` names a mismatch in its
+  status reason, `build-hashes` never changes params.
 
 ### 11.1 Shipping an update to a built-in mod (0.6.1)
 
@@ -966,6 +1123,24 @@ with the `.hodmod` (`modloader/test_builtin_update.py` checks they match).
 
 Limit (0.6.1): the level editor and Enemy Maker still read a built-in's enemy kit, items and music from the shipped
 file, so an update of `cotm-enemies` that changes its kit is seen only by the Mod Loader.
+
+### 11.2 Dana's mods (no longer shipped, tools after 0.6.1)
+
+The tools no longer ship the five mods ported from Dana's CVHDmods (`nathan`, `cotm-enemies`, `glyphs`, `shield-rod`,
+`familiars`). Dana releases them herself (<https://github.com/DanaCrysalis/CVHDmods>); a player adds her file with
+**Add**. The tools keep a fixed record of them (`hodlib/shippedmods.py` `FORMER`: each one's `id`, `uuid` and the
+built-in-only powers of the last version the tools shipped). A file with one of those ids **and** its `uuid` keeps the
+rules of the tools' own mods, any `version`, but never more powers than that record lists (the 11.1 list; the message
+names the extra one). Another `uuid` under one of those ids is an ordinary added mod; Dana's `uuid` under another `id`
+is refused. Keep every UUID (mod, items, packages, characters): saves, item numbers and settings stay valid.
+
+A copy an older tools version left in `tools/modloader/mods/` is used the same way; the newest copy wins (the added
+one on a tie). The mod's line reads "Dana's mod v10, added"; an added copy has **Delete**, a left-over one doesn't
+(delete its file by hand). A version of Dana's that needs a new power needs a tools change (`FORMER`).
+
+Tools developers: `tools/make_hodmods.py --only <id>` still builds them, into `tools/dana_mods/` (never packaged,
+never in `shipped.json`), for pull requests to Dana's repository; it warns when the result exceeds `FORMER`.
+`tools/make_package.py` refuses a package that holds one of them.
 
 ## 12. What a mod made outside the tools can and can't do
 
@@ -1115,7 +1290,7 @@ Messages come from `parse_manifest` unless noted. `<x>` stands for the item name
 | --- | --- |
 | `not a .hodmod (it is a zip holding hodmod.json)` / `no hodmod.json inside` | zip the manifest as `hodmod.json` at the zip's root |
 | `patch holds a file outside files/: <name>` | move carried files under `files/` |
-| `patch file too large` / `patch holds too much` | 64 MB zip, 128 MB unpacked, 64 entries at most |
+| `patch file too large` / `patch holds too much` | 64 MB zip, 128 MB unpacked, 256 entries at most |
 | `hodmod.json is damaged (...)` | invalid JSON or not UTF-8 |
 | `not a .hodmod manifest` | `format` must be `"hodmod"` and the manifest an object |
 | `made for a newer Mod Loader (format N...)` / `not a supported .hodmod (format N)` | `format_version` must be 1 |

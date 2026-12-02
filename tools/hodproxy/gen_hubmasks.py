@@ -27,6 +27,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 DEF_EXE = os.path.join(ROOT, r"recomps\wrexxial\game\harmonyrecomp.exe")
 DEF_MAP = os.path.join(ROOT, r"recomps\wrexxial\game\harmonyrecomp.map")
+IMAGE = os.path.join(ROOT, "work", "re", "default_image.bin")   # (the game's TU2 guest image, from 0x82000000)
+FUNCS = os.path.join(ROOT, "work", "re", "funcs.txt")           # (its function starts, one hex address a line)
+IMAGE_BASE = 0x82000000
 OUT = os.path.join(HERE, "hubmasks.h")
 
 
@@ -127,6 +130,22 @@ def map_rvas(path, base):
     return {int(n[4:], 16): (a - base, b - a) for (a, n), (b, _) in zip(syms, syms[1:]) if n.startswith("sub_")}
 
 
+def guest_code(addrs):
+    """{guest: (size, FNV-1a 64)} of each function's PowerPC code in the TU2 image: from its start (which must be a
+    function start of funcs.txt) to the next function start."""
+    img = open(IMAGE, "rb").read()
+    starts = sorted({int(l, 16) for l in open(FUNCS, encoding="ascii") if l.strip()})
+    idx = {a: i for i, a in enumerate(starts)}
+    out = {}
+    for g in addrs:
+        assert g in idx and idx[g] + 1 < len(starts), "sub_%08X is not a function start of funcs.txt" % g
+        size = starts[idx[g] + 1] - g
+        o = g - IMAGE_BASE
+        assert 0 < size < 0x10000 and o + size <= len(img), "sub_%08X: guest size 0x%X" % (g, size)
+        out[g] = (size, fnv(img[o:o + size]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=DEF_EXE)
@@ -144,6 +163,7 @@ def main():
         offs, code = mask_offsets(pe, rva, size)
         assert fnv(code) == raw, "sub_%08X: the raw fingerprint isn't this exe's" % g
         table.append((g, rva, size, masked_fnv(code, offs), offs))
+    guest = guest_code(sorted(want))
     if a.check:
         other = Pe(a.check)
         bad = 0
@@ -161,7 +181,9 @@ def main():
              "// (sha256 %s...) and its map: do not edit. Per hooked or checked game function, the FNV-1a 64 of its host" % sha,
              "// code with its relocatable 4-byte fields zeroed (RIP-relative disp32, rel32 of call/jmp/jcc, .reloc'd absolute",
              "// addresses), and those fields' offsets: a build of the same code from another folder (other address",
-             "// displacements) gives the same masked fingerprint (0.5.1).",
+             "// displacements) gives the same masked fingerprint (0.5.1). Also each function's guest (PowerPC) code in the",
+             "// game's title update 2 image (work/re/default_image.bin, to the next function start of funcs.txt): its size",
+             "// and FNV-1a 64, the same in every build of v0.6.0 (hub.h's guest check at the first chain call).",
              "#pragma once",
              "#include <cstdint>",
              "#include <cstring>",
@@ -172,13 +194,15 @@ def main():
              "  uint64_t fnv;           // masked",
              "  uint32_t n;",
              "  const uint16_t* offs;   // the 4-byte fields zeroed before hashing",
+             "  uint32_t gsize;         // the guest code: bytes from the function's start, and their FNV-1a 64",
+             "  uint64_t gfnv;",
              "};"]
     for g, rva, size, mf, offs in table:
         body = ", ".join("0x%X" % o for o in offs) or "0"
         lines.append("static const uint16_t k%08X[] = {%s};" % (g, body))
     lines.append("static const Entry kEntries[] = {")
     for g, rva, size, mf, offs in table:
-        lines.append("    {0x%08X, 0x%X, 0x%016Xull, %d, k%08X}," % (g, size, mf, len(offs), g))
+        lines.append("    {0x%08X, 0x%X, 0x%016Xull, %d, k%08X, 0x%X, 0x%016Xull}," % ((g, size, mf, len(offs), g) + guest[g]))
     lines += ["};",
               "inline const Entry* find(uint32_t guest) {",
               "  for (const Entry& e : kEntries)",
@@ -200,7 +224,8 @@ def main():
               "}  // namespace hubmasks",
               ""]
     open(OUT, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
-    print("wrote", OUT, len(table), "functions,", sum(len(t[4]) for t in table), "masked fields")
+    print("wrote", OUT, len(table), "functions,", sum(len(t[4]) for t in table), "masked fields,",
+          sum(v[0] for v in guest.values()), "bytes of guest code")
 
 
 if __name__ == "__main__":

@@ -83,9 +83,12 @@ function shapesSetCatalogue(list) {
     const shapes = [];
     for (const s of m.shapes.slice(0, 64)) {
       if (!s || !SHAPE_ID_RE.test(String(s.id || '')) || !SHAPE_KINDS[s.kind]) continue;
-      const body = shapeBody(s);
+      // (pure: a cell_height function makes the body at the start, which the editor can't run: a hatched placeholder)
+      const pure = typeof s.pure === 'string' && SHAPE_ID_RE.test(s.pure) ? s.pure : '';
+      const body = pure ? new Uint8Array(256).fill(1) : shapeBody(s);
       if (!body.some((v) => v)) continue;
-      const e = { key: shapeKey(mod.uuid, s.id), mod, id: s.id, name: String(s.name || s.id).slice(0, 60), kind: s.kind, water: !!s.water,
+      const nm = String(s.name || s.id).slice(0, 60) + (pure ? ` (made by ${pure})` : '');
+      const e = { key: shapeKey(mod.uuid, s.id), mod, id: s.id, name: nm, kind: s.kind, water: !!s.water, pure,
                   default_code: isShapeCode(s.default_code | 0) ? s.default_code | 0 : 0, body, rects: shapeRects(body), tops: shapeTops(body) };
       if (SHAPES.has(e.key)) continue;
       SHAPES.set(e.key, e); shapes.push(e);
@@ -302,6 +305,14 @@ function drawShapeCell(ctx, key, X, Y, z) {
     ctx.beginPath(); ctx.moveTo(X + 3, Y + 3); ctx.lineTo(X + 13, Y + 13); ctx.moveTo(X + 13, Y + 3); ctx.lineTo(X + 3, Y + 13); ctx.stroke();
     return;
   }
+  if (d.pure) {   // (made by a cell_height function at the start: the kind's colour, faint, cross-hatched)
+    ctx.fillStyle = SHAPE_KINDS[d.kind]; ctx.globalAlpha *= 0.35; ctx.fillRect(X, Y, 16, 16); ctx.globalAlpha /= 0.35;
+    ctx.strokeStyle = SHAPE_KINDS[d.kind]; ctx.lineWidth = 1;
+    ctx.save(); ctx.beginPath(); ctx.rect(X, Y, 16, 16); ctx.clip(); ctx.beginPath();
+    for (let k = -16; k < 16; k += 4) { ctx.moveTo(X + k, Y + 16); ctx.lineTo(X + k + 16, Y); ctx.moveTo(X + k, Y); ctx.lineTo(X + k + 16, Y + 16); }
+    ctx.stroke(); ctx.restore();
+    return;
+  }
   if (d.water) {
     ctx.fillStyle = '#5ec8ff';
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (!d.body[y * 16 + x]) { let e = x; while (e < 16 && !d.body[y * 16 + e]) e++; ctx.fillRect(X + x, Y + y, e - x, 1); x = e; }
@@ -329,6 +340,8 @@ function shapeSwatch(key) {
   const d = shapeDef(key);
   if (!d) return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14"><rect width="16" height="16" fill="${SHAPE_MISSING}"/></svg>`;
   const col = SHAPE_KINDS[d.kind], plat = d.kind === 'platform' || d.kind === 'hazard-platform';
+  if (d.pure) return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14"><rect width="16" height="16" fill="${col}" opacity=".35"/>` +
+    `<path d="M0 16L16 0M0 8L8 0M8 16L16 8M0 0L16 16M0 8L8 16M8 0L16 8" stroke="${col}" stroke-width="1.2"/></svg>`;
   return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14">` +
     (d.water ? '<rect width="16" height="16" fill="#5ec8ff"/>' : '') +
     d.rects.map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}"${plat ? ' opacity=".45"' : ''}/>`).join('') +

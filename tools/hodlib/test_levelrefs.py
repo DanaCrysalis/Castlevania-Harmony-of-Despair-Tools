@@ -241,6 +241,10 @@ finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
 # ---- the tools' own mods by uuid; the build and its chapter
+# (glyphs no longer ships, 2026-12-02: a player's added copy counts as the tools' own, shippedmods.added_copies; the
+# one built for Dana's pull requests stands in for it)
+from hodlib import shippedmods  # noqa: E402
+shippedmods.added_copies = lambda added_dir=None: [os.path.join(ROOT, "tools", "dana_mods", "glyphs.hodmod")]
 bm = levelrefs.builtin_mods()
 by = {v["id"]: u for u, v in bm.items()}
 ok("built-in mods by their stored uuids", by.get("collision-shapes") == "0269e513-dc78-5ec0-896b-21ec5404af07" and

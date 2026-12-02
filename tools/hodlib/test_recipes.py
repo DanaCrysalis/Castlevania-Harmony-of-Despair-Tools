@@ -715,6 +715,42 @@ def main():
                                None, data), recipes.RecipeError, "a different chest count is refused", "expects 2")
     raises(lambda: recipes.run("chest-items", p, None, b"junk"), recipes.RecipeError, "a file that is not a set file", "not a stage")
     raises(lambda: recipes.parse("chest-items", {"style": 4, "add": [[1, 1]]}), recipes.RecipeError, "a short add entry")
+    # chest-items remove (Dana's request 4: Lapiste and Pneuma out of the gold chests)
+    rm = recipes.parse("chest-items", {"style": 5, "remove": [[5, 12]]})
+    check(rm == {"style": 5, "add": [], "remove": [[5, 12]]}, "remove alone parses (add may be left out)")
+    raises(lambda: recipes.parse("chest-items", {"style": 5}), recipes.RecipeError, "neither add nor remove", "required")
+    raises(lambda: recipes.parse("chest-items", {"style": 5, "add": [], "remove": []}), recipes.RecipeError,
+           "empty add and remove", "remove is a list")
+    raises(lambda: recipes.parse("chest-items", {"style": 5, "remove": [[5, 12, 3]]}), recipes.RecipeError,
+           "a remove entry with a weight", "[category, index]")
+    raises(lambda: recipes.parse("chest-items", {"style": 5, "add": [[5, 12, 3]], "remove": [[5, 12]]}),
+           recipes.RecipeError, "one item in add and remove", "both")
+    lists_of = lambda b: [[struct.unpack_from(">HHI", x.params, 16 + k) for k in range(0, len(x.params) - 16, 8)]
+                          for x in stage.SetFile.parse(b).gimmicks]
+    gone = recipes.run("chest-items", rm, None, base, base)
+    check(lists_of(gone) == [[(9, 5, 30)], [(13, 34, 10), (3, 17, 10)], [(9, 5, 30)]],
+          "remove takes the entry out of every matched chest, the others untouched")
+    check(recipes.run("chest-items", rm, None, gone, base) == gone, "remove again on its result: no change")
+    rm2 = recipes.parse("chest-items", {"style": 4, "remove": [[13, 34]], "add": [[3, 1, 5]]})
+    mods_rm = mods + [rm, rm2]
+    results = set()
+    for order in itertools.permutations(mods_rm):
+        b = base
+        for m in order:
+            b = recipes.run("chest-items", m, None, b, base)
+        results.add(b)
+    lists = lists_of(next(iter(results)))
+    check(len(results) == 1 and lists[0] == lists[2] == [(9, 5, 40), (6, 115, 300), (9, 8, 300), (9, 9, 500), (3, 0xA0, 20)]
+          and lists[1] == [(3, 17, 10), (3, 1, 5), (3, 0xA0, 50)],
+          "six chest recipes (two removing official entries) in all 720 orders make one file")
+    one = next(iter(results))
+    check(all(recipes.run("chest-items", m, None, one, base) == one for m in mods_rm), "each again on the result: no change")
+    rm3 = recipes.parse("chest-items", {"style": 5, "remove": [[9, 9]]})
+    check(lists_of(recipes.run("chest-items", rm3, None, one, base))[0] == [(9, 5, 40), (6, 115, 300), (9, 8, 300),
+                                                                         (3, 0xA0, 20)],
+          "remove also takes out another mod's added entry (one already in the file)")
+    check(recipes.run("chest-items", recipes.parse("chest-items", {"style": 5, "remove": [[1, 1]]}), None, base, base)
+          == base, "removing an item no chest has changes nothing")
 
     # table-row
     table = b"WEPN" + struct.pack(">III", 3, 2, 0) + bytes(range(150)) + bytes(150) + b"\0\0\0\0"

@@ -1,0 +1,30 @@
+{
+ "_about": "Colour sets for the Mod Loader option Colours (hex RRGGBB). Names in colors (empty here) override the chosen set.",
+ "schemes": {
+  "standard": {
+   "attack_player": "FF8000", "attack_enemy": "FF2020", "hurt": "30FF60", "guard": "FFE040", "body": "C0C0C0",
+   "solid": "3070FF", "oneway": "40E0FF", "ceiling": "A060FF", "half": "80A8FF", "slope": "20C0A0",
+   "hazard": "FF30C0", "water": "2040C0", "shape": "FFFFFF"
+  },
+  "contrast": {
+   "attack_player": "FFFF00", "attack_enemy": "FF0000", "hurt": "00FF00", "guard": "00FFFF", "body": "FFFFFF",
+   "solid": "0030FF", "oneway": "00FFFF", "ceiling": "FF00FF", "half": "8080FF", "slope": "00FF80",
+   "hazard": "FF0080", "water": "0000A0", "shape": "FFFFFF"
+  },
+  "colorblind": {
+   "attack_player": "E69F00", "attack_enemy": "D55E00", "hurt": "009E73", "guard": "F0E442", "body": "BBBBBB",
+   "solid": "0072B2", "oneway": "56B4E9", "ceiling": "882255", "half": "88CCEE", "slope": "44AA99",
+   "hazard": "CC79A7", "water": "332288", "shape": "FFFFFF"
+  },
+  "pastel": {
+   "attack_player": "FFC080", "attack_enemy": "FF9090", "hurt": "A0FFB0", "guard": "FFF0A0", "body": "E0E0E0",
+   "solid": "90B0FF", "oneway": "A0F0FF", "ceiling": "D0B0FF", "half": "C0D4FF", "slope": "90E0D0",
+   "hazard": "FFA0E0", "water": "8090E0", "shape": "FFFFFF"
+  }
+ },
+ "colors": {},
+ "fill_alpha": 72,
+ "line_alpha": 224,
+ "line_px": 2,
+ "legend": true
+}

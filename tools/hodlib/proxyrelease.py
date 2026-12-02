@@ -59,6 +59,8 @@ RETIRED = {
     "card-icon (cardicon.h's legacy card-icon.txt)": [b"card-icon\0", b"card-icon: "],
     "familiars (K7 C3)": [b"familiars\0", b"familiars.dat", b"familiars: "],
     "shield-rod (K7 C2)": [b"shield-rod\0", b"shield-rod.dat", b"shield-rod: "],
+    # (not a mod port: the dev hit-flags census build, HOD_HIT_CENSUS, which must never ship)
+    "hitcensus (the dev hit-flags census build)": [b"hitcensus\0", b"hitcensus: "],
 }
 
 

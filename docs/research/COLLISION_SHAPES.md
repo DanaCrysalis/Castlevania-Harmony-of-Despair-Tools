@@ -172,3 +172,106 @@ jump), `tools/hodproxy/hodproxy.cpp` ("extended collision": the build check and 
   the four probes sees the point stand-in above (a stock code), not the shape; the object paths' default branch (an unknown shape type) is ported but
   not reached by the harness (the game's point test never finds such an object); a future Wrexxial build turns it off
   until the values in `kCsFuncs` are updated and the self-check passes on it.
+
+## 7. K10: free heights (collision_shapes v2)
+
+Status (2026-12-03, Opus, reserve session for coordinator 11): RE of the cell-classifying callers done (below,
+[code] = read in `external/Harmony-of-Despair/generated/default`, Wrexxial v0.6.0's recompiled exe); v2 designed and
+its loader side built (`tools/hodlib/kinds.py`, `tools/modloader`; tests `tools/modloader/test_kinds_v2.py`). The proxy
+side is a brief for the proxy writer (`k10_collshapes_v2_proxy_brief.md`, coordinator 11's notes folder). Game checks
+owed: §7.4. Plan row K10 (`behaviour_api/COMPILED_MODS_TO_LUA_PLAN.md`); `cell_height` (WASM_LOADTIME_COMPILE.md
+§15.3) can bake into a v2 body once the proxy carries `hodkinds 2`.
+
+### 7.1 What the callers that classify cells really read [code]
+
+- **`sub_82454AA8(this, f1 x, f2 y, r6 out obj)`, the ground class under a point.** `xi, yi = floor(x), floor(y)`;
+  `c = cell read (xi, yi)`; `step = floor probe (xi, yi, &obj, 0)`; `cls = (c & 1) ? sub_82454C78(c, step) : 0`.
+  `cls == 1` with `|step| < 2` and no object re-reads the cell at `y + step` and turns `cls` into 4 when that cell's
+  class is 4 (never: with `r4 = 0`, `82454C78` gives 0 for slopes and halves, so the branch is dead). `cls == 0`:
+  when `step == 0` the probe is asked again at `y + 1` (0 again: class 0); otherwise `sub_82454D68(this, x, y, obj)`,
+  the moving-platform class (reads the **object's** code at `obj+4`, never a cell; 0 with no object), masked by a
+  vcall comparing the owner. `*r6 = obj`. **The surface height always comes from the floor probe** (ported, exact for
+  any body); the cell code gives only the **kind** of ground.
+- **`sub_82454C78(r3 code, r4 step)`, the class table.** `(c & 0xC4) == 0 && (c & 0x20)` (half cells 0x21/0x23/0x31/
+  0x33...): `step == 0` → 0, else `c & 2` → 1 (solid; 2 for a water ceiling-only 0x0A-like code: `c & 8` without
+  `c & 1`), else 2. Slope (`c & 0xC0`): `step == 0` → 0, else `c & 4 ? 4 : 3`. Non-slope hazard (`c & 4`, no `c & 8`):
+  `5 + ((c >> 4) & 3)` (5-8). Anything else: `c & 2` → 1 (2 for `c & 8` without `c & 1`), else 2. So: **0 none,
+  1 solid ground, 2 one-way ground, 3/4 slope by direction, 5-8 hazard pieces.** Bits 0x20/0x30 never change a class
+  except through `step == 0`.
+- **`sub_82456150(this, f1 x, f2 y)`, may the body pass this point sideways.** `step = floor probe (x, y, &obj, 0)`;
+  `step == 0` → 1 (pass). Else `cls = (cell & 1) ? 82454C78(cell, step) : 0`: 0, 2, 3, 4, 7, 8 → pass; 1, 5, 6 →
+  block; then a moving platform's `82454D68` class can turn it to block (1, 5, 6). Height-free as well.
+- **`sub_82455AD0(this, f1 x, f2 y, f3 dx, r6 side)`, the walk/step check** (the caller behind 82455F74, the trace of
+  2026-11-22). Column `X = floor(x ± edge + dx)` (edges `+2432` / `+2440`), rows `Ytop = floor(y + this[2436])`,
+  `Ybot = floor(y + this[2444])`. On the ground (vcall 652 gives 0 or 1) the **floor probe** at `(X, Ybot)` gives the
+  step: `-step > |dx| + 2` → 1 (too tall: blocked); a step shifts `Ytop`/`Ybot` (and marks a slope class 3/4); with
+  no step a probe at `Ybot + |dx|` looks for a step down. Then the **cell read** samples the column at `Ytop`,
+  `Ytop + 16`, ... and always `Ybot`: a non-slope code with 0x01 and 0x02 → 1 (blocked), 0x01 alone → class 2, a floor
+  slope → 3/4, a ceiling slope asks the ceiling probe (non-zero → blocked). No floor bit → nothing. Then moving
+  platforms (`sub_823C37D0` / `sub_823C3300`). Returns 0 / 1 / 2 / 3 / 4. **This is the one caller that reads
+  geometry from stand-ins**: samples 16 px apart, so a body thinner than 16 rows can fall between two samples (why a
+  top quarter answers 0x03 in all 16 rows, §6), and a stand-in that says solid where the cell is open blocks early.
+- **Enemy edge and wall checks** (ENEMY_AI.md, `sub_82243EA8`, the floor service `sub_8225B150`, `sub_82240348`): they
+  ask the floor and ceiling probes (exact for any body); the base-game enemies' own checks that use the cell read
+  were not all identified (the ~95 readers), see §7.4 G7.
+
+**Conclusion.** No caller found needs a stand-in whose *surface* is the shape's: the height comes from the probes,
+and the stand-in gives the kind of ground (solid, one-way, slope, hazard) plus coarse geometry for the walk check's
+16-px samples. So v2 needs **no new hook**: the probes already answer any body (`collshapes.h` run tables), and
+the stand-ins can stay stock codes, chosen from the column **seen by halves**, provided the code readers' view stays
+close to the probes'.
+
+**Correction (K10-G2 FAIL, 2026-12-03, Opus):** the ground class *does* read the stand-in at the surface. 82454AA8
+reads the cell at the feet row (the player's y is the surface row: probe -1 there) and calls 82454C78 only with the
+floor bit; a non-half code with 0x02 (0x03) is class 1 **whatever the probe says**, a half code (0x20) is class 0 on
+probe 0 and ground otherwise. So a quantised F over a row-4 floor (0x03 in rows 0-3) held Soma at row 0 (y 720, exact
+724), and a quantised B over a row-5 floor (0x00 in rows 5-7) gave no ground until row 8's 0x33 (729.3, exact 725).
+The walk check (82455AD0 at 82455F74) ignores the half bits (0x01 with 0x02 blocks) and, after the probe's step,
+samples the row above the surface: so the rows above a surface must be air for it, and 0x33 there would block a walk
+along the floor. Fixed by the stand-in rule in §7.2.
+
+### 7.2 The v2 rule (decided, Opus)
+
+- **Bodies:** any `mask` / `rects`, several runs per column, free tops and bottoms, kinds as in v1.
+- **Quantised profile** per column: a half (rows 0-7, rows 8-15) counts as body when **4 or more** of its 8 rows are.
+  The v1 profile (E/F/T/B) of the result picks the stand-ins from the unchanged §8.4 table, per pixel, with two
+  exceptions (the G2 correction, §7.1): **open rows above the column's first body row take the empty code** (0x00 /
+  water 0x08: no ground and no wall above a surface), and **body rows whose half reads empty take the other half's
+  code** (a row-5 floor's rows 5-7: 0x33 / 0x31 / 0x3B / 0x39, half codes, so the probe decides the ground). For v1
+  bodies neither applies, so v1 tables and the shared vector file are byte-identical.
+- **Allowed** when, in every column, every body row lies within **4 rows** of a quantised row and every quantised row
+  within 4 rows of a body row (both empty or both not); quantised profiles change only at column 8 (v1's horizontal
+  rule; 1-px columns stay with v1b); hazard-platform seen as B is refused (as v1). So callers that classify cells see
+  each surface within 4 px of where the probes put it (floor at rows 1-4: seen at row 0; rows 5-7: seen at row 8;
+  9-12: row 8). Why 4: the walk check already accepts steps up to `|dx| + 2`, the wall probes' extra rows are 4 px
+  apart, and v1 accepted 8 rows (the top quarter's column) in game.
+- **Files:** `collision_shapes.txt` starts `kinds 2` when a start uses a v2 body, else `kinds 1` (older proxies keep
+  running v1-only starts). The Mod Loader refuses a start with a v2 body unless the proxy carries `hodkinds 2`
+  ("update the HoD proxy"). Vectors: `tools/hodlib/tests/collision_shape_vectors_v2.json` (37 bodies x kinds x water,
+  207 rows; `python -m hodlib.kinds vectors` writes both files).
+- **Editor:** no change: the catalogue sends masks, shapes.js draws any body, and the server's validation is
+  kinds.py's.
+
+### 7.3 What stays approximate
+
+Hazard kinds hurt where the stand-in says hazard (from the body's top down; below it, the quantised area: up to 4 px
+more or less than the body); a floating v2 body seen as T blocks the walk check from its top down to the cell's bottom
+(as v1's top quarter); water inside a column seen as T or F reads as the solid water code (as v1). The air above a
+free top (at most 4 rows: tops at rows 1-4) is where one walk-check sample (16 px apart) can miss a floating solid
+body; the exact wall probes still see it (G4's extra point). Open rows between two runs of one column keep the
+quantised code (a gap of at most 8 rows inside one cell: no player fits there; a short enemy might read ground in it).
+
+### 7.4 Game checks owed (after the proxy builds `hodkinds 2`; runner, Wrexxial v0.6.0)
+
+- **K10-G1** boot: `collshapes: on` with the self-check line; a v1-only start unchanged (kind file `kinds 1`).
+- **K10-G2** a solid floor with its top at row 4 and one at row 5 (seen F / B): walk at it from flat ground (expect a
+  wall: steps over `|dx| + 2`), jump onto it, stand (memory read: feet y = top - 1; the object's y float at +92, as `sub_82240348` reads it), walk off
+  both sides, no 4-px hop or sink.
+- **K10-G3** a body hanging down to row 11 (seen F): the head stops at row 12; walking under it at floor level.
+- **K10-G4** a floating 4-row ledge, rows 2-5 (seen T): stand on it, jump through from below (platform kind), walk
+  under it.
+- **K10-G5** a penned patrolling enemy (memory `pen-enemies-for-kill-tests`) on a row-5 floor: turns at its edges,
+  no fall-through.
+- **K10-G6** hazard from row 4 (seen F): where it starts to hurt (expect up to 4 px above the body).
+- **K10-G7** `HOD_COLLSHAPES_TRACE=1` on the G2 level: the callers that meet the v2 codes (the census of the cell
+  read's other users; any beyond 82454AA8 / 82456150 / 82455AD0 that misbehave get their own RE).

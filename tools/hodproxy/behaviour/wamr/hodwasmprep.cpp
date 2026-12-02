@@ -1,15 +1,18 @@
 // hodwasmprep: the proxy's own precheck and AOT gas pass (bh_wasmcheck.h, bh_wasminject.h) as a command, so a dev
 // .aot is made from exactly the bytes the proxy keys (WASM_LOADTIME_COMPILE.md C2). Dev only.
-//   hodwasmprep <module.wasm> <out folder>   writes <out folder>\<key>.wasm and prints the key
+//   hodwasmprep [--pure] <module.wasm> <out folder>   (--pure: the pure pool's copy, wasm_inject_pure) writes <out folder>\<key>.wasm and prints the key
 // wamr\make_aot.py then compiles every <key>.wasm in the folder to <key>.aot + <key>.aot.fnv.
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include "../bh_wasminject.h"
 
 int main(int argc, char** argv) {
+  bool pure = argc == 4 && !strcmp(argv[1], "--pure");   // (the pure-function pool's copy, §14)
+  if (pure) argv++, argc--;
   if (argc != 3) {
-    fprintf(stderr, "usage: hodwasmprep <module.wasm> <out folder>\n");
+    fprintf(stderr, "usage: hodwasmprep [--pure] <module.wasm> <out folder>\n");
     return 2;
   }
   FILE* f = fopen(argv[1], "rb");
@@ -25,7 +28,7 @@ int main(int argc, char** argv) {
   if (!bh::wasm_precheck(b, (uint32_t)n, why, sizeof why)) return fprintf(stderr, "hodwasmprep: refused: %s\n", why), 1;
   uint32_t plen = 0;
   const char* err = nullptr;
-  uint8_t* p = bh::wasm_inject_gas(b, (uint32_t)n, &plen, &err);
+  uint8_t* p = pure ? bh::wasm_inject_pure(b, (uint32_t)n, &plen, &err) : bh::wasm_inject_gas(b, (uint32_t)n, &plen, &err);
   if (!p) return fprintf(stderr, "hodwasmprep: %s\n", err), 1;
   unsigned long long key = (unsigned long long)bh::wi_fnv64(p, plen);
   char out[MAX_PATH + 32];

@@ -1,0 +1,1825 @@
+{
+  "schema": "hod-charhost-template/1",
+  "template": "alucard",
+  "base": "host:alucard",
+  "title": "Alucard's player module (dllAlucard.dll, the base game) as a character host",
+  "sources": [
+    "docs/research/charhost/ALUCARD_TEMPLATE_RE.md (2026-12-02)",
+    "docs/research/charhost/SOMA_TEMPLATE_RE.md (the base-game host pattern: package_files, the def record cut), SHANOA_TEMPLATE_RE.md §10.2 (the exe's weapon art path 8246CA28)",
+    "docs/research/CHARACTER_HOST_DESIGN.md §2-§4, §12g (equipment)",
+    "the plain data/player_dll/dllAlucard.dll unpacked (not the TU2-patched recompile): bytes, functions, direct calls"
+  ],
+  "module": {
+    "file": "dllAlucard.dll",
+    "package": 0,
+    "path": "data/player_dll/dllAlucard.dll",
+    "sha256": "0e4c0ed710ab616d6e3080578d468586ac6583f571fbf9fad05bae63e0d4da07",
+    "image_sha256": "0ecd2cd178b1b6b657fac4d635f6bc95a9466ffe75a919933e9cf6c24ef7af81",
+    "image_base": "0x83000000",
+    "image_size": "0x90000",
+    "code_rva": "0x10000",
+    "code_size": "0x20194",
+    "character_id": 2,
+    "vtable_rva": "0x2DA0",
+    "vtable_entries": 288,
+    "missing": "needs the game's own data/player_dll/dllAlucard.dll (the base game's Alucard) for its character host"
+  },
+  "def": {
+    "path": "data/player/player_default.def",
+    "sha256": "ca8970c0031f63a5b5e06dfe67795e0f7c7f99f5480cbef320e4f37f4f22fb2a",
+    "size": 1216,
+    "record": "0x158",
+    "cut": "0xA4",
+    "fields": {
+      "record_count": {
+        "offset": "0x00",
+        "type": "u32",
+        "stock": 6,
+        "clone": "keep",
+        "note": "6 records in the file; the def-clone keeps Alucard's (def.record, moved up behind this word) and writes 1 here"
+      },
+      "id": {
+        "offset": "0x04",
+        "type": "u32",
+        "stock": 2,
+        "clone": "seat",
+        "note": "must equal the module's id function (the host build patches his own li r3,2 to the seat)"
+      },
+      "name_text": {
+        "offset": "0x08",
+        "type": "u32",
+        "stock": "0x00060001",
+        "clone": "mod",
+        "note": "text id; top byte = package x 4 (package 0: the base game)"
+      },
+      "title_text": {
+        "offset": "0x0C",
+        "type": "u32",
+        "stock": "0x00070001",
+        "clone": "mod"
+      },
+      "bio_text": {
+        "offset": "0x10",
+        "type": "u32",
+        "stock": "0x00080001",
+        "clone": "mod"
+      },
+      "hp": {
+        "offset": "0x20",
+        "type": "u16",
+        "stock": 300,
+        "clone": "mod"
+      },
+      "mp": {
+        "offset": "0x22",
+        "type": "u16",
+        "stock": 100,
+        "clone": "mod"
+      },
+      "stat_0": {
+        "offset": "0x26",
+        "type": "u8",
+        "stock": 6,
+        "clone": "mod",
+        "tag": "inferred",
+        "note": "stat bytes; meaning not traced"
+      },
+      "stat_1": {
+        "offset": "0x27",
+        "type": "u8",
+        "stock": 5,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "stat_2": {
+        "offset": "0x28",
+        "type": "u8",
+        "stock": 5,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "stat_3": {
+        "offset": "0x29",
+        "type": "u8",
+        "stock": 5,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "stat_4": {
+        "offset": "0x2A",
+        "type": "u8",
+        "stock": 4,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "permission_bits": {
+        "offset": "0x2C",
+        "type": "u16",
+        "stock": "0x4FFF",
+        "clone": "mod"
+      },
+      "weapon": {
+        "offset": "0x30",
+        "type": "u32",
+        "stock": "0x62",
+        "clone": "mod",
+        "note": "the starting weapon: weaponset row 47 (item 0x62, class 4, a sword), his right hand"
+      },
+      "equip_1": {
+        "offset": "0x34",
+        "type": "u32",
+        "stock": "0xAC",
+        "clone": "mod",
+        "note": "the second hand: item 0xAC (weapon 121, the bare fist row, mask 0x23); its row isn't opened for a seat, so a mod names its own or 0"
+      },
+      "armour": {
+        "offset": "0x3C",
+        "type": "u32",
+        "stock": "0x2EB",
+        "clone": "mod",
+        "tag": "inferred",
+        "note": "a guardset item (his bit 0x2 opens the guard rows)"
+      },
+      "item_0": {
+        "offset": "0x50",
+        "type": "u32",
+        "stock": "0x73C",
+        "clone": "mod",
+        "tag": "inferred",
+        "note": "dark magic 1 (darkmagicset row 1, item 0x73C): equip slot 8, Simon's start-item place (H2's map)"
+      },
+      "equip_60": {
+        "offset": "0x60",
+        "type": "u32",
+        "stock": "0x2081",
+        "clone": "mod",
+        "tag": "inferred",
+        "note": "not traced (Shanoa's Magnes place)"
+      },
+      "module_name": {
+        "offset": "0x6C",
+        "type": "ascii:16",
+        "stock": "Alucard",
+        "clone": "Test{seat}",
+        "note": "the game loads dll<name>.dll: the seat's host clone (recipes' def-clone seat)"
+      },
+      "model_folder": {
+        "offset": "0x7C",
+        "type": "ascii:16",
+        "stock": "aru/p_aru_00",
+        "clone": "chost{seat}/p_ch{seat}",
+        "tag": "inferred",
+        "note": "read by the character-select preload (DLCnn:/data/opd/player/<+0x7C>.opd): the body sprite's per-seat path without .opd, the same path as patch body_sprite"
+      },
+      "collection_mode": {
+        "offset": "0x8C",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod"
+      },
+      "collection_count": {
+        "offset": "0x8D",
+        "type": "u8",
+        "stock": 5,
+        "clone": "mod"
+      },
+      "collection_0": {
+        "offset": "0x90",
+        "type": "u32",
+        "stock": "0x73B",
+        "clone": "mod"
+      },
+      "collection_1": {
+        "offset": "0x94",
+        "type": "u32",
+        "stock": "0x73C",
+        "clone": "mod"
+      },
+      "collection_2": {
+        "offset": "0x98",
+        "type": "u32",
+        "stock": "0x73D",
+        "clone": "mod"
+      },
+      "collection_3": {
+        "offset": "0x9C",
+        "type": "u32",
+        "stock": "0x73E",
+        "clone": "mod"
+      },
+      "collection_4": {
+        "offset": "0xA0",
+        "type": "u32",
+        "stock": "0x73F",
+        "clone": "mod"
+      }
+    }
+  },
+  "equipment": {
+    "note": "Alucard's starting weapon (base weapon 47, item 0x62, a sword) and the rows his bit 0x2 opens: the guard rows and the 5 dark magic spells; read in the game's files 2026-12-02. His weapon rows (bit 0x2, 76 base and 5 DLC) are NOT opened: the exe's weapon art path 8246CA28 draws a seat's weapon from wp/p_wp<id>.opd, and the base rows' Alucard sprite ids name his ar/ files (another numbering), so a seat would draw other weapons' art. The package's own weapon row carries his sword under the wp/ name (art publish)",
+    "weapon": {
+      "from": "data/player/weaponset.dat",
+      "sha256": "5e16c45739fee354e9c3e11eae4508a58faf8769da0a84ff1814c8b01a0a2c1b",
+      "row": 47,
+      "index": 47,
+      "item": "0x62",
+      "mask": "0x2",
+      "sprites": "0xFFFFFF00",
+      "def_fields": [
+        "weapon"
+      ],
+      "text": [
+        [
+          0,
+          47
+        ],
+        [
+          1,
+          47
+        ]
+      ],
+      "art": {
+        "folder": "data/opd/weapon/ar/",
+        "files": {
+          "P_ARSW00.OPD": "98785fedcbd143a4c983a97390eec0f0a508ebb7a2409db26357e1ea62b705d3",
+          "T_ARSW01.CSR": "2021ddc316227eb23ea5a0b3bd24c8d6b48a10b71e046aa7e6398c15a3b1a511",
+          "C_ARSW01.COL": "c7e54c3a82e9c3c50237b1290a0bf9f5ea28bf2a161e7bd13f65e84eaf7374e4"
+        },
+        "publish": {
+          "p_wp00.opd": "P_ARSW00.OPD"
+        }
+      }
+    },
+    "text_groups": 17,
+    "bits": [
+      {
+        "table": "data/player/guardset.dat",
+        "magic": "GURD",
+        "version": 1,
+        "size": 78,
+        "offset": "0x14",
+        "test": "0x2",
+        "rows": 141,
+        "sha256": "e00ba6c3ec5caa1380858296be9e2baa33a43014d3d1d1a98611df8d6c6a9050"
+      },
+      {
+        "table": "dlc:02/data/item/guardset_dlc02.dat",
+        "magic": "GURD",
+        "version": 1,
+        "size": 78,
+        "offset": "0x14",
+        "test": "0x2",
+        "rows": 4,
+        "sha256": "ac17aea3fb0b7c494a7475994d0490d97b359ca18719bfc3f8ebb6077b495ce8"
+      },
+      {
+        "table": "dlc:03/data/item/guardset_dlc03.dat",
+        "magic": "GURD",
+        "version": 1,
+        "size": 78,
+        "offset": "0x14",
+        "test": "0x2",
+        "rows": 4,
+        "sha256": "8d2b336d302d6d8ca1dcd7771fbbeba56f417b5d16826523056690c6468b2f7c"
+      },
+      {
+        "table": "dlc:04/data/item/guardset_dlc04.dat",
+        "magic": "GURD",
+        "version": 1,
+        "size": 78,
+        "offset": "0x14",
+        "test": "0x2",
+        "rows": 1,
+        "sha256": "d5892061df4a6c842443b04ec9dd4a57780e6d1e30eb63070cb9c0b6540aec72"
+      },
+      {
+        "table": "dlc:07/data/item/guardset_dlc07.dat",
+        "magic": "GURD",
+        "version": 1,
+        "size": 78,
+        "offset": "0x14",
+        "test": "0x2",
+        "rows": 2,
+        "sha256": "f76b6f71a39c0ded5ae3ddf2f3c7092beda34b7ae69b5f77a61104fc4041cb02"
+      },
+      {
+        "table": "data/player/darkmagicset.dat",
+        "magic": "DKMG",
+        "version": 1,
+        "size": 62,
+        "offset": "0x2E",
+        "test": "0x2",
+        "rows": 5,
+        "sha256": "e36123344ad9887f52e457438adea01881c6fa29a1ee1183cbdbe25b2db44afb"
+      }
+    ]
+  },
+  "objects": {
+    "entity": {
+      "kind": "entity",
+      "note": "the exe's player object (the engine's player handle)"
+    },
+    "ctrl": {
+      "kind": "pointer",
+      "from": "entity",
+      "at": "0x924",
+      "note": "the module's player object (840 bytes)"
+    },
+    "body": {
+      "kind": "pointer",
+      "from": "ctrl",
+      "at": "0x58",
+      "note": "ctrl+88: stats and velocity"
+    },
+    "jump_state": {
+      "kind": "pointer",
+      "from": "ctrl",
+      "at": "0x88",
+      "note": "ctrl+92+4*11: state 11's object (made by init with the jump ctor rva 0x1EFE8, per player)"
+    }
+  },
+  "fields": {
+    "state": {
+      "object": "ctrl",
+      "offset": 572,
+      "type": "i32",
+      "access": "read",
+      "tag": "code"
+    },
+    "previous_state": {
+      "object": "ctrl",
+      "offset": 576,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "written by the internal state change (the base class's, shared with Soma's)"
+    },
+    "next_state": {
+      "object": "ctrl",
+      "offset": 580,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "the engine's set_state writes it through setState (vtable entry 86), never a script"
+    },
+    "next_state_arg": {
+      "object": "ctrl",
+      "offset": 588,
+      "type": "i32",
+      "access": "read",
+      "tag": "code"
+    },
+    "motion": {
+      "object": "ctrl",
+      "offset": 584,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "the motion id a state's enter writes"
+    },
+    "time_in_state": {
+      "object": "ctrl",
+      "offset": 568,
+      "type": "f32",
+      "access": "read",
+      "tag": "code"
+    },
+    "local": {
+      "object": "ctrl",
+      "offset": 556,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "1 = this machine's player (= entity+2352); never answerable"
+    },
+    "facing": {
+      "object": "ctrl",
+      "offset": 592,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "hod.facing writes it through ctrl vtable entry 15 (PAMA's own path), not as a field"
+    },
+    "air_mode": {
+      "object": "ctrl",
+      "offset": 308,
+      "type": "u32",
+      "access": "read",
+      "tag": "inferred",
+      "check": "A11",
+      "note": "0/1 ground, 2 air, 3 kick (the shared layout, CHARLOTTE §1.3)"
+    },
+    "grounded": {
+      "derived": {
+        "field": "air_mode",
+        "in": [
+          0,
+          1
+        ]
+      },
+      "access": "read",
+      "tag": "inferred",
+      "check": "A11"
+    },
+    "crouching": {
+      "derived": {
+        "field": "state",
+        "in": [
+          7,
+          24
+        ]
+      },
+      "access": "read",
+      "tag": "inferred",
+      "check": "A11"
+    },
+    "air_jumps_used": {
+      "object": "ctrl",
+      "offset": 598,
+      "type": "u8",
+      "access": "read",
+      "tag": "code",
+      "note": "TryDoubleJump rva 0x1CDC0 allows one while 0; the engine's air_jumps_max counter writes it; mist's end (state 38) writes 1 unless in water"
+    },
+    "in_water": {
+      "object": "ctrl",
+      "offset": 724,
+      "type": "u8",
+      "access": "read",
+      "tag": "inferred",
+      "check": "A11",
+      "note": "ctrl+0x2D4, in_water in the shared layout; read-only"
+    },
+    "hurt_kind": {
+      "object": "ctrl",
+      "offset": 692,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "1-13, written by the exe through ctrl entry 133; TryHurt rva 0x1C4D0 maps it to 26-30 (13 -> 29, which has no object in Alucard's module)"
+    },
+    "hurt_ticks": {
+      "object": "ctrl",
+      "offset": 700,
+      "type": "f32",
+      "access": "read",
+      "tag": "code",
+      "note": "the hurt timer (ctrl entry 135 returns it as a float; units not traced)"
+    },
+    "attack_request": {
+      "object": "ctrl",
+      "offset": 604,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "6 = none"
+    },
+    "attack_kind": {
+      "object": "ctrl",
+      "offset": 608,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "0/1 weapon (X/Y), 2-5 bullet soul throw, 6 none"
+    },
+    "attack_phase": {
+      "object": "ctrl",
+      "offset": 612,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "the attack's phase; Dana's hold-to-spin writes 2 while the button is held, 3 at the release: a held rule's \"phase\" names it (audit A5)"
+    },
+    "seat": {
+      "derived": {
+        "field": "seat_id",
+        "is": "the player's id: ctrl vtable entry 144 (the seat's private id stub, patch id)"
+      },
+      "access": "read",
+      "tag": "code"
+    },
+    "walk_base": {
+      "object": "body",
+      "offset": 316,
+      "type": "f32",
+      "access": "owner_write",
+      "range": [
+        22.5,
+        270.0
+      ],
+      "default": 90.0,
+      "tag": "code",
+      "check": "A9",
+      "note": "init writes 90.0 (rva 0x222C)"
+    },
+    "jump_vy": {
+      "object": "jump_state",
+      "offset": 28,
+      "type": "f32",
+      "access": "owner_write",
+      "range": [
+        -870.0,
+        -72.5
+      ],
+      "default": -290.0,
+      "tag": "code",
+      "check": "A9",
+      "note": "the jump ctor rva 0x1EFE8 writes -290.0 (rva 0x212C) at +28"
+    },
+    "jump_g": {
+      "object": "ctrl",
+      "offset": 708,
+      "type": "f32",
+      "access": "owner_write",
+      "range": [
+        145.0,
+        1740.0
+      ],
+      "default": 580.0,
+      "tag": "inferred",
+      "check": "A9",
+      "note": "init calls ctrl entry 10 with 580.0 (rva 0x2230)"
+    },
+    "attack_param": {
+      "object": "ctrl",
+      "offset": 312,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "the attack request's parameter: the bullet soul's id in kinds 2-5 (state 23's enter reads it)"
+    },
+    "capabilities": {
+      "object": "ctrl",
+      "offset": 528,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "init ORs in 0x123 (rva 0x11174): 0x1 martial query, 0x2 and 0x20 exe effects (not traced), 0x100 the shield guard (exe 82450658/82450708)"
+    },
+    "hurt_lock": {
+      "object": "ctrl",
+      "offset": 696,
+      "type": "u8",
+      "access": "read",
+      "tag": "code",
+      "note": "ctrl entry 134 writes it: mist's enter sets 1 (no hurt while a mist), its end 0"
+    },
+    "command_move": {
+      "object": "ctrl",
+      "offset": 364,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "the command move's sub-kind 6-24 (ctrl entry 89 writes it; state 39 runs it)"
+    }
+  },
+  "absent": {
+    "frame": "the animation frame isn't in Alucard's ctrl (the shared layout); the engine reads it from the entity's sprite when H5 catalogues it"
+  },
+  "move": {
+    "walk_speed": {
+      "kind": "scale",
+      "field": "walk_base",
+      "range": [
+        0.25,
+        3.0
+      ],
+      "apply": "spawn_and_write",
+      "tag": "code",
+      "check": "A9"
+    },
+    "jump_velocity": {
+      "kind": "scale",
+      "field": "jump_vy",
+      "range": [
+        0.25,
+        3.0
+      ],
+      "apply": "spawn_and_write",
+      "tag": "code",
+      "check": "A9",
+      "note": "the first jump only; the double jump (state 12) has its own constants, not traced"
+    },
+    "gravity_scale": {
+      "kind": "scale",
+      "field": "jump_g",
+      "range": [
+        0.25,
+        3.0
+      ],
+      "apply": "spawn_and_write",
+      "tag": "inferred",
+      "check": "A9"
+    },
+    "air_jumps_max": {
+      "kind": "air_jump_counter",
+      "range": [
+        0,
+        3
+      ],
+      "native": 1,
+      "used_field": "air_jumps_used",
+      "take_off_states": [
+        11,
+        15
+      ],
+      "air_jump_state": 12,
+      "reset_states": [
+        17,
+        18
+      ],
+      "tag": "inferred",
+      "check": "A10",
+      "note": "native: one air jump while air_jumps_used is 0. The engine counts enters of state 12 since the last reset state; after an enter it writes air_jumps_used = 0 while the count < max, and for max 0 it writes 1 on enter of a take-off state (the v0.21 A state_rule pattern, engine-side). Mist's end (state 38) writes air_jumps_used = 1 unless in water: an air jump used by the mist"
+    }
+  },
+  "states": {
+    "count": 54,
+    "valid": [
+      1,
+      53
+    ],
+    "idle": 1,
+    "fall": 15,
+    "death": 31,
+    "hurt": [
+      26,
+      27,
+      28,
+      30
+    ],
+    "landing": [
+      17,
+      18
+    ],
+    "native_attack": [
+      23,
+      24,
+      25
+    ],
+    "slots": [
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52
+    ],
+    "slot_object": {
+      "states": [
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "size": 40,
+      "vtable_rva": "0x32B8",
+      "alloc_word_rva": "0x41350",
+      "free_word_rva": "0x41354",
+      "words": {
+        "4": "ctrl",
+        "8": "body",
+        "12": "input",
+        "16": "zero"
+      },
+      "make_after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78; only into a null slot",
+      "note": "state 10's vtable (acc = the shared li r3,0 at rva 0x18A50: refuses native attacks; reset rva 0x1C908); input = what ctrl entry 271 returns; allocated through the allocator word (the factory's, rva 0x41350, free 0x41354) so teardown (entry 5, frees ids 0-53) frees it; 40 bytes >= state 10's 36"
+    },
+    "exit_by_engine": true,
+    "note": "setState (entry 86, rva 0x18880, the base class's) ignores ids <= 0 and >= 54; a normal change never calls the old state's exit. Slots are 40-52: Alucard's init makes objects for 1-28, 30-39 and 53 (37/38 the mist, 39 the command move); 29 has no object but TryHurt's kind 13 goes there (as Soma's). No bat or wolf state exists in the module (ALUCARD_TEMPLATE_RE §6)",
+    "native": {
+      "1": {
+        "name": "stand",
+        "enter": {
+          "rva": "0x144E8",
+          "words": 29,
+          "sig": "0x03E1404EB12B1E04"
+        },
+        "update": {
+          "rva": "0x14560",
+          "words": 146,
+          "sig": "0x1B4ACEC8C78D03A8"
+        },
+        "exit": {
+          "rva": "0x147A8",
+          "words": 151,
+          "sig": "0x001FE3B8AE417640"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "7": {
+        "name": "crouch",
+        "enter": {
+          "rva": "0x20840",
+          "words": 36,
+          "sig": "0xA388191955E385B5"
+        },
+        "update": {
+          "rva": "0x14080",
+          "words": 64,
+          "sig": "0x76502B2BB415F8E7"
+        },
+        "exit": {
+          "rva": "0x20A18",
+          "words": 12,
+          "sig": "0xA920A64D76E469E0"
+        },
+        "tag": "code"
+      },
+      "10": {
+        "name": "Alucard's own state 10 (from 19/20's update; motion 23); the script slots' vtable donor",
+        "enter": {
+          "rva": "0x12DF8",
+          "words": 47,
+          "sig": "0x2450450003F95BD8"
+        },
+        "update": {
+          "rva": "0x12EB8",
+          "words": 23,
+          "sig": "0xE7AE924855DBCA87"
+        },
+        "exit": {
+          "rva": "0x12F18",
+          "words": 35,
+          "sig": "0xBB5321A45DBB3048"
+        },
+        "tag": "inferred"
+      },
+      "11": {
+        "name": "jump",
+        "enter": {
+          "rva": "0x13708",
+          "words": 45,
+          "sig": "0x2DFA75328ADF6F9F"
+        },
+        "update": {
+          "rva": "0x137C0",
+          "words": 62,
+          "sig": "0xDBA77AC2BEEC891C"
+        },
+        "exit": {
+          "rva": "0x138B8",
+          "words": 57,
+          "sig": "0x2D6B8A3675B203FF"
+        },
+        "tag": "code"
+      },
+      "12": {
+        "name": "double jump",
+        "enter": {
+          "rva": "0x13AB8",
+          "words": 5,
+          "sig": "0x1A4D02770DE48942"
+        },
+        "update": {
+          "rva": "0x13AD0",
+          "words": 18,
+          "sig": "0x23A7CA4A98DF07B6"
+        },
+        "exit": {
+          "rva": "0x13A90",
+          "words": 10,
+          "sig": "0x5A611C3B45EF0751"
+        },
+        "tag": "code"
+      },
+      "15": {
+        "name": "fall",
+        "enter": {
+          "rva": "0x12FA8",
+          "words": 5,
+          "sig": "0xBEE23E86BAA30363"
+        },
+        "update": {
+          "rva": "0x12FC0",
+          "words": 23,
+          "sig": "0x52DA5B1B2540EAE6"
+        },
+        "exit": {
+          "rva": "0x1EFB8",
+          "words": 12,
+          "sig": "0x87E1700DB93E7E88"
+        },
+        "tag": "code"
+      },
+      "17": {
+        "name": "landing",
+        "enter": {
+          "rva": "0x13BC0",
+          "words": 73,
+          "sig": "0x7031CEE9095CAB4A"
+        },
+        "update": {
+          "rva": "0x13CE8",
+          "words": 64,
+          "sig": "0xDEDDFE9C789050C2"
+        },
+        "exit": {
+          "rva": "0x14F40",
+          "words": 12,
+          "sig": "0x6E82FC3F5FEF80A3"
+        },
+        "tag": "code"
+      },
+      "18": {
+        "name": "landing",
+        "enter": {
+          "rva": "0x13DE8",
+          "words": 73,
+          "sig": "0x57E536ACDCD0AB4F"
+        },
+        "update": {
+          "rva": "0x13CE8",
+          "words": 64,
+          "sig": "0xDEDDFE9C789050C2"
+        },
+        "exit": {
+          "rva": "0x14F40",
+          "words": 12,
+          "sig": "0x6E82FC3F5FEF80A3"
+        },
+        "tag": "code"
+      },
+      "23": {
+        "name": "attack (ground): weapon swing or dark magic",
+        "enter": {
+          "rva": "0x11B08",
+          "words": 248,
+          "sig": "0x35EE34626B3593EF"
+        },
+        "update": {
+          "rva": "0x11EE8",
+          "words": 519,
+          "sig": "0xB81D577E2F5B8F01"
+        },
+        "exit": {
+          "rva": "0x12090",
+          "words": 413,
+          "sig": "0xEDD5F98974E22C43"
+        },
+        "tag": "code"
+      },
+      "24": {
+        "name": "attack (crouch)",
+        "enter": {
+          "rva": "0x122D8",
+          "words": 267,
+          "sig": "0xDE6339A32010242B"
+        },
+        "update": {
+          "rva": "0x12708",
+          "words": 5,
+          "sig": "0xBD7E7ED8E9D5A675"
+        },
+        "exit": {
+          "rva": "0x12720",
+          "words": 233,
+          "sig": "0x653053EFBF257DA5"
+        },
+        "tag": "code"
+      },
+      "25": {
+        "name": "attack (air)",
+        "enter": {
+          "rva": "0x12728",
+          "words": 231,
+          "sig": "0xD5E9D6D083ACCFB9"
+        },
+        "update": {
+          "rva": "0x12C10",
+          "words": 60,
+          "sig": "0x5DE229676DACA317"
+        },
+        "exit": {
+          "rva": "0x12D00",
+          "words": 7,
+          "sig": "0x388A5B2CC3072F84"
+        },
+        "tag": "code"
+      },
+      "26": {
+        "name": "hurt (kinds 1-2)",
+        "enter": {
+          "rva": "0x12D08",
+          "words": 5,
+          "sig": "0x5BCABD65179F3387"
+        },
+        "update": {
+          "rva": "0x12D20",
+          "words": 5,
+          "sig": "0xB17E47757F68316D"
+        },
+        "exit": {
+          "rva": "0x13458",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code"
+      },
+      "27": {
+        "name": "hurt (kinds 3-4)",
+        "enter": {
+          "rva": "0x12D38",
+          "words": 5,
+          "sig": "0xA82584BCA839DD1D"
+        },
+        "update": {
+          "rva": "0x12D50",
+          "words": 5,
+          "sig": "0x6720F9374D0F58E2"
+        },
+        "exit": {
+          "rva": "0x13458",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code"
+      },
+      "28": {
+        "name": "hurt (kinds 5-10)",
+        "enter": {
+          "rva": "0x12D68",
+          "words": 5,
+          "sig": "0x5DC8367E75E10492"
+        },
+        "update": {
+          "rva": "0x12D80",
+          "words": 5,
+          "sig": "0xE946CCDC11866BEB"
+        },
+        "exit": {
+          "rva": "0x13458",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code"
+      },
+      "30": {
+        "name": "hurt (launch, kinds 11-12)",
+        "enter": {
+          "rva": "0x14A08",
+          "words": 51,
+          "sig": "0x182FBF49B8938B99"
+        },
+        "update": {
+          "rva": "0x213E0",
+          "words": 74,
+          "sig": "0x75489C921DDE5694"
+        },
+        "exit": {
+          "rva": "0x13458",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code"
+      },
+      "31": {
+        "name": "death",
+        "enter": {
+          "rva": "0x1A810",
+          "words": 203,
+          "sig": "0x918CDBA0AF8A8AC6"
+        },
+        "update": {
+          "rva": "0x1AAA0",
+          "words": 39,
+          "sig": "0xB77954D4EC57B1BC"
+        },
+        "exit": {
+          "rva": "0x1AB40",
+          "words": 17,
+          "sig": "0xE41DD4D0377AD80D"
+        },
+        "tag": "code"
+      },
+      "37": {
+        "name": "mist (pressed 0x100 with MP: free flight, no hurt; motion 258)",
+        "enter": {
+          "rva": "0x13080",
+          "words": 82,
+          "sig": "0x48D922BAED9FC33F"
+        },
+        "update": {
+          "rva": "0x131C8",
+          "words": 163,
+          "sig": "0x001F3D3B3FD59423"
+        },
+        "exit": {
+          "rva": "0x13458",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code"
+      },
+      "38": {
+        "name": "mist end (back to state 15; clears the hurt lock)",
+        "enter": {
+          "rva": "0x13460",
+          "words": 57,
+          "sig": "0xFC59583F1DCF6521"
+        },
+        "update": {
+          "rva": "0x13548",
+          "words": 112,
+          "sig": "0x2D05FD9687AF8571"
+        },
+        "exit": {
+          "rva": "0x13458",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code"
+      },
+      "39": {
+        "name": "command move (the command block's one state: sub-kind ctrl+364 6-24, MP cost ctrl+376)",
+        "enter": {
+          "rva": "0x14FE8",
+          "words": 744,
+          "sig": "0xD52D8DC2EA4A2C7D"
+        },
+        "update": {
+          "rva": "0x15730",
+          "words": 278,
+          "sig": "0x152CD91BE5F9F4B4"
+        },
+        "exit": {
+          "rva": "0x15A60",
+          "words": 74,
+          "sig": "0xAD19DCD17D3E1C22"
+        },
+        "tag": "code"
+      },
+      "53": {
+        "name": "unnamed action (pressed attack_x/attack_y with ctrl entry 42)",
+        "enter": {
+          "rva": "0x1B8B0",
+          "words": 58,
+          "sig": "0xB4AFD26CF6779093"
+        },
+        "update": {
+          "rva": "0x1B998",
+          "words": 97,
+          "sig": "0x37F927EF0319C5F4"
+        },
+        "exit": {
+          "rva": "0x1BB20",
+          "words": 108,
+          "sig": "0x4A453F531A5F8CBE"
+        },
+        "tag": "code"
+      }
+    }
+  },
+  "native_off": [
+    {
+      "group": "spells",
+      "suppress_pressed": "0x80",
+      "buttons": [
+        "subweapon"
+      ],
+      "tag": "code",
+      "check": "A8",
+      "note": "the exe's 82450C88 starts dark magic (attack request kinds 2-5 -> states 23-25, equip slots 8-11 by direction) from pressed 0x80, gated by ctrl+596"
+    },
+    {
+      "group": "weapon_y",
+      "suppress_pressed": "0x40",
+      "buttons": [
+        "attack_y"
+      ],
+      "also_stops": [
+        53
+      ],
+      "tag": "code",
+      "check": "A8",
+      "note": "also the left hand's shield guard (held 0x40 with a shield)"
+    },
+    {
+      "group": "weapon_x",
+      "suppress_pressed": "0x20",
+      "buttons": [
+        "attack_x"
+      ],
+      "also_stops": [
+        53
+      ],
+      "tag": "code",
+      "check": "A8",
+      "note": "the character then has no native weapon attack (kind 0) from X"
+    },
+    {
+      "group": "mist",
+      "suppress_pressed": "0x100",
+      "buttons": [
+        "guardian"
+      ],
+      "tag": "code",
+      "check": "A8",
+      "note": "the mist trigger rva 0x1D428 (called by most states' update) starts state 37 from pressed 0x100 with MP; suppressing it is the safe choice for a mod whose scripts take states over anywhere (states 37/38 must not be left by set_state: ALUCARD_TEMPLATE_RE §6.2)"
+    },
+    {
+      "group": "shield_guard",
+      "clear_bits": {
+        "object": "ctrl",
+        "offset": 528,
+        "type": "u32",
+        "bits": "0x100",
+        "when": "after_init"
+      },
+      "tag": "code",
+      "check": "A3",
+      "note": "the exe's 82450658/82450708 guard with a shield (class 14) held on X/Y only while ctrl+528 & 0x100: cleared once after init"
+    },
+    {
+      "group": "command_moves",
+      "redirect_state": {
+        "from": 39,
+        "to": 1
+      },
+      "hook": "state_39",
+      "tag": "inferred",
+      "check": "A13",
+      "note": "drops the command moves (state 39): its enter asks for the idle state; the MP cost is already taken by the command block (rva 0x1D630) when 39 starts"
+    },
+    {
+      "group": "action_53",
+      "redirect_state": {
+        "from": 53,
+        "to": 1
+      },
+      "hook": "state_53",
+      "tag": "inferred",
+      "check": "A8",
+      "note": "keeps the buttons, drops state 53 (as Simon's): its enter asks for the idle state (setState 1)"
+    }
+  ],
+  "patches": [
+    {
+      "name": "id",
+      "kind": "id_function",
+      "rva": "0x11220",
+      "entries": [
+        143,
+        144
+      ],
+      "stock": "386000024e800020",
+      "tag": "code",
+      "note": "private (2 references: ctrl vtable entries 143/144 only). Entry 145/150 are the shared li r3,1 (rva 0x11228), 287 another constant (li r3,3 at rva 0x11568)"
+    },
+    {
+      "name": "package_files",
+      "kind": "vtable_word",
+      "entry": 147,
+      "stock_rva": "0x18A50",
+      "stock_code": "386000004e800020",
+      "new_rva": "0x11228",
+      "new_code": "386000014e800020",
+      "used_by": "exe 824481B0/82448330 (body sprite path) and 824537B8 (voice bank path): non-zero = the player's package drive (player+2344's row) goes in front of the path, zero = the path as it is (D:, game:)",
+      "tag": "code",
+      "note": "stock Alucard is a base-game character (entry 147 answers 0, the shared li r3,0, 38 references): pointed at the shared li r3,1; blr (rva 0x11228, 35 references), as Soma's"
+    },
+    {
+      "name": "body_sprite",
+      "kind": "string",
+      "rva": "0x20C0",
+      "stock": "data/opd/player/aru/p_aru_00.opd",
+      "room": 52,
+      "value": "data/opd/player/chost{seat}/p_ch{seat}.opd",
+      "placeholder": "data/opd/player/chost/p_body.opd",
+      "used_by": "ctrl vtable entry 152 (the stage body sprite)",
+      "tag": "code",
+      "note": "32 characters + NUL, zeros to rva 0x20F4 (a float): 52 bytes, nothing refers inside. A file name of the seat's own (p_ch<seat>): the game reuses a body sprite already loaded under the same file name"
+    },
+    {
+      "name": "voice_bank_en",
+      "kind": "string",
+      "rva": "0x2090",
+      "stock": "\\data\\sound\\VX_ALUCARD",
+      "room": 24,
+      "value": "\\data\\sound\\VX_CH{seat}",
+      "used_by": "ctrl vtable entry 274 (bank path, r4 = 0)",
+      "tag": "code"
+    },
+    {
+      "name": "voice_bank_ja",
+      "kind": "string",
+      "rva": "0x20A8",
+      "stock": "\\data\\sound\\VXJ_ALUCARD",
+      "room": 24,
+      "value": "\\data\\sound\\VXJ_CH{seat}",
+      "used_by": "ctrl vtable entry 274 (bank path, r4 != 0)",
+      "tag": "code",
+      "note": "full: 23 characters + NUL"
+    },
+    {
+      "name": "voice_cues",
+      "kind": "string_prefix",
+      "stock": "VX_ALC_",
+      "value": "VX_C{seat}_",
+      "table_rva": "0x2AC8",
+      "table_count": 114,
+      "rvas": [
+        "0x1C68",
+        "0x1C7C",
+        "0x1C90",
+        "0x1CA4",
+        "0x1CB8",
+        "0x1CCC",
+        "0x1CDC",
+        "0x1CE8",
+        "0x1CF8",
+        "0x1D08",
+        "0x1D18",
+        "0x1D28",
+        "0x1D38",
+        "0x1D48",
+        "0x1D58",
+        "0x1D68",
+        "0x1D78",
+        "0x1D88",
+        "0x1D98",
+        "0x1DA8",
+        "0x1DB8",
+        "0x1DCC",
+        "0x1DD8",
+        "0x1DE4",
+        "0x1DF0",
+        "0x1DFC",
+        "0x1E08",
+        "0x1E14",
+        "0x1E20",
+        "0x1E2C",
+        "0x1E38",
+        "0x1E44",
+        "0x1E54",
+        "0x1E64",
+        "0x1E70",
+        "0x1E7C",
+        "0x1E88",
+        "0x1E94",
+        "0x1EA4",
+        "0x1EB4",
+        "0x1EC4",
+        "0x1ED4",
+        "0x1EE4",
+        "0x1EF8",
+        "0x1F0C",
+        "0x1F1C",
+        "0x1F2C",
+        "0x1F3C",
+        "0x1F4C",
+        "0x1F5C",
+        "0x1F6C",
+        "0x1F7C",
+        "0x1F8C",
+        "0x1F9C",
+        "0x1FAC",
+        "0x1FBC",
+        "0x1FCC",
+        "0x1FE0",
+        "0x1FF0",
+        "0x2000",
+        "0x200C",
+        "0x2018",
+        "0x2024",
+        "0x2030",
+        "0x203C",
+        "0x2048",
+        "0x2054",
+        "0x2060",
+        "0x206C",
+        "0x2078",
+        "0x2084"
+      ],
+      "used_by": "ctrl vtable entry 276 (voice cue by index, 71 named); entries 279/280 give indexes into it",
+      "tag": "code",
+      "note": "every cue name starts VX_ALC_ (7): a same-length seat prefix keeps each string in its place. The mod's voice bank names its cues VX_C<seat>_<cue>"
+    }
+  ],
+  "hooks": [
+    {
+      "name": "script_states",
+      "kind": "state_replace",
+      "state": 10,
+      "serves": [
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "vtable_rva": "0x32B8",
+      "functions": {
+        "enter": {
+          "rva": "0x12DF8",
+          "words": 47,
+          "sig": "0x2450450003F95BD8"
+        },
+        "update": {
+          "rva": "0x12EB8",
+          "words": 23,
+          "sig": "0xE7AE924855DBCA87"
+        },
+        "exit": {
+          "rva": "0x12F18",
+          "words": 35,
+          "sig": "0xBB5321A45DBB3048"
+        }
+      },
+      "direct_calls": 0,
+      "context_current": true,
+      "owner_only": true,
+      "tag": "code",
+      "check": "A7",
+      "answerable": true,
+      "side_effects": [
+        "whatever the script state's handlers do (v0.8 owner-update rules)"
+      ],
+      "note": "one replacement serves all 13 slots (40-52's objects get a copy of state 10's vtable with the engine's thunks); state 10's own functions are referenced only by its vtable and .pdata"
+    },
+    {
+      "name": "state_39",
+      "kind": "state_replace",
+      "state": 39,
+      "serves": [
+        39
+      ],
+      "vtable_rva": "0x34AC",
+      "functions": {
+        "enter": {
+          "rva": "0x14FE8",
+          "words": 744,
+          "sig": "0xD52D8DC2EA4A2C7D"
+        },
+        "update": {
+          "rva": "0x15730",
+          "words": 278,
+          "sig": "0x152CD91BE5F9F4B4"
+        },
+        "exit": {
+          "rva": "0x15A60",
+          "words": 74,
+          "sig": "0xAD19DCD17D3E1C22"
+        }
+      },
+      "direct_calls": 0,
+      "context_current": true,
+      "owner_only": true,
+      "tag": "code",
+      "check": "A13",
+      "side_effects": [
+        "state change"
+      ],
+      "answerable": false,
+      "note": "used only by native_off command_moves"
+    },
+    {
+      "name": "state_53",
+      "kind": "state_replace",
+      "state": 53,
+      "serves": [
+        53
+      ],
+      "vtable_rva": "0x3A2C",
+      "functions": {
+        "enter": {
+          "rva": "0x1B8B0",
+          "words": 58,
+          "sig": "0xB4AFD26CF6779093"
+        },
+        "update": {
+          "rva": "0x1B998",
+          "words": 97,
+          "sig": "0x37F927EF0319C5F4"
+        },
+        "exit": {
+          "rva": "0x1BB20",
+          "words": 108,
+          "sig": "0x4A453F531A5F8CBE"
+        }
+      },
+      "direct_calls": 0,
+      "context_current": true,
+      "owner_only": true,
+      "tag": "code",
+      "check": "A8",
+      "side_effects": [
+        "state change"
+      ],
+      "answerable": false,
+      "note": "used only by native_off action_53"
+    },
+    {
+      "name": "martial_query",
+      "kind": "command",
+      "vtable_rva": "0x2DA0",
+      "entry": 268,
+      "function": {
+        "rva": "0x18828",
+        "words": 11,
+        "sig": "0xE3590A04209382A5"
+      },
+      "shape": "(ctrl, r4 = command index, r5 = &type out, r6 = &art out)",
+      "native": "*r6 = ctrl+348 ? table[r4] : -1; *r5 = ctrl+344 (Alucard: init sets 9 and 0, as Soma; his command block, ctrl+332 = rva 0x2AC0 and ctrl+336 = rva 0x2AC4, has the one state 39)",
+      "tag": "code",
+      "answerable": true,
+      "side_effects": [
+        "writes its two results"
+      ],
+      "note": "the base class's function (fingerprint match with Soma's 0x16808); no direct calls"
+    },
+    {
+      "name": "voice_cue",
+      "kind": "slot",
+      "vtable_rva": "0x2DA0",
+      "entry": 276,
+      "stock_rva": "0x114E8",
+      "answers": {
+        "silent": {
+          "rva": "0x18A50",
+          "words": 2,
+          "sig": "0x70C5385F517C34D3"
+        }
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": true,
+      "note": "return 0 = no cue (the module's shared li r3,0; blr); per seat: each seat has its own clone"
+    },
+    {
+      "name": "motions",
+      "kind": "table",
+      "rva": "0x2260",
+      "entry_size": 8,
+      "count": 268,
+      "player_copy": "0x74",
+      "copied_by_entry": 153,
+      "writable": true,
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "free": [
+        197,
+        198,
+        199,
+        200,
+        201,
+        203,
+        205,
+        206,
+        207,
+        208,
+        209,
+        210,
+        211,
+        212,
+        213,
+        214,
+        217,
+        218,
+        219,
+        221,
+        225,
+        226,
+        227,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        235,
+        250,
+        253,
+        254,
+        257,
+        260,
+        261,
+        262,
+        263,
+        264,
+        265,
+        266,
+        267
+      ],
+      "note": "ctrl entry 153 (rva 0x11290) copies it to entity+116 at creation; the engine writes each host player's copy after that. free: stock word 0 0xFF, never a constant (li, compare or addi) anywhere in the module, >= 197 (ALUCARD_TEMPLATE_RE §4.5)"
+    },
+    {
+      "name": "hurt_reactions",
+      "kind": "table",
+      "rva": "0x2D10",
+      "entry_size": 1,
+      "count": 13,
+      "player_copy": null,
+      "copied_by_entry": null,
+      "writable": false,
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "the same 13 bytes as Simon's, Soma's and Julius's (kinds 1-2 26, 3-4 27, 5-10 28, 11-12 30, 13 29: no object for Alucard). Read-only: the recompiler turns TryHurt's table into a switch"
+    },
+    {
+      "name": "enter_1",
+      "kind": "state",
+      "states": [
+        1
+      ],
+      "enter": {
+        "rva": "0x144E8",
+        "words": 29,
+        "sig": "0x03E1404EB12B1E04"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "fallback (idle) and state_enter"
+    },
+    {
+      "name": "enter_11",
+      "kind": "state",
+      "states": [
+        11
+      ],
+      "enter": {
+        "rva": "0x13708",
+        "words": 45,
+        "sig": "0x2DFA75328ADF6F9F"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "air_jumps_max take-off"
+    },
+    {
+      "name": "enter_12",
+      "kind": "state",
+      "states": [
+        12
+      ],
+      "enter": {
+        "rva": "0x13AB8",
+        "words": 5,
+        "sig": "0x1A4D02770DE48942"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "air_jumps_max counter"
+    },
+    {
+      "name": "enter_15",
+      "kind": "state",
+      "states": [
+        15
+      ],
+      "enter": {
+        "rva": "0x12FA8",
+        "words": 5,
+        "sig": "0xBEE23E86BAA30363"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "air_jumps_max take-off (walked off a ledge)"
+    },
+    {
+      "name": "enter_17",
+      "kind": "state",
+      "states": [
+        17
+      ],
+      "enter": {
+        "rva": "0x13BC0",
+        "words": 73,
+        "sig": "0x7031CEE9095CAB4A"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "land; air_jumps_max reset"
+    },
+    {
+      "name": "enter_18",
+      "kind": "state",
+      "states": [
+        18
+      ],
+      "enter": {
+        "rva": "0x13DE8",
+        "words": 73,
+        "sig": "0x57E536ACDCD0AB4F"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "land; air_jumps_max reset"
+    },
+    {
+      "name": "enter_26",
+      "kind": "state",
+      "states": [
+        26
+      ],
+      "enter": {
+        "rva": "0x12D08",
+        "words": 5,
+        "sig": "0x5BCABD65179F3387"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_27",
+      "kind": "state",
+      "states": [
+        27
+      ],
+      "enter": {
+        "rva": "0x12D38",
+        "words": 5,
+        "sig": "0xA82584BCA839DD1D"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_28",
+      "kind": "state",
+      "states": [
+        28
+      ],
+      "enter": {
+        "rva": "0x12D68",
+        "words": 5,
+        "sig": "0x5DC8367E75E10492"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_30",
+      "kind": "state",
+      "states": [
+        30
+      ],
+      "enter": {
+        "rva": "0x14A08",
+        "words": 51,
+        "sig": "0x182FBF49B8938B99"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_31",
+      "kind": "state",
+      "states": [
+        31
+      ],
+      "enter": {
+        "rva": "0x1A810",
+        "words": 203,
+        "sig": "0x918CDBA0AF8A8AC6"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "death"
+    }
+  ],
+  "events": {
+    "character_spawn": {
+      "supported": true,
+      "after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78"
+    },
+    "land": {
+      "supported": true,
+      "hooks": [
+        "enter_17",
+        "enter_18"
+      ]
+    },
+    "hurt_react": {
+      "supported": false,
+      "hooks": [
+        "enter_26",
+        "enter_27",
+        "enter_28",
+        "enter_30"
+      ],
+      "why": "the reaction is chosen in TryHurt rva 0x1C4D0, called directly from many places (not replaceable by SetFunction) with its kind table compiled into a switch: hod.hurt_rule and a hurt_react answer are refused at load for host:alucard; the native reaction's state enter is still a state_enter"
+    },
+    "state_enter": {
+      "supported": true
+    },
+    "state_exit": {
+      "supported": true
+    },
+    "display": {
+      "supported": true
+    },
+    "character_off": {
+      "supported": true
+    }
+  },
+  "checks": {
+    "A1": {
+      "needs": "a game copy now (memory reads on a stock Alucard player)",
+      "tag": "Alucard RE A1",
+      "do": "at stage start read ctrl+0, ctrl+528, ctrl+332/336/340/344/348, body+316, [jump obj]+28, ctrl+708 and the slot words ctrl+92+4*id",
+      "expect": "ctrl+0 = 0x83002DA0 (the module's load base + 0x2DA0), +528 has 0x123, 1, 9, 0, 90.0, -290.0, 580.0; slots 0 for 29 and 40-52, non-zero for 1-28, 30-39, 53"
+    },
+    "A2": {
+      "needs": "a game copy now (memory reads on a stock Alucard player)",
+      "tag": "Alucard RE A2",
+      "do": "press RB (0x100) with full MP on the ground and in the air; log ctrl+572, ctrl+696, ctrl+76, ctrl+764 and MP; press RB again in the mist",
+      "expect": "37 (mist, MP down by ctrl+764, +696 = 1, +76 bit 2 set) then 38 then 15; after 38 +696 = 0 and +76 bit 2 clear"
+    },
+    "A3": {
+      "needs": "a game copy now (a shield in one hand)",
+      "tag": "Alucard RE A3",
+      "do": "hold X (or Y) with the shield's hand; log entity+2660 and ctrl+572. Then write ctrl+528 &= ~0x100 and hold again",
+      "expect": "a guard with the shield (+2660 = the hand); after the write no guard and no errors"
+    },
+    "A4": {
+      "needs": "a game copy now (memory reads; one stage of hits)",
+      "tag": "Alucard RE A4",
+      "do": "log ctrl+692 and ctrl+572 on every hit Alucard takes (enemies, traps, petrify/curse)",
+      "expect": "no kind 13 (state 29 has no object); a 13 is noted with what caused it"
+    },
+    "A6": {
+      "needs": "a seat-13 Alucard host clone and its library + a seat-13 def-clone from host alucard (charhost-alucard13)",
+      "do": "boot with the seat-13 host; read ctrl vtable words 143/144/147; look at the body and swing the sword",
+      "expect": "the game boots, entries 143/144 point at image base + 0x11220 (li r3,13; blr), 147 at + 0x11228; the body is the package's chost13/p_ch13.opd, the sword draws from the package's wp/p_wp00.opd (his P_ARSW00 art)"
+    },
+    "A7": {
+      "needs": "the seat-13 host + H5 (state_replace, slot objects)",
+      "do": "the engine makes slot 40's object; setState(40, 0) through ctrl entry 86; log ctrl+572, ctrl+568 and the handler calls; then take a hit",
+      "expect": "+572 = 40, enter once then update every frame (+568 rises); on the hit TryHurt calls the slot object's vt[2] (the replaced exit runs) and the state becomes 26-30"
+    },
+    "A8": {
+      "needs": "H5 (input suppress, state_replace)",
+      "do": "native_off spells: press 0x80 with and without a direction; weapon_y / weapon_x likewise; mist: press 0x100 with MP; action_53 with the buttons on: reach state 53",
+      "expect": "no dark magic (attack_kind never 2-5, no MP spent) while the sword still swings; no mist; state 53 -> state 1 on the next frame"
+    },
+    "A9": {
+      "needs": "a game copy now (memory writes on a stock Alucard player)",
+      "do": "as Soma's S9: body+316 = 180.0 (walk, log x; re-read after a room change), [jump obj]+28 = -580.0 (jump height), ctrl+708 = 1160.0",
+      "expect": "twice the walk speed, a higher jump, faster falls; the values stay after a room change"
+    },
+    "A10": {
+      "needs": "the seat-13 host + H5 (air_jumps_max)",
+      "do": "air_jumps_max 0, 1 (native) and 3; jump and press jump in the air; then mist in the air and jump after it",
+      "expect": "0: no air jump, 1: one, 3: three; after a mist in the air no air jump unless in water (38 writes 1)"
+    },
+    "A11": {
+      "needs": "a game copy now (memory reads on a stock Alucard player)",
+      "do": "log ctrl+308 and ctrl+572 standing, crouching, jumping, falling and in water (ctrl+724)",
+      "expect": "+308 0/1 on the ground, 2 in the air, 3 in a jump kick; crouch states 7/24; +724 non-zero in water"
+    },
+    "A12": {
+      "needs": "the seat-13 host + H5 (state_replace)",
+      "do": "mist at seat 13 (RB with MP), then from a script set_state(40) while in state 37; log ctrl+696, ctrl+76, the sprite and hits taken",
+      "expect": "the mist works at seat 13; leaving 37/38 by set_state keeps the hurt lock (+696 = 1: no hurt) and the mist flag (+76 bit 2): the reason native_off mist is advised (ALUCARD_TEMPLATE_RE §6.2)"
+    },
+    "A13": {
+      "needs": "a game copy now; then the seat-13 host + H5",
+      "do": "the command moves: enter each command on the stock player (log ctrl+364, ctrl+376 and MP); then native_off command_moves at seat 13",
+      "expect": "state 39 with sub-kinds 6-24 and the MP cost; with command_moves state 39 -> 1 on the next frame"
+    }
+  }
+}

@@ -304,3 +304,29 @@ only at build time).
     thunk `shot_think`; per-object map module object -> wrapper (1024 entries); `shot_end` for template
     `legion_body` (update +0x11D40): velocity 0, +0x324 = 4, its update, then only its update.
   - Tests: test_bh_game 449 (`test_bh_game_enemy_cd.inc`), all 14 suites, check_proxy, test_hub, test_hubmasks (60).
+
+## Compiled WASM tier C3 and release packaging (2026-12-01; moved 2026-12-02)
+
+- **Before (2026-12-01, Opus, proxy + release-packaging writer):** the compiled WASM tier is release-ready (no
+  release built): `tools/hodproxy/build.cmd` links WAMR's AOT runtime (vendored in `behaviour/wamr/src`),
+  `build_exe.py` fills `tools/bin/wamr` (wamrc rebuilt path-free by `build_wamrc.cmd`, hodwasmprep, notices),
+  `make_package.py` requires it (+23 MB zipped). Checks `work/behaviour_dev/check_release_proxy.ps1`; doc
+  WASM_LOADTIME_COMPILE.md section 12. **Next:** the manifest `compile` key, C4; boot check of the release proxy.
+- **Before (2026-12-01, Opus, proxy writer body_override palette_of, later):** WASM C3: in-game B5 met (math 8.47x,
+  array 15.63x; wamrc ships next release). `tools/hodlib/aotcache.py` + `start_aot` (modloader.py): each Start preps +
+  compiles WASM scripts (hodwasmprep, wamrc) into `tools\modloader\loader_data\aotcache`, sets HOD_WASM_AOT_DIR;
+  index reuse, failures remembered, 120 s budget, 30-day prune; `hodmod.Patch` refuses .aot/.o/.exe (.dll under
+  files/behaviour/). Doc WASM_LOADTIME_COMPILE.md §11; `test_aotcache.py`. **Next:** release packaging of the tools
+  (tools\bin\wamr) + the AOT proxy build, the manifest `compile` key, C4.
+
+## WASM compile key, C4 blocked (2026-12-02; moved 2026-12-02 when G1/P/C4 were built)
+
+- **WASM `compile` key built; C4 blocked (2026-12-02, Opus, proxy writer):** a wasm script's `"compile": "never"`
+  -> behaviour.txt `nocompile <id>` -> `bh_loader.h` loads it with `wm_load(..., aot=false)` (wasm3 whatever the
+  cache holds, logged "compile never"); `aotcache.start_scripts` skips it. C4 not built: the pure pool (Stage P) and
+  G1 don't exist, and gas differs by tier, so pure answers would differ by machine. Order G1 -> P1 -> P2 (tier-aware
+  pool) -> C4: WASM_LOADTIME_COMPILE.md section 13. **Owed (game, user's OK):** boot check, then a never + an auto mod.
+
+## G1, Stage P and C4 (2026-12-02; moved 2026-12-03 when stat_curve went live)
+
+- **G1, Stage P and C4 built (2026-12-02, Opus, proxy writer):** pure functions: `behaviour.pure` -> behaviour.txt `pure` lines -> `bh_pure.h` (16-instance pool, injected gas + depth on both tiers, CAS claim, fail-closed drain); `damage_formula` live in `ev_hurt`, other kinds refused "not yet"; the pool on AOT from `hodwasmprep --pure` + aotcache, all-or-nothing fallback. WASM_LOADTIME_COMPILE.md section 14. **Owed:** boot check, then a doubling damage_formula on a hit, a trapping one (no stall, mod off), the AOT pool log line; `tools/bin/wamr/hodwasmprep.exe` rebuilt at the next release (`--pure`).

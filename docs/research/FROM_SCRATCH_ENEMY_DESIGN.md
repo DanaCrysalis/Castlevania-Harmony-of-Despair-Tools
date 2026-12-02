@@ -2492,3 +2492,36 @@ as nothing (no crash): the enemy is silent.
 2. `sound "NAME"`, `sound N`, hurt, death and a shot's sound are heard at the enemy (audio meter).
 3. Japanese voices on: the `VXJ_` twin loads and plays.
 4. A second stage start: the bank loads again (the game unloaded it at stage end).
+
+## Boss setting (2026-12-02)
+
+Offline only; nothing here is game-tested. An enemy made from scratch can be a boss to the game, as a DLC clone made a
+boss (`enemyclone.clone_fixes` + `hodai_engine.cpp` HODAI_MADE_BOSS, game-tested 2026-11-29 with an Axe Armor clone).
+No base-game or DLC code is edited or hooked: everything is in the enemy's own module, through the slots the exe
+already calls (BOSS_STAGE_DEPENDENCIES.md §1, §5; ENEMY_AI.md §1.1).
+
+- **The author:** the Enemy Maker's "Counts as the stage's boss" (the same box as clones and base-game copies) for
+  kind "own". Data: the own section's `"boss": true` (written only when on, so other enemies keep their XEX and
+  description SHA). The build records `"boss": true` in own.json; the level entry's own part carries `"boss": true`
+  (enemylib._own_entry, ceFromLib, sanitizeProject, ownkind.clean) so the level check counts it among the stage's bosses
+  (isBossName / ceBossSet: the boss chest, the first-boss rules); `ownkind.stage` refuses a level whose setting differs
+  from its build ("build it again").
+- **The module** (guestlib `EnemySpec.boss`):
+  - the base constructor stores **+61 = 1**; s12 (IsBoss, the generic `lbz r3,61`) answers it, and the stand-in
+    constructor stores it at its +0xEC, so the spawn (`0x8224C478`) makes the first such enemy the stage's boss
+    (the intro, the Boss tag, the boss HP scaling of the HP setter `0x82240538`; the HUD's boss bar follows the same
+    boss slot [inferred]);
+  - **s13 TakeBossStart** raises **+62** once a player's room is its own (+544 target room == +545 own room) while it
+    lives (+64 == 0), and keeps it (the stand-in latches it too): the boss music, as Legion's pre-think does;
+  - **s14 / s35** raise **+63** (the music fades) and **+65** (-> the exe's +467 on that pull: the stage clear when it
+    is the stage's boss) once it is dead (+64), as R. The Count's defeat does.
+  The events come from the getters, not the think, so idle, patrol and AI enemies all get them. Difference from the
+  clone engine: there the bytes are set in the think and read at the next pull; here the getter sets and returns them
+  in the same pull (+65 reaches +467 on the pull that reads the death) [inferred harmless: exe bosses set +467 right
+  after +466].
+- **Several placed:** the first one created is the stage's boss; the others still play their boss music and never
+  clear the stage (as clones). A boss needs a boss chest (treasureBox style 4) in the level: the level check flags it.
+- **Tests:** `python -m hodlib.scratch.selftest bossunit bossxex bosspackage` (selftest_boss.py); browser suite
+  `tests/ownboss.js`.
+- **Owed game checks:** `docs/start_here/enemy_maker_scripts/owed-game-tests.md` items 233-235 (own sounds: 236; the
+  M5 attack-box hit check: 237).

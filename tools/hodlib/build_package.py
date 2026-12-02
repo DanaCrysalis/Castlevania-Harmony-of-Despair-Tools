@@ -34,7 +34,7 @@ from . import tilesets as tilesets_mod
 from .arc import write_arc
 from .stage import Enemy, Gimmick, Hit2, SetFile, Spawner, StageDef
 from . import ownwalls
-from . import objheap, stagetime, survivalarena
+from . import musiczones, objheap, stagetime, survivalarena
 
 CELL = 16
 LANGS = ("de", "en", "es", "fr", "it", "ja")
@@ -284,8 +284,9 @@ def make_set(p, mode="normal"):
     return sf.serialize()
 
 
-def minimap_image(hit, w, h, boss_room):
-    """The pause-menu map as a PIL image: parchment with one box per room (boss room in red).
+def minimap_image(hit, w, h, boss_room, more_rooms=()):
+    """The pause-menu map as a PIL image: parchment with one box per room (boss room in red; more_rooms: more rooms
+    painted red, the level's "boss_rooms_more", e.g. decoys or several bosses: the marker stays on boss_room).
 
     Returns (image, boss marker (x, y), {room id: (x0, y0, x1, y1)}, (ox, oy, scale)) in the 511x399 map's
     pixels; a map pixel (px, py) shows level cell ((px - ox) / scale, (py - oy) / scale).
@@ -308,7 +309,7 @@ def minimap_image(hit, w, h, boss_room):
         ys, xs = np.nonzero(rooms.reshape(h, w) == rid)
         x0, y0 = ox + xs.min() * scale, oy + ys.min() * scale
         x1, y1 = ox + (xs.max() + 1) * scale, oy + (ys.max() + 1) * scale
-        fill = (170, 50, 40) if rid == boss_room else (110, 92, 70)
+        fill = (170, 50, 40) if rid == boss_room or rid in more_rooms else (110, 92, 70)
         d.rectangle([x0, y0, x1, y1], fill=fill, outline=(90, 20, 15), width=2)
         boxes[rid] = (round(x0), round(y0), round(x1), round(y1))
         if rid == boss_room:
@@ -316,9 +317,24 @@ def minimap_image(hit, w, h, boss_room):
     return img, marker, boxes, (ox, oy, scale)
 
 
-def make_minimap(hit, w, h, boss_room, template_path):
+def more_boss_rooms(v):
+    """A level's boss_rooms_more: room ids 1-255 (a list, or a text "3, 5"), each once, at most 32."""
+    if isinstance(v, str):
+        v = re.findall(r"\d+", v)
+    out = []
+    for r in v if isinstance(v, list) else []:
+        try:
+            r = int(r)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= r <= 255 and r not in out:
+            out.append(r)
+    return out[:32]
+
+
+def make_minimap(hit, w, h, boss_room, template_path, more_rooms=()):
     """511x399 A1R5G5B5 minimap DDS bytes + boss marker."""
-    img, marker, _, _ = minimap_image(hit, w, h, boss_room)
+    img, marker, _, _ = minimap_image(hit, w, h, boss_room, more_rooms)
     rgba = np.asarray(img.convert("RGBA")).astype(np.uint16)
     v = (0x8000 | (rgba[..., 0] >> 3) << 10 | (rgba[..., 1] >> 3) << 5 | (rgba[..., 2] >> 3)).astype(">u2")
     header = open(template_path, "rb").read(128)
@@ -442,8 +458,9 @@ def build(project, lib_dir=None, install=True, out_dir=None):
     # this PC's numbers, the item map made again; on a copy)
     from . import levelrefs
     project, ref_notes = levelrefs.prepare(project)
+    zones = [dict(z, cue=music.current_cue(z["cue"])) for z in musiczones.project_zones(project, strict=True)]
     r = _build_locked(dict(project, bgm=music.current_cue(project.get("bgm")),
-                           bgm_boss=music.current_cue(project.get("bgm_boss"))), lib_dir, install, out_dir)
+                           bgm_boss=music.current_cue(project.get("bgm_boss")), music_zones=zones), lib_dir, install, out_dir)
     r["warnings"] = list(r.get("warnings") or []) + [n for n in ref_notes if n not in (r.get("warnings") or [])]
     return r
 
@@ -544,8 +561,21 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
     # The level's own time limit (Level settings > Custom time limit): set in the game by the Custom time limit game
     # mod as its stage starts, so its chapter needs that mod (raises ValueError for a limit out of range).
     time_limit = stagetime.project_seconds(project)
-    needs = shape_ids + ([COLLISION_SHAPES_MOD] if hidden_warps(project) else []) + needed_game_mods(project) + (
-        [stagetime.MOD_ID] if time_limit else [])
+    # Music zones (places that change the music as a player walks in): run by the Music zones game mod's script.
+    zones = musiczones.project_zones(project, strict=True)
+    if zones:
+        project["music_zones"] = zones
+    else:
+        project.pop("music_zones", None)
+    # Boss rules (placements' boss_tag / boss_need: Target tags at the start, enemies that must all be beaten): the HoD
+    # proxy's engine kind boss_rules, which Enhanced Level Editor Features turns on (hodlib/bossrules.py).
+    from . import bossrules
+    boss_rows = bossrules.project_rows(project)
+    gated = bossrules.gated_needs(project)
+    if gated:
+        raise ValueError(gated[0] + " (place it for both solo and co-op, or untick Must be beaten)")
+    needs = shape_ids + ([COLLISION_SHAPES_MOD] if hidden_warps(project) or boss_rows else []) + \
+        needed_game_mods(project) + ([stagetime.MOD_ID] if time_limit else []) + ([musiczones.MOD_ID] if zones else [])
     project["needs_hodmods"] = [h for i, h in enumerate(needs) if h not in needs[:i]]
     # A busy level (the level editor's object memory estimate, saved as object_memory_mib): more object memory from the
     # Bigger sound and object memory game mod, at least that size (hodlib/objheap.py).
@@ -651,7 +681,8 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
 
     map_name = stage.replace("stage", "map", 1)
     template = [s for s in library.stages() if s.key == "stage00_00"][0].minimap
-    mm, marker = make_minimap(hit, w, h, _num(project, "boss_room", 0), template)
+    mm, marker = make_minimap(hit, w, h, _num(project, "boss_room", 0), template,
+                              more_boss_rooms(project.get("boss_rooms_more")))
     open(os.path.join(dst, "data", "stage", map_name + ".dds"), "wb").write(mm)
 
     sdef = StageDef(stage, map_name, int(project["chapter"]), chapterpack.text_bank(pkg) | 0x0C << 16 | 0,
@@ -662,18 +693,21 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
     title = project.get("title") or project["name"]
     files = [[[] for _ in range(17)]]
     files[0][12] = [title]
-    # Imported music used as stage or boss music: banks + bgmNN_def.dat entry + title (text group 12, index 1..).
+    # Imported music used as stage or boss music or by a music zone: banks + bgmNN_def.dat entry + title (text group 12,
+    # index 1..).
     # Music from an installed music pack (hodlib/musicpack.py) stays in that pack: the level only names it, and the
     # chapter says which pack it needs (two banks of one name can't both be in the game).
     in_packs = {t["cue"].lower(): t for t in musicpack.installed_tracks(library.CONTENT)}
     packs = {}
-    for c in dict.fromkeys(c for c in (project.get("bgm"), project.get("bgm_boss")) if c):
+    used = [c for c in dict.fromkeys([project.get("bgm"), project.get("bgm_boss")] +
+                                     musiczones.cues(project.get("music_zones") or [])) if c]
+    for c in used:
         t = in_packs.get(c.lower())
         if t:
             packs.setdefault(t["pack_id"] or t["pack_title"], {"id": t["pack_id"], "title": t["pack_title"],
                                                                "cues": []})["cues"].append(c)
     project["music_packs"] = list(packs.values())
-    tracks = music.package_tracks([c for c in (project.get("bgm"), project.get("bgm_boss")) if c and c.lower() not in in_packs])
+    tracks = music.package_tracks([c for c in used if c.lower() not in in_packs])
     # (Play's copy leaves out tracks another installed package already has: two banks with one name clash)
     elsewhere = {c.lower() for c in project.get("music_elsewhere") or []}
     tracks = [t for t in tracks if t[0].lower() not in elsewhere]
@@ -713,7 +747,8 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
                 "warnings": ce_notes, "music_packs": project.get("music_packs") or [],
                 "needs_hodmods": project.get("needs_hodmods") or [], "needs_mods": project.get("needs_mods") or [],
                 "item_slots": project.get("item_slots") or {}, "time_limit": time_limit,
-                "needs_object_heap_mib": obj_mib, "collision_shapes": project.get("collision_shapes") or []}
+                "needs_object_heap_mib": obj_mib, "collision_shapes": project.get("collision_shapes") or [],
+                "music_zones": project.get("music_zones") or [], "boss_rules": boss_rows}
 
     # Swap the finished package in, then drop older installs of this project under other package numbers
     # (the game would otherwise list the same stage twice).
@@ -788,4 +823,5 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
             "warnings": warnings, "blocking": blocking, "music_packs": project.get("music_packs") or [],
             "needs_hodmods": project.get("needs_hodmods") or [], "needs_mods": project.get("needs_mods") or [],
             "item_slots": project.get("item_slots") or {}, "time_limit": time_limit,
-            "needs_object_heap_mib": obj_mib, "collision_shapes": project.get("collision_shapes") or []}
+            "needs_object_heap_mib": obj_mib, "collision_shapes": project.get("collision_shapes") or [],
+            "music_zones": project.get("music_zones") or [], "boss_rules": boss_rows}

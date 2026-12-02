@@ -406,6 +406,44 @@
     After updating the game (a new HarmonyRecomp version), open the Mod Loader (or the level editor) once before playing levels with cloned
     or base-game custom enemies: it checks their modules against the new game version and says when one has to be built
     again. Until then a stage with cloned enemies stops the game, and base-game ones are missing.</p>
+  <h3>Oxocutioner, Chimyriad and Decapiclops (Fixed Clones)</h3>
+  <p>Legend of Fuma's three generals only work in their own stage: there each one looks for the other two at fixed
+    spots. Anywhere else the stock ones, and variants of them, wait for their partners forever and never act (the level
+    check warns). In any other level use their <b>Fixed Clones</b>. Not tried in the game yet.</p>
+  <ul>
+    <li><b>Adding one</b>: <b class="ui">Custom enemies…</b> → <b>Fixed Clone</b>. Pick one of the six entries (each of
+      the three as a boss or a mini-boss), then <b class="ui">Make and add</b>. The first time, it makes the enemy in your
+      enemy library and builds its module on this PC (about 40 s; clone building must be set up, as for any clone). After
+      that it reuses the same one. Then place it from <b>Your enemies</b>. Players need Legend of Fuma.</li>
+    <li><b>Partners</b>: alone, a Fixed Clone starts fighting on its own after a few seconds. With other Fixed Clones of
+      the trio anywhere in the level, it links to them as in its own stage: they fight together, and each takes a
+      beaten partner's head for more attacks. In the Fuma stage they sit in different rooms, so yours can too. With more
+      than one of the same kind, each links to one in its own room first, then the nearest.</li>
+    <li><b>Room height</b>: Decapiclops flies on a path of its own and can only be hit where players reach it (game test:
+      one whip hit at player height). In a tall room it may stay too high to hit: give it a room about as low as its own in the Fuma stage, or
+      platforms to jump from, and try it with Play.</li>
+    <li><b>Mini-boss form</b>: fights the same, is never the stage's boss and never clears the stage. That is how they are
+      in their own stage, where the real boss is Ryukotsuki.</li>
+    <li><b>Boss form</b>: plays the boss music when a player enters its room, and the stage clears when the <b>last</b> of
+      them is beaten, in any order. Each one you place from Your enemies gets the inspector's <b>Target tag</b> and
+      <b>Must be beaten</b> boxes ticked for you. For the clear to work:
+      <ul>
+        <li>place every one on both <b>Normal and Hard</b> (each difficulty keeps its own boxes) and set to spawn
+          <b>Always</b>, not only in solo or co-op;</li>
+        <li>add a boss chest (a <b>treasureBox</b> of style 4);</li>
+        <li>the level needs the game mod <b>Enhanced Level Editor Features</b> (the Mod Loader turns it on). Without it,
+          only the first boss the stage creates counts: if that is one of these, its death alone clears the stage;</li>
+        <li>keep <b>Must be beaten</b> on all of them. Untick <b>Target tag</b> if the camera should not visit each one at
+          the start.</li>
+      </ul>
+      An enemy changed into a Fixed Clone in the inspector, or one placed before these boxes existed, gets no boxes:
+      tick them by hand. To mark their rooms red on the pause map, set <b>Boss room</b> (and <b>More boss rooms</b>) in
+      Level settings; that changes only the map.</li>
+    <li><b>Changing them</b>: open a Fixed Clone in the Enemy Maker to change its colours, sprites or stats, and it still
+      finds its partners, as long as its Behaviour keeps <b>Its base's own AI</b> (alone or plus yours). With only your AI
+      its own code never runs: it neither links nor takes heads. If you rename it so the name no longer contains
+      "(Fixed Clone", newly placed ones get no boxes: tick them by hand.</li>
+  </ul>
   <h3>The inspector (right)</h3>
   <ul>
     <li>Facing, and whether it spawns <b>Always</b>, only in <b>Co-op</b>, or only <b>Solo</b> (not for spawner areas: in a solo test the game
@@ -421,6 +459,30 @@
       under <b>Items from</b>. Each linked chest gets the list as its own items, each with the same chance, and follows
       every change you make to the list. Choose "this chest's own list" to unlink a chest and edit its items by hand.</li>
   </ul>
+  <h3>Several bosses, decoys and secret bosses</h3>
+  <p>Every placed enemy has two boxes in the inspector. Any enemy can have them: a stock boss, a copy or clone, an enemy
+    made from scratch, even a normal enemy.</p>
+  <ul>
+    <li><b>Target tag</b>: at the stage start the camera visits this enemy and shows the <b>Target</b> tag over it. With
+      several, it visits them one after another, in the order they are listed.</li>
+    <li><b>Must be beaten</b>: the stage clears, and the boss chest appears, only once every enemy with this box is
+      beaten, in any order. The level needs a boss chest (a <b>treasureBox</b> of style 4).</li>
+  </ul>
+  <table>
+    <tr><th>You want</th><th>Target tag</th><th>Must be beaten</th></tr>
+    <tr><td>Several real final bosses</td><td>on</td><td>on</td></tr>
+    <tr><td>A decoy (a false boss tag)</td><td>on</td><td>off</td></tr>
+    <tr><td>A secret boss</td><td>off</td><td>on</td></tr>
+  </table>
+  <p>Once a level uses either box, only the enemies you tag get a Target. If none is tagged, the camera goes to the
+    players and nobody gets a tag, not even a stock boss that would get one in its own stage. That keeps a secret boss
+    secret. Three things can still give it away: an enemy the game treats as a boss plays its boss music when it wakes;
+    a few stock bosses make their own entrance at the stage start wherever they stand (the Puppet Master shows its
+    face), so pick another boss for a secret; and the pause map (section 7).</p>
+  <p>Normal and Hard keep their own boxes: tick them on each difficulty that has its own placements (a Hard with none plays Normal's). The boxes need the game mod
+    <b>Enhanced Level Editor Features</b> (the level check says so, and the Mod Loader turns it on). An enemy with
+    <b>Must be beaten</b> must spawn in both solo and co-op (<b>Always</b>), or the other mode could never clear: the level
+    check marks it as an error and installing refuses the level. A Target tag alone may be solo or co-op only.</p>
   <h3>What the map shows</h3>
   <ul>
     <li>Gimmicks are drawn with their pictures from the game, in the look their settings pick (chest style, candle,
@@ -662,6 +724,12 @@ state spit:
         <li><b>Size</b> of the level (at least 120 × 68 cells) and <b class="ui">Resize</b>. The 3 × 3 arrows say where the
           level goes in the new size (the middle unless you pick another);
           <b>Pause map</b> preview (click a room to make it the boss room).</li>
+        <li><b>Boss room</b>: the room painted red on the pause map, with the map's marker on it. It changes only the map.
+          0 = no boss room: no room is red, and the marker sits in the middle of the map. Use 0, or a decoy's room, to
+          keep a secret boss secret. A game-mod boss placed outside the boss room gets a level-check warning, which
+          you can ignore for a secret boss.</li>
+        <li><b>More boss rooms</b>: more room numbers painted red, for example <i>3, 5</i>, for several bosses or decoys.
+          The marker stays on the Boss room. Leave a secret boss's room out.</li>
         <li><b>Share</b>: share pack and level image; <b>Mod loader</b>: chapter package (section 9).</li>
       </ul>
     </div>
@@ -677,6 +745,22 @@ state spit:
   <p>Music names must be unique in the game, so an imported track can be in one <b>installed</b> level at a time. For a
     second installed level, import it again under another title. (Each installation adds its own short id to the names
     of the tracks it imports, so two people's tracks with the same title never clash.)</p>
+  <h3>Music zones (layer 9)</h3>
+  <p>A music zone changes the music where a player walks in. Pick the <b>Music zones</b> layer (<kbd>9</kbd>), choose
+    the track new zones play (any stage or boss music, a music pack's track or your own), and drag on the map. Drag a
+    zone to move it, or its corner to resize it; each zone's track can be changed in the list, and <kbd>Del</kbd>
+    deletes the selected one.</p>
+  <ul>
+    <li>When a player walks into a zone, the music fades to its track. If that track is already playing, nothing
+      happens: walking back and forth never restarts it.</li>
+    <li>Walking out keeps the music. A boss's music still starts as usual, and standing in a zone never takes it back.
+      Keep zones away from boss doors: a boss whose music starts while a zone's track is still fading in may keep
+      the zone's track.</li>
+    <li>Where zones overlap, the one lower in the list counts.</li>
+    <li>Online, each player hears the zone they walked into.</li>
+  </ul>
+  <p>A level with zones needs the built-in game mod <b>Music zones</b>: the Mod Loader turns it on with the chapter,
+    and Play turns it on for the run.</p>
 </section>
 
 <section>
@@ -781,7 +865,7 @@ state spit:
       by older versions of the editor, your mods, or free (31 is kept for the editor's Play). Each mod row has a
       <b>Chapter</b> box: the chapter it goes to. The game mods that are on head the list (◆, no number or chapter).
       This list is a plan: nothing changes in the game until you press <b class="ui">Install</b>.</li>
-    <li><b>Mods</b> (right): the game mods (◆; one comes with the tools) and your <b>.hodchapter</b> files. Drop files onto
+    <li><b>Mods</b> (right): the game mods (◆; a few come with the tools, such as Music zones) and your <b>.hodchapter</b> files. Drop files onto
       the window, or press <b class="ui">Add…</b>.</li>
     <li><b>Chapters</b> (below, left): the 32 chapters as they will be after Install. 1–6 are the base game and 7–11
       official DLC (kept free even without it); 32 is kept for the editor's Play; mods take 12–31.</li>
@@ -823,6 +907,26 @@ state spit:
   <p class="muted">Installed chapters appear in the game's chapter list like DLC. Chapters you install never change the
     game's own files, and the editor never uses them as building material.</p>
 
+  <h3>Hitbox overlay</h3>
+  <p>The built-in game mod <b>Hitbox overlay</b> draws what the game is checking, over the stage: attack hitboxes
+    (orange for players, red for enemies), hurtboxes (green), guard boxes (yellow) and other bodies (grey), and the
+    collision of the level: solid ground (blue), one-way floors (light blue), ceilings and walls (violet), half blocks,
+    slopes (teal), hazards (pink), water (dark blue) and Level Editor shapes (white). A legend in the top-left corner names
+    the colours. Turn the mod on under Mods, then use these keys in the game (the game window must be in front):</p>
+  <table class="tight">
+    <tr><th>Key</th><th>Shows or hides</th></tr>
+    <tr><td><kbd>F8</kbd></td><td>everything, with the legend</td></tr>
+    <tr><td><kbd>F5</kbd></td><td>hitboxes</td></tr>
+    <tr><td><kbd>F9</kbd></td><td>hurtboxes and guard boxes</td></tr>
+    <tr><td><kbd>F1</kbd></td><td>collision</td></tr>
+  </table>
+  <p>The mod's options change the keys (F1, F5, F8, F9, Insert, Home, Page Up or none), turn on a controller button
+    (hold the left stick pressed in for a second: everything on or off), say whether the overlay shows when a stage starts, and
+    choose the look: a colour set (standard, high contrast, colour-blind friendly, pastel), the line width (1, 2, 3 or 5)
+    and how boxes are filled (outline with a light fill, outline only, outline with a fainter fill, or a strong fill without an outline). The
+    boxes are the game's own, read as it runs, one frame behind the sprites. It is for testing levels, enemies and mods;
+    online, only you see it.</p>
+
   <h3>Game mods (.hodmod)</h3>
   <p>A game mod changes the game while it runs: a few numbers in a game module, and for some a game file such as a
     character's sprite. It takes no package or chapter. The loader makes every change itself (a mod only lists which of
@@ -860,6 +964,25 @@ state spit:
     <b>can't be on</b>). A mod may also ask for your saves to be backed up each time it is turned on (in the tools'
     folder, loader_data\save_backups), and may show a warning first. Everyone playing online together needs the same
     game mods, set the same way.</div>
+
+  <h3>Adding game mods from others, and the mods that no longer come with the tools</h3>
+  <p>Dana's mods (Nathan, the Castle of the Moon enemies, Glyphs, Shield Rod and Familiars) are <b>no longer part of
+    the tools</b>. Download them from Dana's own release and press <b class="ui">Add…</b> (or drop the file on the
+    window), like any other game mod; a copy you added earlier keeps working with its settings and saves.</p>
+  <ul>
+    <li><b>Add checks the mod</b>: it reads the file, loads each Lua script to see that the game could load it (the script
+      is not run), and checks the mod against your game. A mod it refuses says why, and nothing is added.</li>
+    <li>A mod can hold up to <b>256 files</b>, enough for a character with a full body of sprite pages.</li>
+    <li><b>Character mods</b> can be built on any of the twelve playable characters (Simon, Jonathan, Charlotte, Maria,
+      Richter, Alucard, Julius, Shanoa, Yoko, Soma, Getsu Fuma and Axe Armor); a mod built on a DLC character needs that
+      DLC.</li>
+    <li>Mod makers can check a finished file from a terminal with <code>hodtools check name.hodmod</code>, and
+      <code>hodtools build-hashes name.hodmod</code> writes the mod again with the right hashes.</li>
+  </ul>
+  <div class="box">The HoD proxy compares the game's own code with Wrexxial's v0.6.0.
+    Wrexxial's Setup builds the game on each PC, so the compiled parts differ from machine to machine; the check ignores
+    that (at most one information line in the proxy's log) and warns only when the game's own code differs. A game made with Setup is a
+    normal v0.6.0 game: you don't need to reinstall it.</div>
 
   <h3>Looking inside a game mod: the HoD Mods tab</h3>
   <p>Every game mod in the list has a <b class="ui">🔍</b> button next to its gear. It opens the <b>HoD Mods</b> page
@@ -941,7 +1064,7 @@ state spit:
   <h2>11. Keyboard shortcuts</h2>
   <table class="keys">
     <tr><th>Key</th><th>Does</th><th>Key</th><th>Does</th></tr>
-    <tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>pick a layer</td><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd></td><td>collision type</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>pick a layer</td><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>9</kbd></td><td>collision type</td></tr>
     <tr><td><kbd>V</kbd></td><td>select / move</td><td><kbd>B</kbd></td><td>brush</td></tr>
     <tr><td><kbd>E</kbd></td><td>erase</td><td><kbd>R</kbd></td><td>rectangle fill</td></tr>
     <tr><td><kbd>I</kbd></td><td>pick a tile from the map</td><td><kbd>Alt</kbd>-click</td><td>pick a tile while painting</td></tr>
@@ -1148,6 +1271,14 @@ state chase:
     <tr><td style="white-space: nowrap"><code>abs(X)</code></td><td>X without its sign: <code>abs(dx(player)) &lt; 64</code> is "within 64 px sideways".</td></tr>
     <tr><td style="white-space: nowrap"><code>min(A, B)</code></td><td>The smaller of A and B.</td></tr>
     <tr><td style="white-space: nowrap"><code>max(A, B)</code></td><td>The larger of A and B.</td></tr>
+    <tr><td style="white-space: nowrap"><code>sin(DEG)</code></td><td>The sine of an angle in degrees: <code>offset 0, sin(t * 360) * 16</code> bobs 16 px once a second.</td></tr>
+    <tr><td style="white-space: nowrap"><code>cos(DEG)</code></td><td>The cosine of an angle in degrees.</td></tr>
+    <tr><td style="white-space: nowrap"><code>sqrt(X)</code></td><td>The square root (0 for a negative X): <code>sqrt(dx(player) * dx(player) + dy(player) * dy(player))</code>.</td></tr>
+    <tr><td style="white-space: nowrap"><code>atan2(Y, X)</code></td><td>The angle of the point (X, Y) in degrees (0 right, 90 down, 180 left, -90 up; 0 for (0, 0)).</td></tr>
+    <tr><td style="white-space: nowrap"><code>floor(X)</code></td><td>X rounded down to a whole number.</td></tr>
+    <tr><td style="white-space: nowrap"><code>round(X)</code></td><td>X rounded to the nearest whole number (halves up).</td></tr>
+    <tr><td style="white-space: nowrap"><code>randint(A, B)</code></td><td>A random whole number from A up to B - 1, as the game's own random number (never B itself): <code>randint(0, 3)</code> is 0, 1 or 2.</td></tr>
+    <tr><td style="white-space: nowrap"><code>sign(X)</code></td><td>1 when X is above 0, -1 below, 0 for 0.</td></tr>
   </table>
   <h3>A.4 Sensors (what an enemy can sense)</h3>
   <p>Sensors are values: use them in conditions and expressions. <code>distance</code>, <code>dx</code> and <code>dy</code> take <code>(player)</code> or <code>(home)</code>; the others take nothing. In the Rules and State machine tabs they appear as conditions (A.11).</p>
@@ -1169,13 +1300,27 @@ state chase:
     <tr><td style="white-space: nowrap"><code>anim_done</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when the animation playing has ended: a one-shot from its end on, a looped one at each cycle end.</td></tr>
     <tr><td style="white-space: nowrap"><code>players</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when the game gives the enemy a player to aim at, else 0. The game gives an enemy only its nearest player, so in the game this is never more than 1 (the preview always says 1).</td></tr>
   </table>
+  <p>More values (from the tools' 2026-11-29 engine; an enemy built with older tools gets its own AI back until its modules are built again): its speed, the frame's length, the game's difficulty, a hit, water, the line to the player, rooms and its placement settings.</p>
+  <table class="tight">
+    <tr><th>Value</th><th>Unit</th><th>Meaning</th></tr>
+    <tr><td style="white-space: nowrap"><code>vx</code></td><td style="white-space: nowrap">px a frame</td><td>Its horizontal speed now (positive: right).</td></tr>
+    <tr><td style="white-space: nowrap"><code>vy</code></td><td style="white-space: nowrap">px a frame</td><td>Its vertical speed now (positive: down).</td></tr>
+    <tr><td style="white-space: nowrap"><code>frame_time</code></td><td style="white-space: nowrap">s</td><td>How long this frame is (about 1/60): add <code>speed * frame_time</code> to keep time with the game.</td></tr>
+    <tr><td style="white-space: nowrap"><code>hard_mode</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when the game is played on Hard.</td></tr>
+    <tr><td style="white-space: nowrap"><code>hit</code></td><td style="white-space: nowrap">1 / 0</td><td>1 on the frame after it lost HP (it was hit).</td></tr>
+    <tr><td style="white-space: nowrap"><code>in_water</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when its position is in water (the game's own water test).</td></tr>
+    <tr><td style="white-space: nowrap"><code>sees_player</code></td><td style="white-space: nowrap">1 / 0</td><td>1 when no wall lies between it and the player (the game's own line test), 0 with no player.</td></tr>
+    <tr><td style="white-space: nowrap"><code>room</code></td><td style="white-space: nowrap">number</td><td><code>room</code>: the number of the room it is in; <code>room(player)</code>: the player's room; <code>room(home)</code>: the room it started in (0: outside any room). <code>room(player) == room(home)</code> is "the player is in its room".</td></tr>
+    <tr><td style="white-space: nowrap"><code>placement</code></td><td style="white-space: nowrap">number</td><td><code>placement(N)</code>: the level editor's placement setting N of this enemy (1 is the first setting the level editor lists for it), as the number the box or field shows. Only on enemies whose settings are decoded (the AI check says so).</td></tr>
+    <tr><td style="white-space: nowrap"><code>carrying</code></td><td style="white-space: nowrap">1 / 0</td><td>Only on the Harpy (made from the base-game Harpy): 1 while it carries something to throw (set by its activation, not a level-editor setting; its own throw clears it). Read only.</td></tr>
+  </table>
   <h3>A.5 Actions</h3>
   <p>An action is a line of its own. "DLC clones" are enemies made from a DLC enemy (they run in their own module); "base-game enemies" are made from one of the base game's enemies (the HoD proxy runs them).</p>
   <table class="tight">
     <tr><th>Syntax</th><th>What it does</th><th>DLC clones / base-game enemies</th></tr>
     <tr><td style="white-space: nowrap"><code>move stop</code><br><code>move toward player SPEED</code><br><code>move away player SPEED</code><br><code>move forward SPEED</code><br><code>move home SPEED</code><br><code>move patrol SPEED</code><br><code>move fly toward player SPEED</code><br><code>move hover SPEED</code></td><td>A movement setting: it is kept and applied every frame until another <code>move</code> (also during a <code>wait</code> and after a <code>goto</code>). SPEED is in px a frame (1 = 60 px/s); its sign is ignored. See "Moves" below.</td><td>Both kinds. The game moves an enemy at most about 8 px a frame, so speeds above 8 are cut there (the Creature, <code>frank</code>, has no such cap). With "plus mine" the enemy's own code moves it until your AI's first <code>move</code>; from then on your movement setting wins.</td></tr>
     <tr><td style="white-space: nowrap"><code>gravity on</code><br><code>gravity off</code></td><td>Off: it floats, and <code>move</code> goes up and down too (fly toward, home). On: it falls and lands.</td><td>DLC clones: a walker falls by default with "only my AI"; a flyer (no body box of its own) gets gravity only once <code>walls on</code> has given it a box (said before, it applies then). Base-game enemies: only on enemies with collision of their own; on the others it does nothing (the AI check says so).</td></tr>
-    <tr><td style="white-space: nowrap"><code>walls on</code><br><code>walls off</code></td><td>Off: it passes through walls, floors and ceilings. On: they stop it.</td><td>DLC clones: a flyer (bat, ghost, Medusa head...) gets a body box after a short check of the space around it, then walls, floors and ceilings stop it; turn walls on in the open. Base-game enemies: only on enemies with collision of their own. Beside its own AI, <code>walls off</code> makes some base-game enemies sink or get stuck (warned).</td></tr>
+    <tr><td style="white-space: nowrap"><code>walls on</code><br><code>walls off</code></td><td>Off: it passes through walls, floors and ceilings, so a walker with gravity on falls through the floor and out of the level (say <code>gravity off</code> too to keep it at its height). On: they stop it.</td><td>DLC clones: a flyer (bat, ghost, Medusa head...) gets a body box after a short check of the space around it, then walls, floors and ceilings stop it; turn walls on in the open. Base-game enemies: only on enemies with collision of their own. Beside its own AI, <code>walls off</code> makes some base-game enemies sink or get stuck (warned).</td></tr>
     <tr><td style="white-space: nowrap"><code>leash RANGE</code></td><td>It never moves sideways farther than RANGE px from its home (a move that would take it farther is stopped). 0: no limit.</td><td>Both kinds. Horizontal only.</td></tr>
     <tr><td style="white-space: nowrap"><code>face player</code><br><code>face left</code><br><code>face right</code><br><code>face away</code></td><td>Turns it to that side (<code>away</code>: away from the player). With no player, <code>face player</code> / <code>face away</code> do nothing.</td><td>On six DLC bases whose own code never turns their body (Legion, Beelzebub, R. Phantom Bat, R. Queen Medusa, the Fire Pillar, Peepilliary) and on the Spittle Bone and the Treant, the picture does not turn: only the side it moves, shoots and probes toward (warned). Beside its own AI, the Merman, the Axe Knight, Malachi and Buer are not turned back toward a wall or ledge their own AI just turned away from.</td></tr>
     <tr><td style="white-space: nowrap"><code>turn</code></td><td>Turns it around (a one-off: do it once, not every frame).</td><td>As <code>face</code>.</td></tr>
@@ -1185,6 +1330,18 @@ state chase:
     <tr><td style="white-space: nowrap"><code>shoot "NAME"</code><br><code>shoot "NAME" speed SPEED</code><br><code>shoot "NAME" angle DEGREES</code></td><td>Fires a projectile from the front of its body toward the side it faces. SPEED in px a frame (1 = 60 px/s; 0 when left out, so give one); DEGREES above (positive) or below (negative) straight ahead. Give both with <code>speed 3 angle 20</code>. NAME from the projectile list below.</td><td>Both kinds. The players need the DLC the projectile comes from; without it nothing is fired. At most 3 shots a frame and 8 a second per enemy: a shoot over a cap is dropped and the AI goes on.</td></tr>
     <tr><td style="white-space: nowrap"><code>spawn "NAME" [at DX, DY]</code></td><td>Not in the game: refused by the compiler. Enemies can't create other enemies; for minions shoot "fly swarm" or "legion body".</td><td>Kept only so an old script says why it is refused.</td></tr>
     <tr><td style="white-space: nowrap"><code>say "TEXT"</code></td><td>Writes a line, for testing. At most 63 characters (letters, digits, plain punctuation; no <code>#</code>).</td><td>The Enemy Maker's preview shows it as a speech bubble. Base-game enemies: written to hodmods/hodproxy.log (the first 200). DLC clones: nothing in the game.</td></tr>
+    <tr><td style="white-space: nowrap"><code>velocity VX, VY</code></td><td>A movement setting: it moves at VX, VY px a frame (1 = 60 px/s; positive right / down), every frame until another <code>move</code> or <code>velocity</code>, without turning it. With <code>vx</code> / <code>vy</code> it steers by accelerations: <code>velocity vx + 0.1, vy</code>.</td><td>Both kinds. The game moves an enemy at most about 8 px a frame; with gravity on the game's gravity still pulls it.</td></tr>
+    <tr><td style="white-space: nowrap"><code>offset DX, DY</code></td><td>Draws its picture DX, DY px from its body (its body and hit box stay where they are): bobs and wiggles.</td><td>Both kinds: its first picture (DLC clones: its first part).</td></tr>
+    <tr><td style="white-space: nowrap"><code>opacity PERCENT</code></td><td>Its picture's opacity: 100 solid, 0 invisible (it still hurts and can be hit: <code>harmless on</code> too).</td><td>Both kinds, as offset.</td></tr>
+    <tr><td style="white-space: nowrap"><code>rotate DEGREES</code></td><td>Turns its picture DEGREES clockwise (from its normal look; say it every frame for a spin).</td><td>Both kinds, as offset.</td></tr>
+    <tr><td style="white-space: nowrap"><code>scale SIZE</code></td><td>Its picture's size: 1 normal, 2 twice as big.</td><td>Both kinds, as offset.</td></tr>
+    <tr><td style="white-space: nowrap"><code>show</code></td><td>Shows its picture again after <code>hide</code>.</td><td>Both kinds, as offset.</td></tr>
+    <tr><td style="white-space: nowrap"><code>hide</code></td><td>Hides its picture (it still hurts and can be hit).</td><td>Both kinds, as offset.</td></tr>
+    <tr><td style="white-space: nowrap"><code>sound N</code><br><code>sound "NAME"</code></td><td>Plays the game's sound N at its position. The AI page's <b>Sounds…</b> button lists the game's sound effects by name, plays each, and puts the one you pick into the script; the "its own AI" scripts name theirs. <code>sound "NAME"</code> plays one of the enemy's own sounds, by its name in its <b>Sounds</b> list (audio files you import: up to 16, 10 s each).</td><td>Both kinds. Numbers the game doesn't have play nothing. Own sounds: clones of DLC enemies and copies of base-game enemies (not bosses); a name not in its list is an error.</td></tr>
+    <tr><td style="white-space: nowrap"><code>effect N</code><br><code>effect N at DX, DY</code></td><td>Shows the game's small particle N (the dust, sparkles and puffs enemies make; 2 is the Axe Knight's dust) at its position, or DX px ahead of it and DY px below.</td><td>Both kinds.</td></tr>
+    <tr><td style="white-space: nowrap"><code>teleport DX, DY</code><br><code>teleport home</code></td><td>Moves it at once, DX px right and DY px down (or back to where it started).</td><td>Both kinds. Into a wall, the game's collision pushes a body with collision back out.</td></tr>
+    <tr><td style="white-space: nowrap"><code>harmless on</code><br><code>harmless off</code></td><td>On: touching it does not hurt players (it can still be hit). Off: it hurts again.</td><td>Both kinds.</td></tr>
+    <tr><td style="white-space: nowrap"><code>heal</code></td><td>Its HP back to its maximum.</td><td>Both kinds.</td></tr>
   </table>
   <div class="box warn"><b>Animations restart.</b> On DLC clones <code>anim N</code> and <code>attack N</code> start the animation over each time they run, and <code>attack N</code> always does on both kinds. A state that says them on every frame keeps the enemy on the animation's first picture: play them once (on entering a state, or under an <code>every</code>), then wait for <code>anim_done</code> or a time.</div>
   <h3>A.6 Moves</h3>
@@ -1218,13 +1375,27 @@ state chase:
     <tr><td><code>"legion body"</code></td><td>The One Who is Many</td></tr>
     <tr><td><code>"legion laser"</code></td><td>The One Who is Many</td></tr>
     <tr><td><code>"fly swarm"</code></td><td>Lord of Flies</td></tr>
+    <tr><td><code>"medusa snake"</code></td><td>Origins</td></tr>
+    <tr><td><code>"mummy bandage"</code></td><td>Origins</td></tr>
+    <tr><td><code>"sickle"</code></td><td>Origins</td></tr>
+    <tr><td><code>"fish head spit"</code></td><td>The One Who is Many</td></tr>
+    <tr><td><code>"ukoback fire"</code></td><td>The One Who is Many</td></tr>
+    <tr><td><code>"slogra spear"</code></td><td>Lord of Flies</td></tr>
+    <tr><td><code>"gaibon fire"</code></td><td>Lord of Flies</td></tr>
+    <tr><td><code>"fugu shot"</code></td><td>Legend of Fuma</td></tr>
+    <tr><td><code>"dokugan eye"</code></td><td>Legend of Fuma</td></tr>
+    <tr><td><code>"oxocutioner soul"</code></td><td>Legend of Fuma</td></tr>
+    <tr><td><code>"oxocutioner pillar"</code></td><td>Legend of Fuma</td></tr>
+    <tr><td><code>"chimyriad shot"</code></td><td>Legend of Fuma</td></tr>
+    <tr><td><code>"ryukotsuki fire"</code></td><td>Legend of Fuma</td></tr>
+    <tr><td><code>"ryukotsuki rock"</code></td><td>Legend of Fuma</td></tr>
   </table>
   <h3>A.8 AI modes</h3>
   <table class="tight">
     <tr><th>Mode (in the Enemy Maker)</th><th>What runs</th><th>Which enemies</th></tr>
     <tr><td>Its base's own AI</td><td>The enemy acts exactly like its base: no script runs.</td><td>Every enemy.</td></tr>
     <tr><td>Its base's AI plus mine</td><td>The base's own AI runs first each frame, then yours. Good for extra attacks on a timer. Once your AI says <code>move</code>, your movement setting wins over its own; its own attacks still happen.</td><td>Every enemy.</td></tr>
-    <tr><td>Only my AI</td><td>Only your AI runs. The base's code still draws it, takes hits and dies (its death runs as its own), and it still hurts players by touch.</td><td>Every DLC clone; of the base-game enemies only Zombie, Skeleton, Axe Knight, Bat (the others show it greyed out).</td></tr>
+    <tr><td>Only my AI</td><td>Only your AI runs. The base's code still draws it, takes hits and dies (its death runs as its own), and it still hurts players by touch.</td><td>Every DLC clone; of the base-game enemies only Zombie, Skeleton, Axe Knight, Bat, Imp (the others show it greyed out).</td></tr>
   </table>
   <ul>
     <li>Base-game enemies without collision of their own ignore <code>walls</code>, <code>gravity</code> and <code>jump</code>: Witch, Specter, Ghost, Imp, Aliorumnas, Fire Demon, Thunder Demon, Sea Demon, Spittle Bone, Frozen Shade, White Dragon, Amalaric Sniper, Bat, Ectoplasm, Harpy.</li>
@@ -1244,14 +1415,48 @@ state chase:
     <tr><td>Merman</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own spit: it stops for its own wind-up (animation 1, about 1.85 s), spits at its end and backs off for 0.8 s, then recovers (animation 2). Beside its own AI it starts only while it wanders or walks (not while it attacks; it has no hurt state).</td></tr>
     <tr><td>Malachi</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own spell: its own attack (state 3, its animations 2 and 3), the spell on its own timer about 0.9 s in. Beside its own AI it starts only while it waits between its hops; it stands while it casts.</td></tr>
     <tr><td>Nova Skeleton</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Fires its own beam at once (its animation stays the one its own AI plays).</td></tr>
-    <tr><td>Man-eating Plant</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Spits one of its own seeds at once (its animation stays its own; the seed counts toward its own volley of three).</td></tr>
-    <tr><td>Frozen Shade</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own ice shot: it stops (the engine stands it at once, where its own code slows it to a stop) and fires a few frames later (no animation of its own), then rests about 5 s; your moves come back after 5 s, the engine's limit, before its rest is quite over. Beside its own AI it starts only while it floats (not while it turns or attacks; it has no hurt state).</td></tr>
-    <tr><td>Harpy</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own feather volley: its own approach and wind-up, then three feathers (2 to 4 s in). Beside its own AI it starts only while it flies about the player (not while it wanders before it has noticed one, nor while it attacks; it has no hurt state).</td></tr>
-    <tr><td>Amalaric Sniper</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own aimed shot: animation 2, the bullet at frame 53. Beside its own AI it starts only while it stands aiming (not while it attacks or moves; it has no hurt state).</td></tr>
+    <tr><td>Man-eating Plant</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Spits one of its own seeds at once (its animation stays its own; the seed counts toward its own volley of three).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Makes its own second attack's object at once (its animation stays its own; it counts toward its own volley).</td></tr>
+    <tr><td>Frozen Shade</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own ice shot: it stops (the engine stands it at once, where its own code slows it to a stop) and fires a few frames later (no animation of its own), then rests about 5 s; your moves come back after 5 s, the engine's limit, before its rest is quite over. Beside its own AI it starts only while it floats (not while it turns or attacks; it has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own frost breath: it slows to a stop (the engine stands it at once), plays its animation 1, and at its frame 187 breathes (effect 70, sound 70) at the player for 2 s, then animation 3. Beside its own AI it starts only while it floats (not while it turns or attacks; it has no hurt state).</td></tr>
+    <tr><td>Harpy</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own feather volley: its own approach and wind-up, then three feathers (2 to 4 s in). Beside its own AI it starts only while it flies about the player (not while it wanders before it has noticed one, nor while it attacks; it has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own throw: its own approach to 70 px of the player, a 1 s wait, its wind-up and spin, then the load it carries thrown at 45 degrees (it carries nothing after). Beside its own AI it starts only while it carries something (carrying) and flies about the player (not while it wanders before it has noticed one, nor while it attacks; it has no hurt state).</td></tr>
+    <tr><td>Amalaric Sniper</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own aimed shot: animation 2, the bullet at frame 53. Beside its own AI it starts only while it stands aiming (not while it attacks or moves; it has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own special: it tips for 5 frames, then animation 5 and 16 shots of its own all round it that spin out and fade, then 1 s before it aims again. Beside its own AI it starts only while it stands aiming (not while it attacks or moves; it has no hurt state).</td></tr>
     <tr><td>Moldy Corpse</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own gas breath: animation 7, the gas at frame 11. Beside its own AI it starts only while it walks (not while it attacks or is in the air; it has no hurt state).</td></tr>
-    <tr><td>Imp</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own shot: it turns, waits, then fires about half a second in, as its own attack does (it keeps moving until the shot, then stops). Beside its own AI it starts only while it flies about (not while it attacks; it has no hurt state).</td></tr>
+    <tr><td>Imp</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">both modes</td><td>Starts its own shot: it turns, slows down while its bobbing fades for 0.5 s, stops and fires its own projectile, waits 1.5 s, then drifts back a little. Beside its own AI it starts only while it flies about (not while it attacks; it has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">both modes</td><td>Starts its own swoop: it backs off from the player, slowing, for 0.75 s (a sound), then speeds at the spot where the player stood until it passes it, and brakes for 1 s with a slight rise. Beside its own AI it starts only while it flies about (not while it attacks; it has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 3</code></td><td style="white-space: nowrap">both modes</td><td>Starts its own grab: it stops bobbing (a sound), wiggles for 1.2 s, pushes sideways, up and across for 0.7 s each, then dives at the player for up to 4 s; within 10 px it catches them (a sound) and holds on until they mash free (10 presses) or 3 s pass, or it is hit. Beside its own AI it starts only while it flies about (not while it attacks; it has no hurt state).</td></tr>
+    <tr><td>Fire Demon</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own close attack: it closes in to 30-75 px beside the player at their height, brakes for 0.4 s, strikes with its own attack (made by its own code) for 0.5 s, is thrown back for 0.3 s and waits 1 s, then hovers again. Beside its own AI it starts only while it hovers (not while it appears, attacks, dives or is hurt); it flies through walls.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own dive: half the time it first climbs above the player's far side, brakes, backs off from the player's spot for 1 s, then dives at that spot (up to 600 px/s, sound 209) and brakes back to hovering. Beside its own AI it starts only while it hovers (not while it appears, attacks, dives or is hurt); it flies through walls.</td></tr>
+    <tr><td>Sea Demon</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own strike: it closes in on a spot 70-115 px beside and 70-130 px above the player, then strikes with its jointed body (its own code's, its own damage) in steps of 0.4, 0.5 and 0.3 s, then 1 s more, and hovers again. Beside its own AI it starts only while it hovers (not while it appears, attacks, dives or is hurt); it flies through walls.</td></tr>
+    <tr><td>Succubus</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts her own leap: animation 4, a lunge of about 45 px; if her body touches the player (standing or walking) she bites: she holds on to them for 0.9 s with her own bite (its own damage and sound 193), springs back for 1 s and walks again; a miss walks again after 0.8 s (her leap's sound 194 is her approach's: play it with <code>sound 194</code>). Beside its own AI it starts only while she walks (not while disguised, attacking, hurt or in the air); she turns to the player first.</td></tr>
+    <tr><td>Gurkha Master</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own attack A: its model's animation 4, its blade thrown out (300 px/s) and caught again by its own code, with its own sounds, then it rests. Beside its own AI it starts only while it rests between its moves (not while it walks, lunges, attacks or is hurt).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own attack B: its model's animation 5, a rush at 500 px/s that its own code stops at walls, with its own sounds, then it rests. Beside its own AI it starts only while it rests between its moves (not while it walks, lunges, attacks or is hurt).</td></tr>
+    <tr><td>Spittle Bone</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own head shake: its spit made at its mouth and held there while its head swings 45 degrees each way for 2 s. Beside its own AI it starts only with its Spit box on, while its head rests between shakes (its own shakes also come every 7 s).</td></tr>
+    <tr><td>Lerajie</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own shot: it turns to the player, stops and draws (animation 4 or 6), holds 2 s, lets its own arrow go (its voice and sound), recovers, then waits until the arrow is gone. Beside its own AI it starts only while it rests (not while it hops, is wary, attacks, is hurt or in the air).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own wary shot: it stops and draws (animation 8 or 10), holds 2 s, lets its own arrow go, recovers, waits until the arrow is gone, then is wary again. Beside its own AI it starts only while it is wary (after its hop hit a wall; not while it rests, hops, attacks or is hurt); it does not turn first.</td></tr>
+    <tr><td>Yorick</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own kick: it stops, turns to the player and plays animation 1; at its 6th frame it kicks its own skull ahead (its kick sound), then walks on when the animation ends. Beside its own AI it starts only while it walks (not while it attacks, kicks, backs off or is in the air).</td></tr>
+    <tr><td>White Dragon</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own breath: its head aims near the player for about 1 s, then its own breath streams for 1.5 s. Beside its own AI it starts only while it watches (not while it attacks or once defeated).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own neck swing: its head swings at the player in several quick phases. Beside its own AI it starts only while it watches (not while it attacks or once defeated).</td></tr>
+    <tr><td>Disc Armor</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own disc throw: it stops, turns to the player and plays animation 2; its own disc flies out at frame 21 and comes back, it catches it (animation 3, its catch sound), then stands or backs away as its own roll says. Beside its own AI it starts only while it stands, walks or backs away (not while it throws, is dying or in the air).</td></tr>
+    <tr><td>Cave Troll</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own close attack: it stops and turns to the player (animation 3); 0.5 s in (0.3 s on Hard) its own hit box appears just ahead of it for 1 s. Beside its own AI it starts only while it stands deciding, after a landing or an attack (not while it hops, turns, attacks or dies); it turns to the player itself.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own leap: it winds up (animation 5), leaps straight up, stops in the air and spins toward the player with its own hit box at its head for 0.8 s, springs back and falls, landing with its sound. Beside its own AI it starts only while it stands deciding, after a landing or an attack (not while it hops, turns, attacks or dies); it turns to the player itself.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 3</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own flail: it stops, turns to the player, winds up (animation 3), flails about 2 s, then 2 s more with a sound every 0.25 s and dust. Beside its own AI it starts only while it stands deciding, after a landing or an attack (not while it hops, turns, attacks or dies); it turns to the player itself.</td></tr>
+    <tr><td>Glasya Labolas</td><td style="white-space: nowrap"><code>attack own</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own beam: it stops and winds up (animation 17 six times, 18, then 19), then its own beam comes on about 0.9 s in, aimed by its own code ahead of it, and lasts 100/60 s. Beside its own AI it starts only while it stands idle (not while it turns, lunges, steps back, beams or is in the air); it fires the way it faces.</td></tr>
+    <tr><td>Witch</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts her own spell: she flies to a spot just past the player and above them (turning first when it is behind her), stops, holds still 1.4 s, then casts (animation 1); her own spell, the game's shot, comes at its picture 19, then she floats again. Beside its own AI it starts only while she floats (not while she flies, casts or dies; she has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts her own floor spell: she looks for a floor up to 200 px under her; with one, her voice and her own attack on that floor, then 2 s; without one she goes straight back to floating. Beside its own AI it starts only while she floats (not while she flies, casts or dies; she has no hurt state).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 3</code></td><td style="white-space: nowrap">plus mine only</td><td>Casts her own spell where she is: animation 1 and her own spell at its picture 19 (frame 37), then she floats again (without the 1.4 s hold and the voice of her own cast). Beside its own AI it starts only while she floats (not while she flies, casts or dies; she has no hurt state).</td></tr>
+    <tr><td>Aliorumnas</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Sends out its own part 1 (Special 1): it settles, then its own code places, shows and sends that part (its voice, animation 5); it no longer has that part afterwards. Beside its own AI it starts only while it floats (not while it attacks or dies; it has no hurt state), and only while it still has part 1 (refused once it has sent it, or when the level turned it off).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Sends out its own part 2 (Special 2): it settles, then its own code places, shows and sends that part (its voice, animation 5); it no longer has that part afterwards. Beside its own AI it starts only while it floats (not while it attacks or dies; it has no hurt state), and only while it still has part 2 (refused once it has sent it, or when the level turned it off).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 3</code></td><td style="white-space: nowrap">plus mine only</td><td>Sends out its own part 3 (Special 3): it settles, then its own code places, shows and sends that part (its voice, animation 5); it no longer has that part afterwards. Beside its own AI it starts only while it floats (not while it attacks or dies; it has no hurt state), and only while it still has part 3 (refused once it has sent it, or when the level turned it off).</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 4</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own cast: it faces the player and stops, then animations 1, 2 (its own effect and sound) and 3 on its own body, then floats again (without the short settling its own cast has first). Beside its own AI it starts only while it floats (not while it attacks or dies; it has no hurt state).</td></tr>
+    <tr><td>Minotaur</td><td style="white-space: nowrap"><code>attack own 1</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own leap: animation 2 then 3, it jumps with its axe and lands (its own swing, jump and landing sounds and its own landing effects). Beside its own AI it starts only while it walks (not while it waits for a player, attacks, is hurt or dies); it turns to the player first, as its own walk does.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 2</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own axe thrust: animation 10 (its own sound). Beside its own AI it starts only while it walks (not while it waits for a player, attacks, is hurt or dies); it turns to the player first, as its own walk does.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 3</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own roar volley: animation 8; from frame 100 its own sound and six of its own shots (one a frame). Beside its own AI it starts only while it walks (not while it waits for a player, attacks, is hurt or dies); it turns to the player first, as its own walk does.</td></tr>
+    <tr><td></td><td style="white-space: nowrap"><code>attack own 4</code></td><td style="white-space: nowrap">plus mine only</td><td>Starts its own breath: animation 4; its own attack object aimed at the player and held about 2 s, then switched off. Beside its own AI it starts only while it walks (not while it waits for a player, attacks, is hurt or dies); it turns to the player first, as its own walk does.</td></tr>
   </table>
-  <p>No own attack the AI can start (they hurt by touch or by their frames' hit boxes): Zombie, Bat, Dead Warrior, Fleaman, Ghost, Une, Persephone, Succubus, Treant, Peeping Eye, Ectoplasm, Buer, Gurkha Master, Mimic, White Dragon, Specter. Use <code>attack N</code> or <code>shoot</code> on them.</p>
+  <p>No own attack the AI can start (they hurt by touch or by their frames' hit boxes): Zombie, Bat, Dead Warrior, Fleaman, Ghost, Une, Persephone, Treant, Peeping Eye, Ectoplasm, Buer, Mimic, Specter. Use <code>attack N</code> or <code>shoot</code> on them.</p>
   <h3>A.10 Limits</h3>
   <table class="tight">
     <tr><th>What</th><th>Limit</th></tr>

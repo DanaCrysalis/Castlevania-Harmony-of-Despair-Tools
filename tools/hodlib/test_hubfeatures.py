@@ -120,9 +120,27 @@ def main():
         shutil.rmtree(scratch, ignore_errors=True)
 
     proxy_notes()
+    rom_only_art()
     print()
     print("%d failure(s)" % len(FAILS) if FAILS else "all passed")
     return 1 if FAILS else 0
+
+
+def rom_only_art():
+    """A mod's details without its optional ROM name the sprites made only from it (Glyphs' Arma Custos: no art at
+    all, the proxy draws nothing: PLAYER_LOG_2026-12-02.md)."""
+    glyphs = os.path.join(os.path.dirname(HERE), "dana_mods", "glyphs.hodmod")
+    if not os.path.isfile(glyphs):
+        return print("skip rom_only_art (no tools/dana_mods/glyphs.hodmod)")
+    pm = hodmod.Patch(glyphs)
+    gen = [o for o in pm.m["overlays"] if ("res.ooe", "absent") in o["if"]]
+    rdy = [o for o in pm.m["overlays"] if ("res.ooe", "ready") in o["if"]]
+    say = lambda plan: " ".join(t for t in hodmods.Mods.describe(pm, plan) if "Ecclesia" in t)
+    t = say({"modules": [], "early": [], "overlays": gen})
+    check("p_acx00.opd has no art at all" in t and "p_rfx00" not in t, "no ROM: the ROM-only sprite named (%s)" % t)
+    t = say({"modules": [], "early": [], "overlays": rdy})
+    check(t and "no art" not in t, "the ROM given: no such words (%s)" % t)
+    check("no art" not in say(None), "no plan (no game): no such words")
 
 
 def proxy_notes():
@@ -144,6 +162,33 @@ def proxy_notes():
         n = H.proxy_note(exe, ["nathan-dss", "card-icon"])
         check(n and "nathan-dss (sub_8244CA98 differs" in n and "may not work" in n and n.count("sub_8244CA98") == 1
               and "card-icon" not in n and "could not run" not in n, "a warned feature: said once (%s)" % n)
+        for b in ("wrexxial-v0.6.0", "wrexxial-v0.6.0-2d977c2"):   # (Wrexxial v0.6.0 itself, a Setup build compiled on
+            #   another PC: no "install v0.6.0" advice, the log asked for instead)
+            n = H.proxy_note(exe, ["nathan-dss", "card-icon"], build=b)
+            check(n and "compiled differently" in n and "hodproxy.log" in n and "install v0.6.0" not in n
+                  and "nathan-dss (sub_8244CA98 differs" in n and n.count("sub_8244CA98") == 1,
+                  "a warned feature on %s: the Setup wording (%s)" % (b, n))
+        n = H.proxy_note(exe, ["nathan-dss"], build="wrexxial-v0.6.0-no-title-update")
+        check(n and "install v0.6.0" in n and "compiled differently" not in n, "another build: the old wording (%s)" % n)
+        with open(log, encoding="utf-8") as f:   # (the guest check, PLAYER_LOG_2026-12-02.md 1.7: the boot's info line
+            #   is no note; a warning that the game's own code differs gets the old wording even on v0.6.0)
+            keep_log = f.read()
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("hodproxy 2 (dxgi.dll proxy)\n"
+                    "features: 1 of 57 checked game functions are compiled differently from the tools' reference build of "
+                    "Wrexxial v0.6.0 (normal for Wrexxial's Setup, which compiles the game on each PC): hooked anyway; "
+                    "the game's own code is checked at its first call\n"
+                    "features: on (nathan-dss: 6 hooks; self-check passed)\n"
+                    "features: game code: all 6 hooked functions are Wrexxial v0.6.0's (title update 2)\n")
+        check(H.proxy_note(exe, ["nathan-dss"], build="wrexxial-v0.6.0") is None, "the boot's info line: no note")
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("features: warning: nathan-dss: sub_8244CA98: the game's own code is not Wrexxial v0.6.0's with title "
+                    "update 2 (another game version?): hooked anyway\n")
+        n = H.proxy_note(exe, ["nathan-dss"], build="wrexxial-v0.6.0")
+        check(n and "not made for" in n and "compiled differently" not in n and "title update 2" in n
+              and n.count("sub_8244CA98") == 1, "the game's own code differs: the old wording (%s)" % n)
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(keep_log)
         n = H.proxy_note(exe, ["shield-rod"])
         check(n and "could not run: shield-rod (sub_82450658" in n and "may not work" not in n, "a feature left off (%s)" % n)
         check(H.proxy_note(exe, ["familiars", "card-icon"]) is None, "features the proxy said nothing about: no note")

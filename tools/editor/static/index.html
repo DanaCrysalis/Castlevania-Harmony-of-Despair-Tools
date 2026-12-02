@@ -38,6 +38,7 @@
     <symbol id="i-slope" viewBox="0 0 16 16"><path d="M2 13.5h3l7-7h2M2 13.5h12"/><circle cx="2.5" cy="13.5" r="1.3"/><circle cx="13.5" cy="6.5" r="1.3"/></symbol>
     <symbol id="i-coll" viewBox="0 0 16 16"><path d="M2 13.5h12M2 13.5V9h4v4.5M10 13.5L14 7"/></symbol>
     <symbol id="i-rooms" viewBox="0 0 16 16"><rect x="1.5" y="3" width="6" height="10"/><rect x="8.5" y="3" width="6" height="10"/></symbol>
+    <symbol id="i-music" viewBox="0 0 16 16"><path d="M6 12.5V3.5l7-1.5v9"/><circle cx="4.3" cy="12.5" r="1.7"/><circle cx="11.3" cy="11" r="1.7"/></symbol>
     <symbol id="i-enemy" viewBox="0 0 16 16"><path d="M3 13V7a5 5 0 0110 0v6l-2-1.5L9.5 13 8 11.5 6.5 13 5 11.5z"/><circle cx="6" cy="7" r=".8"/><circle cx="10" cy="7" r=".8"/></symbol>
     <symbol id="i-gimmick" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8M3.4 12.6l1.8-1.8M10.8 5.2l1.8-1.8"/></symbol>
     <symbol id="i-flag" viewBox="0 0 16 16"><path d="M3.5 14.5V2M3.5 2.5h9l-2 3 2 3h-9"/></symbol>
@@ -129,6 +130,10 @@
         <span class="cnt" id="cnt-players"></span>
         <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="players"><svg class="ic"><use href="#i-lock"/></svg></label>
         <label class="tog" title="Show"><input type="checkbox" id="show-players" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="music" title="Music zones: places where the music changes when a player walks in (key 9)"><svg class="ic" style="color:var(--l-music)"><use href="#i-music"/></svg><span class="nm">Music zones</span>
+        <span class="cnt" id="cnt-music"></span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="music"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-music" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
     </ul>
 
     <div id="toolbar" class="toolbar">
@@ -144,8 +149,10 @@
       <button data-tool="enemy" data-layers="enemies" title="Place the chosen enemy (A)"><svg class="ic"><use href="#i-place"/></svg></button>
       <button data-tool="gimmick" data-layers="gimmicks" title="Place the chosen gimmick (A)"><svg class="ic"><use href="#i-place"/></svg></button>
       <button data-tool="link" data-layers="gimmicks" title="Link a trigger to its target (L)"><svg class="ic"><use href="#i-link"/></svg></button>
+      <button data-tool="zone" data-layers="music" title="Music zone (B): drag on the map to draw a zone; drag a zone to move it, or its corner to resize it">
+        <svg class="ic"><use href="#i-rect"/></svg></button>
       <button data-tool="player" data-layers="players" title="Move player starts"><svg class="ic"><use href="#i-select"/></svg></button>
-      <button data-tool="pan" data-layers="far bg fg hit rooms enemies gimmicks players" title="Pan (Space-drag or right-drag)"><svg class="ic"><use href="#i-pan"/></svg></button>
+      <button data-tool="pan" data-layers="far bg fg hit rooms enemies gimmicks players music" title="Pan (Space-drag or right-drag)"><svg class="ic"><use href="#i-pan"/></svg></button>
       <span class="grow"></span>
       <span id="tool-name" class="muted"></span>
     </div>
@@ -279,6 +286,17 @@
         <p class="muted small">Drag the P1–P6 flags to set where players appear. Keep them out of a sleeping boss's room.</p>
       </section>
 
+      <!-- Music zones -->
+      <section class="pal" data-pal="music">
+        <div class="pal-head"><span class="label">Music zones</span></div>
+        <label class="small">New zones play <select id="mz-track" title="The track a zone you draw next plays"></select></label>
+        <ul id="mz-list" class="list"></ul>
+        <p class="muted small">Drag on the map to draw a zone. When a player walks into it, the music changes to its track; if
+          that track is already playing, nothing happens. Walking out keeps the music. Where zones overlap, the lower one in
+          this list counts. A boss's music still starts as usual. Online, each player hears the zone they walked into.
+          Needs the game mod Music zones (Play turns it on for its run).</p>
+      </section>
+
       <!-- Parallax -->
       <section class="pal" data-pal="far">
         <p class="muted small">The far background is set in Level settings (click the level name): borrow any stage's, or upload a picture.</p>
@@ -335,6 +353,10 @@
         <div id="p-snap" class="hidden"><button id="p-snap-ceil" type="button" class="ghost" title="Move it to the underside of the first ceiling above it (for enemies that hang from the ceiling); the same enemy on the other difficulty moves along">To the ceiling above</button></div>
       </div>
       <div id="p-room" class="muted small"></div>
+      <div id="p-bossrules" class="fields hidden" title="Boss rules (need Enhanced Level Editor Features): the stage-start camera visits every enemy with a Target tag, in list order; the stage clears only once every enemy marked Must be beaten is beaten, in any order. A tag without Must be beaten is a decoy.">
+        <label class="fl">Target tag</label><label class="chk"><input type="checkbox" id="br-tag"> shown at the stage start</label>
+        <label class="fl">Must be beaten</label><label class="chk"><input type="checkbox" id="br-need"> to clear the stage</label>
+      </div>
 
       <div id="p-flags-wrap">
         <p id="p-boss" class="muted small hidden"></p>
@@ -460,6 +482,7 @@
       <label class="fl">Upload</label><input id="l-far-upload" type="file" accept="image/png,image/jpeg">
       <label class="fl">Area style</label><input id="l-area" type="number" min="0" max="4">
       <label class="fl">Boss room</label><input id="l-boss" type="number" min="0" max="255" title="Room id marked on the pause-menu map">
+          <label class="fl">More boss rooms</label><input id="l-boss-more" type="text" placeholder="e.g. 3, 5" title="More room ids painted red on the pause-menu map (decoys, or several bosses); the marker stays on Boss room">
       <label class="fl">Share</label><div class="pair"><button id="btn-pack-export" type="button" class="ghost" title="One zip with the level, its custom tilesets, picture and music">Export share pack</button>
         <button id="btn-image" type="button" class="ghost" title="Save the whole level as a PNG picture">Save level image</button></div>
       <label class="fl">Pause map</label><div><canvas id="l-minimap" width="511" height="399" title="The map players see when pausing. Click a room to make it the boss room."></canvas>
@@ -601,6 +624,10 @@
         <select id="ce-mini"></select>
         <div class="pair"><button id="ce-mini-add" type="button" class="ghost" title="Makes it in your enemy library (once), builds its module, and adds it to this level">Make and add</button></div>
         <p id="ce-mini-note" class="muted small"></p>
+        <div class="label" style="padding-left:0" title="Oxocutioner, Chimyriad and Decapiclops for any stage: the originals (and their variants) only act in the Fuma DLC stage">Fixed Clone (Fuma trio, any stage)</div>
+        <select id="ce-fixed"></select>
+        <div class="pair"><button id="ce-fixed-add" type="button" class="ghost" title="Makes it in your enemy library (once), builds its module, and adds it to this level">Make and add</button></div>
+        <p id="ce-fixed-note" class="muted small"></p>
       </div>
       <div id="ce-main" class="ce-main">
         <p id="ce-empty" class="muted">Make an enemy type of your own: pick which DLC enemy it moves and attacks like, then give it a name,
@@ -719,7 +746,7 @@
       <tr><td>M</td><td>select area</td><td>Ctrl+C / X / V</td><td>copy / cut / paste area</td><td>S</td><td>slope line (Collision)</td><td></td><td></td></tr>
       <tr><td>A</td><td>place</td><td>L</td><td>link</td><td>G</td><td>grid</td><td>F</td><td>fit</td></tr>
       <tr><td>O</td><td>objects in the level</td><td>I</td><td>pick a tile</td><td>Alt-click</td><td>pick while painting</td><td></td><td></td></tr>
-      <tr><td>1–8</td><td>layer</td><td>Shift+1–9</td><td>collision type</td><td>Tab</td><td>hide panels</td><td>H</td><td>this guide</td></tr>
+      <tr><td>1–9</td><td>layer</td><td>Shift+1–9</td><td>collision type</td><td>Tab</td><td>hide panels</td><td>H</td><td>this guide</td></tr>
       <tr><td>Ctrl+Z / Y</td><td>undo / redo</td><td>Ctrl+S</td><td>save</td><td>Ctrl+D</td><td>duplicate</td><td>Del</td><td>delete</td></tr>
       <tr><td>Arrows</td><td>nudge 1 px</td><td>Shift+arrows</td><td>16 px</td><td>Space-drag</td><td>pan</td><td>Esc</td><td>deselect</td></tr>
       <tr><td>Shift+click</td><td>add to selection</td><td>Shift-drag</td><td>select in a box</td><td>Shift+F</td><td>zoom to selection</td><td>Alt</td><td>place freely (no floor snap)</td></tr>

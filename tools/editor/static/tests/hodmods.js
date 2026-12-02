@@ -1,4 +1,4 @@
-// The HoD Mods tab's page (hodmods.html / hodmods.js; server side hodlib/modview.py). Run on /hodmods?mod=nathan:
+// The HoD Mods tab's page (hodmods.html / hodmods.js; server side hodlib/modview.py). Run on /hodmods?mod=collision-shapes:
 //   await (await fetch('/static/tests/hodmods.js', { cache: 'no-store' })).text().then((t) => (0, eval)(t))
 // tools/hodlib/test_modview_page.py runs it in headless Edge. Read-only: it changes nothing.
 (async () => {
@@ -6,8 +6,8 @@
   const ok = (step, cond, detail = '') => out.push([step, !!cond, typeof detail === 'string' ? detail : JSON.stringify(detail)]);
   const wait = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
   try {
-    ok('the list holds the built-in mods', document.querySelectorAll('#hv-pick option').length > 5);
-    ok('opened by ?mod=: header shows the title', await wait(() => /Nathan/i.test($('hv-meta').textContent)), $('hv-meta').textContent.slice(0, 80));
+    ok('the list holds the built-in mods', document.querySelectorAll('#hv-pick option').length >= 4);
+    ok('opened by ?mod=: header shows the title', await wait(() => /Enhanced Level Editor/i.test($('hv-meta').textContent)), $('hv-meta').textContent.slice(0, 80));
     ok('tree has folders and files', document.querySelectorAll('#hv-tree .row').length >= 6);
     ok('hodmod.json is shown first, highlighted', await wait(() => document.querySelector('#hv-body pre.code .t-key')), $('hv-bar').textContent);
     // a picture
@@ -55,7 +55,7 @@
       S.ext = keep; renderExt('');
     }
     // filter
-    $('hv-filter').value = 'nathan_menu'; $('hv-filter').dispatchEvent(new Event('input'));
+    $('hv-filter').value = 'jump_boots_icon'; $('hv-filter').dispatchEvent(new Event('input'));
     ok('the filter narrows the tree', document.querySelectorAll('#hv-tree .row[data-name]').length === 1);
     $('hv-filter').value = ''; $('hv-filter').dispatchEvent(new Event('input'));
     // the highlighter

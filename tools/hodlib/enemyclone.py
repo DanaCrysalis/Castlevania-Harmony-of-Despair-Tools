@@ -246,6 +246,11 @@ NO_FLIP = {
     "DLL_FCbigbat": "R. Phantom Bat", "DLL_FCmedusa": "R. Queen Medusa", "DLL_FuHbsr": "the Fire Pillar",
     "DLL_FuKetsugan": "Peepilliary", "DLL_PsBeel": "Beelzebub", "DLL_Region": "Legion",
 }
+# The Fuma trio (Oxocutioner, Chimyriad, Decapiclops): their setup looks for the other two at fixed points of the Fuma
+# stage and waits for them without end anywhere else. Built in as HODAI_FUMA (the kind): when their own think runs
+# ("its own AI" and "plus mine"), the engine finds their partners anywhere in the level, or lets them fight alone
+# (hodai_engine.cpp fuma_link; docs/research/ai_copies/FUMA_TRIO_LINK.md).
+FUMA_TRIO = {"DLL_FuKyokotsu": 0, "DLL_FuRyukibi": 1, "DLL_FuDokugan": 2}
 NO_PARTS = {"DLL_Region"}   # (no parts the engine can turn or animate: anim and attack's animation show nothing)
 
 

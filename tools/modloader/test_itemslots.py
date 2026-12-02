@@ -248,6 +248,41 @@ def test_fixed():
           len(n) == 20, "one soul table 90-110 for his 20 cards (101 a placeholder)")
 
 
+def test_max_index():
+    print("-- max_index: an item that must stay at or under an index (Dana's request 5, Shanoa's weapon gate 139-163)")
+    def wpn(iid, tested, **kw):
+        return dict({"id": iid, "kind": "weapon", "tested_index": tested, "blank": True, "text": {"en": [iid, "x"]}}, **kw)
+    gate = parsed(wpn("arcus", 161, max_index=163), wpn("ascia", 162, max_index=163), wpn("scutum", 163, max_index=163),
+                  mod="dana")
+    check([it["max_index"] for it in gate] == [163] * 3 and parsed(wpn("x", 150))[0]["max_index"] is None,
+          "max_index parses (None when left out)")
+    raises(lambda: itemslots.parse_block([wpn("low", 161, max_index=160)]), "max_index below tested_index", "max_index")
+    raises(lambda: itemslots.parse_block([wpn("big", 161, max_index=500)]), "max_index past the kind's range", "max_index")
+    raises(lambda: itemslots.parse_block([wpn("t", 161, max_index=True)]), "max_index true", "max_index")
+    taken = {"weapon": set(range(145))}
+    A, B, C = (IU("dana", n, "weapon") for n in ("arcus", "ascia", "scutum"))
+    s = itemslots.assign({}, [W("dana", gate)], taken)
+    check(s.at[A] == ("weapon", 161) and s.at[B] == ("weapon", 162) and s.at[C] == ("weapon", 163),
+          "free: each at its tested_index")
+    big = parsed(*[wpn("w%d" % n, 147) for n in range(17)], mod="big")
+    s = itemslots.assign({}, [W("big", big), W("dana", gate)], taken)
+    got = sorted(s.at[u][1] for u in (A, B, C))
+    check(not s.errors and all(i <= 163 for i in got) and len(set(got)) == 3 and
+          sorted(v[1] for v in s.at.values()) == sorted(set(v[1] for v in s.at.values())),
+          "a mod above with 17 uncapped weapons tested low: the capped ones still get indexes under 164 (%s)" % got)
+    s = itemslots.assign({"weapon": {A: 170}}, [W("dana", gate)], taken)
+    check(s.at[A][1] <= 163 and any("above its max_index 163" in n for n in s.notes.get(MU("dana"), [])),
+          "registered above its max_index (an earlier version without it): moved under it, with a note")
+    s2 = itemslots.assign(s.registry, [W("dana", gate)], taken)
+    check(s2.at == s.at and not s2.changed, "the same numbers next start")
+    full = itemslots.assign({}, [W("dana", gate)], {"weapon": set(range(164))})
+    check("max_index" in full.errors.get(MU("dana"), "") and not full.at,
+          "every index up to the cap taken: the mod can't be on, and says why (%s)" % full.errors.get(MU("dana")))
+    low = itemslots.assign({}, [W("dana", gate)], {"weapon": set(range(145)) | {170}})
+    check(sorted(low.at[u][1] for u in (A, B, C)) == [161, 162, 163],
+          "a taken index above the cap: capped items still take their tested indexes under it")
+
+
 def test_cotm_pins():
     """The CotM enemies' scripted build (--cotm-scripted): its souls and spell are item_slots items at the indexes its
     mod pins (itemslots.PINS 116-118, spell 26): each takes exactly its pinned index, as a fixed item does."""
@@ -1126,7 +1161,7 @@ def test_package():
 
 def test_built():
     print("-- the built glyphs, familiars, shield-rod and nathan mods")
-    p = hodmod.Patch(os.path.join(HERE, "mods", "shield-rod.hodmod"))
+    p = hodmod.Patch(os.path.join(os.path.dirname(HERE), "dana_mods", "shield-rod.hodmod"))
     rod = p.m["item_slots"]
     check([(x["id"], x["kind"], x["tested_index"], x["package"]) for x in rod] == [("shield-rod", "weapon", 0xA0, 2)]
           and "item-slots" in p.m["needs"] and not any("/item/" in o["target"] or "/text/" in o["target"]
@@ -1140,7 +1175,7 @@ def test_built():
     check(itemslots.pin_uuid(p.uuid, "weapon", 0xA0) not in itemslots.pins()["weapon"],
           "shield-rod: its pin left PINS (a registry's old pin is taken over: test_former_pins)")
     for name, kinds in (("glyphs", {"glyph"}), ("familiars", {"soul"})):
-        p = hodmod.Patch(os.path.join(HERE, "mods", name + ".hodmod"))
+        p = hodmod.Patch(os.path.join(os.path.dirname(HERE), "dana_mods", name + ".hodmod"))
         check(p.m["item_slots"] and {x["kind"] for x in p.m["item_slots"]} == kinds and "item-slots" in p.m["needs"],
               "%s: its items (%s)" % (name, ", ".join(x["id"] for x in p.m["item_slots"])))
         raw = json.dumps([o.get("raw_params") for o in p.m["overlays"]] +
@@ -1149,7 +1184,7 @@ def test_built():
               "%s: chests name the items and its script gets their numbers (behaviour form)" % name)
         news = [o["target"] for o in p.m["overlays"] if o.get("new") and "/item/" in o["target"]]
         check(not news, "%s: no table of its own" % name)
-    p = hodmod.Patch(os.path.join(HERE, "mods", "nathan.hodmod"))
+    p = hodmod.Patch(os.path.join(os.path.dirname(HERE), "dana_mods", "nathan.hodmod"))
     items = p.m["item_slots"]
     check(len(items) == 20 and {(x["uuid"], x["kind"], x["tested_index"]) for x in items} ==
           {(u, kind, i) for u, kind, i in itemslots.FIXED_IDS.values()} and "item-slots" in p.m["needs"],
@@ -1286,6 +1321,7 @@ def main():
     test_block()
     test_refs()
     test_assign()
+    test_max_index()
     test_cotm_pins()
     test_cotm_switch()
     test_martial()

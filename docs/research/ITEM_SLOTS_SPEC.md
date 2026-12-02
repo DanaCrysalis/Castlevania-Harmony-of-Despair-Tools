@@ -140,6 +140,11 @@ names items by UUID only.
   Arma Custos (`c58f9173-ee07-5a2e-a167-3384b99ca4fb`) at 9 (the glyphs mod's earlier fixed indexes; their stored
   UUIDs), so saves made with it keep their glyphs whatever the mod order. A seed never displaces an entry: a registry
   that already numbers them elsewhere (a test setup at 12/13) keeps that.
+- **max_index** (2026-12-02, Dana's request 5): an item may name `"max_index": N` (its `tested_index` .. the
+  kind's last index) when game code takes it only up to N (Shanoa's weapon gate, `WEAPON_INDEX_CAPS.md`). Such items
+  are numbered first, every mod's, before any item without one; an entry above N moves (with a note); a new one
+  takes its `tested_index` when free (even under a taken index: a table of its own), else the lowest free index
+  from above every taken one up to N, else any free one up to N, else a dead entry up to N; none: the mod's error.
 - **Legacy pins:** the numbers the tools' own mods still fix by hand in their own tables (Nathan's whip rows,
   weapons 0x91-0x92, and his Tackle, martial art 11; the CotM enemies' souls 116-118 and Lightning Orb, spell 26)
   are pinned registry entries, one UUID each: v5(the mod's uuid, `pin/<kind>/<index>`),
@@ -351,3 +356,4 @@ bank): the step's overlay records mark them not new.
 - S8 (2026-11-30): `itemslots.FIXED`/`FIXED_IDS`/`RESERVED` (Nathan's cards), the `martial` kind (`base_only`,
   `BASE`, `composes`), Nathan's whip rows and Tackle in `PINS`; `make_hodmods.py` `nathan_items` (nathan.hodmod v5);
   tests `test_fixed`, `test_martial`.
+- 2026-12-02 (Dana's request 5): `max_index` (`itemslots.parse_block`, `assign`), test `test_max_index`.

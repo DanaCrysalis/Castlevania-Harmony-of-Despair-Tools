@@ -24,6 +24,10 @@ from hodlib import hodmod, wasmcheck   # noqa: E402
 
 STAMP = (2026, 12, 1, 0, 0, 0)   # (fixed zip time stamp: the same folder packs to the same file)
 PREFIX = "files/behaviour/"
+# A mod with a behaviour block runs on the builds its manifest names only (the Mod Loader refuses it with "made for
+# only" when there is no list): added when the manifest has none, so a new example packs into a mod that turns on
+DEFAULT_BUILDS = [{"name": "wrexxial-v0.6.0-2d977c2", "family": "wrexxial", "tested": False},
+                  {"name": "wrexxial-v0.6.0", "family": "wrexxial", "tested": False}]
 
 
 def collect(folder, manifest):
@@ -59,6 +63,10 @@ def pack(folder):
     """-> (mod id, .hodmod bytes). Raises ValueError, hodmod.PatchError or wasmcheck.WasmError on any problem."""
     with open(os.path.join(folder, "hodmod.json"), encoding="utf-8") as fh:
         manifest = json.load(fh)
+    if manifest.get("behaviour") and not manifest.get("builds"):
+        manifest["builds"] = DEFAULT_BUILDS
+        print("pack_hodmod: the manifest has no \"builds\": added wrexxial-v0.6.0 (both builds, untested) so the Mod "
+              "Loader can turn the mod on; write your own list to say which you tested", file=sys.stderr)
     files = collect(folder, manifest)
     for name, data in files.items():
         if name.endswith(".wasm"):

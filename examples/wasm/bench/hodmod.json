@@ -9,6 +9,10 @@
  "author": "HoD Map Editor",
  "online": "safe",
  "needs": ["behaviour"],
+ "builds": [
+  {"name": "wrexxial-v0.6.0-2d977c2", "family": "wrexxial", "tested": false},
+  {"name": "wrexxial-v0.6.0", "family": "wrexxial", "tested": false}
+ ],
  "behaviour": {
   "api": 1,
   "families": ["wrexxial"],

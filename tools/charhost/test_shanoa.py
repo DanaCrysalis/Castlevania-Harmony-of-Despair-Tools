@@ -74,8 +74,8 @@ def schema(t):
     refused(t, lambda c: c["def"].update(record="0x4C0"), "def record", "a record past the file")
     refused(t, lambda c: c["def"]["fields"]["collection_3"].update(offset="0xA0"), "runs past the record",
             "a field past the moved record's cut")
-    refused(t, lambda c: c["equipment"]["bits"][-1].update(table="data/player/darkmagicset.dat"), "table",
-            "an equipment table outside the pattern (darkmagicset)")
+    refused(t, lambda c: c["equipment"]["bits"][-1].update(table="data/player/unionset.dat"), "table",
+            "an equipment table outside the pattern (unionset)")
     refused(t, lambda c: patch(c, "body_sprite").update(room=34), "don't fit 34", "the 34-character body in 34 bytes")
     refused(t, lambda c: patch(c, "voice_cues").update(value="VX_CH{seat}_"), "not as long", "a cue prefix of another length")
     refused(t, lambda c: patch(c, "package_files").update(new_rva="0x1C8F2"), "inside the code", "an unaligned target")

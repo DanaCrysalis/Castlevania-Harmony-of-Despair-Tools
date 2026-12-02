@@ -7,7 +7,8 @@
 GitHub gets snapshots only, never this checkout's own history (the user's choice, 2026-11-29). Each run:
   1. exports HEAD (committed files only; uncommitted work is left out) into work/publish, a separate git repo whose
      origin is the GitHub repo;
-  2. drops the paths in EXCLUDE (third-party documents that must not be republished);
+  2. drops the paths in EXCLUDE and the folders in EXCLUDE_PREFIXES (third-party documents and Dana's mods, which
+     must not be republished);
   3. replaces the Windows user folder in text files with a placeholder (C:\\Users\\<you>);
   4. refuses to go on if the user name is still in any file, text or binary;
   5. commits the result as one new commit on top of the last snapshot, and pushes it with --push.
@@ -32,6 +33,25 @@ EXCLUDE = {
     "docs/research/ch1_remake_measured.json",       # the game's own Chapter 1 tile and collision layers
     ".claude/settings.json",                        # our own Claude Code settings, not for other people
 }
+# Dana's mods and the compiled code ported from them (the .hodmod files built by tools/make_hodmods.py, the
+# nathanmodule and cotmmodule sources): never on the user's GitHub (coordinator 13, 2026-12-03; they no longer ship either).
+# Whole folders, so a file added under one later is left out too.
+EXCLUDE_PREFIXES = ("tools/dana_mods/", "tools/nathanmodule/", "tools/cotmmodule/")
+
+
+def excluded(name):
+    return name in EXCLUDE or (name.replace("\\", "/").rstrip("/") + "/").startswith(EXCLUDE_PREFIXES)
+
+
+def dana_left():
+    """Anything of the excluded folders in the exported snapshot: [path]."""
+    left = []
+    for pre in EXCLUDE_PREFIXES:
+        folder = os.path.join(PUB, *pre.strip("/").split("/"))
+        if os.path.exists(folder):
+            for base, _, files in os.walk(folder):
+                left.extend(os.path.relpath(os.path.join(base, f), PUB) for f in files)
+    return left
 
 
 def run(args, cwd, **kw):
@@ -80,11 +100,14 @@ def export_head(ref):
     tar_bytes = subprocess.run(["git", "archive", "--format=tar", ref], cwd=ROOT, check=True,
                                stdout=subprocess.PIPE).stdout
     with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as tar:
-        members = [m for m in tar.getmembers() if m.name not in EXCLUDE]
+        members = [m for m in tar.getmembers() if not excluded(m.name)]
         for m in members:
             if m.issym() or m.islnk():
                 raise SystemExit("link in the tree, not exported: " + m.name)
         tar.extractall(PUB, members=members, filter="data")
+    left = dana_left()
+    if left:   # (never published: the check does not trust the filter above)
+        raise SystemExit("Dana's mods are in the snapshot, not committed:\n  " + "\n  ".join(left[:20]))
     add_ai_notice()
 
 

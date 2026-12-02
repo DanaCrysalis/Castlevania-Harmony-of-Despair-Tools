@@ -34,10 +34,13 @@ def check(cond, what):
 
 
 FAKE_PREP = r'''import os, sys
+pure = sys.argv[1] == "--pure"
+if pure:
+    del sys.argv[1]
 data = open(sys.argv[1], "rb").read()
 if data.startswith(b"BAD"):
     sys.stderr.write("refused: not a module\n"); sys.exit(1)
-gas = data + b"|gas"
+gas = data + (b"|pure" if pure else b"|gas")
 h = 0xCBF29CE484222325
 for c in gas:
     h = ((h ^ c) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
@@ -86,6 +89,7 @@ def test_keys(tmp):
     check(aotcache.index_key(w, "p1", "w1") != base, "key: changes with the wamrc flags")
     aotcache.FLAGS = fl
     check(aotcache.index_key(w, "p1", "w1") == base, "key: back to the first with the first inputs")
+    check(aotcache.index_key(w, "p1", "w1", True) != base, "key: the pure copy has its own key")
 
 
 def test_cache(tmp):
@@ -282,6 +286,30 @@ def test_start_hook(tmp):
     check(ml.start_aot(root, ["m2"], [], cache=cache, tools=tools) == "", "start: no WASM script -> no HOD_WASM_AOT_DIR")
     check(ml.AOT_CACHE.startswith(os.path.join(TOOLS, "modloader")) and "LOCALAPPDATA" not in ml.AOT_CACHE.upper(),
           "start: the cache is in the tools' own loader data (portable)")
+    # (the manifest's "compile": "never": behaviour.txt's nocompile line keeps the script out of the compile, §13)
+    open(os.path.join(root, "behaviour", "m1", "behaviour.txt"), "w").write("api 1\nwasm main\nnocompile main\n")
+    open(os.path.join(root, "behaviour", "m1", "fast.wasm"), "wb").write(b"\0asm fast")
+    check(aotcache.start_scripts(root, ["m1"]) == [("m1", "fast", os.path.join(root, "behaviour", "m1", "fast.wasm"))],
+          "start: a nocompile script is left out, the mod's other WASM script compiled")
+    check(aotcache.nocompile_ids(os.path.join(root, "behaviour", "m2")) == set(), "start: no behaviour.txt: none")
+    # (pure lines, §14: the named script again as its pure copy; a nocompile one not at all)
+    open(os.path.join(root, "behaviour", "m1", "behaviour.txt"), "w").write(
+        "api 1\nwasm main\nwasm fast\nnocompile main\npure d fast damage_formula native f\n"
+        "pure e main damage_formula native g\n")
+    fast = os.path.join(root, "behaviour", "m1", "fast.wasm")
+    check(aotcache.start_scripts(root, ["m1"]) == [("m1", "fast", fast), ("m1", "fast", fast, True)],
+          "start: a pure script comes again as its pure copy; a nocompile one not at all")
+    pc = os.path.join(tmp, "pure_aot")
+    lines = aotcache.prepare(pc, aotcache.start_scripts(root, ["m1"]), notes.append, tools)
+    keys = [ln.split()[2] for ln in lines]
+    check(len(lines) == 2 and lines[1].startswith("m1 fast+pure ") and keys[0] != keys[1] and
+          all(os.path.isfile(os.path.join(pc, k + ".aot")) for k in keys),
+          "start: the pure copy prepped with --pure, compiled under its own key (%r)" % lines)
+    open(os.path.join(root, "behaviour", "m1", "behaviour.txt"), "w").write("api 1\nwasm main\nnocompile main\n")
+    os.remove(os.path.join(root, "behaviour", "m1", "fast.wasm"))
+    check(ml.start_aot(root, ["m1"], [], cache=cache, tools=tools) == "" and
+          open(os.path.join(cache, "aotcache.txt")).read() == "",
+          "start: only never scripts -> nothing compiled, no HOD_WASM_AOT_DIR, an empty aotcache.txt")
     env = ml.start_env({"X": "1"}, base={aotcache.AOT_VAR: "old", "PATH": "p"})
     check(aotcache.AOT_VAR not in env and env["PATH"] == "p", "start: an earlier start's HOD_WASM_AOT_DIR is not passed on")
 
@@ -303,6 +331,15 @@ def test_real_tools(tmp):
         ok = (os.path.getsize(aot) > 100 and open(aot + ".fnv").read().strip() == fnv and
               "%016x" % aotcache.fnv64(open(aot, "rb").read()) == fnv)
     check(ok, "real tools: rulemod.wasm prepped and compiled, its .aot.fnv right (%s)" % ("; ".join(logs) or "no log"))
+    pm = os.path.join(root, "work", "behaviour_dev", "out", "puremod.wasm")   # (build_pure.cmd)
+    dev_prep = os.path.join(root, "work", "behaviour_dev", "out", "hodwasmprep.exe")   # (build_prep.cmd: --pure; a
+    if os.path.isfile(pm) and os.path.isfile(dev_prep):                               #  release's tools\bin one
+        from hodlib import wasminject                                                 #  may predate it)
+        lines = aotcache.prepare(cache, [("p", "puremod", pm, True)], logs.append, ([dev_prep], t[1]))
+        want = "%016x" % aotcache.fnv64(wasminject.inject(open(pm, "rb").read(), True))
+        check(len(lines) == 1 and lines[0].split()[1:3] == ["puremod+pure", want] and
+              os.path.isfile(os.path.join(cache, want + ".aot")),
+              "real tools: puremod.wasm's pure copy compiled under the proxy's key (%r)" % lines)
 
 
 def main():

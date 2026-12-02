@@ -39,11 +39,13 @@ for cand in (ROOT, os.path.dirname(ROOT)):          # hodlib next to this script
         sys.path.insert(0, cand)
         break
 from hodlib import modview  # noqa: E402
+from hodlib import charviewer  # noqa: E402  (the Character Viewer page, /characters)
 from hodlib import aotcache  # noqa: E402
 from hodlib import apprun, chapterpack, customenemies, dlcdiag, gamepaths, hodmod, identity, modpackage, musicpack, procs, savemusic, txrc, version, xact  # noqa: E402
 from hodlib.stage import StageDef  # noqa: E402
 from hodlib import survivalarena  # noqa: E402
 from hodlib import kinds  # noqa: E402  (engine kinds: spec v0.28)
+from hodlib import bossrules  # noqa: E402  (the boss_rules kind's rows from the installed chapters)
 from hodlib import savebackups  # noqa: E402  (save backups before every start; Play's put-back of the save)
 from modloader import hodmods, modlist, readiness  # noqa: E402  (game mods, .hodmod; mod lists, .hodlist; who can't
 #                                                                 use a list's game mods)
@@ -545,7 +547,8 @@ def remap_saves(cfg, pk):
         # installs may play too, MOD_SAVE_DATA_DESIGN §1.6, §6.1; released before the launch)
         hook = charsave.mover(root, at, lambda u: own.get(u) or (cat.owner(u) if cat else None), name)
         with modstores.StoreLock(root):
-            return saveremap.remap_all(found, nums, DATA, name, hooks=[hook], aliases=reg.aliases)
+            return saveremap.remap_all(found, nums, DATA, name, hooks=[hook, charsave.grant_hook(at)],
+                                       aliases=reg.aliases)
     except saveremap.RemapError as e:
         raise chapterpack.PackError("the game was not started: %s" % e) from None
     except (modstores.StoreError, OSError) as e:   # (StoreBusy too: a game runs, or another install holds the lock)
@@ -717,7 +720,7 @@ def _kinds_tables(cfg, plan, pkgs, ready):
                     raise kinds.KindsError("%s: gimmick tag %s %s: prompt_text 0x%08X is not in the game's text" % (
                         title, t["gimmick"], t["tag"], t["prompt_text"]))
         merged = kinds.merge(plan["mods"])
-        chapters = []
+        chapters, boss_rows = [], {}
         for p in pkgs:
             if p["kind"] in ("official", "music", "hodmod"):
                 continue
@@ -731,11 +734,34 @@ def _kinds_tables(cfg, plan, pkgs, ready):
                 raise kinds.KindsError("%s (install the chapter again)" % e) from None
             chapters.append({"title": title, "stages": [s["stage"] for s in p.get("stages") or []], "table": table,
                              "needs": info.get("needs_hodmods") if isinstance(info.get("needs_hodmods"), list) else []})
+            # (boss rules: a chapter's manifest rows, or the editor's level's placement flags)
+            rows = bossrules.clean_rows(info.get("boss_rules")) or (bossrules.project_rows(info) if p["kind"] == "editor" else [])
+            for s in chapters[-1]["stages"] if rows else []:
+                boss_rows[s] = rows
         tables = kinds.stage_tables(chapters, merged)
         plan["texts"] = kinds.files_text(merged, tables)
     except kinds.KindsError as e:
         raise chapterpack.PackError("the game was not started: %s" % e) from None
     plan["summary"] = kinds.summary(merged, tables)
+    if plan["texts"].get(kinds.FILES["collision_shapes"], "").startswith("kinds 2") and not ready("kinds2"):
+        raise chapterpack.PackError("the game was not started: a chapter of this start uses collision shapes with free "
+                                    "heights (v2) from %s, which this tools' HoD proxy (dxgi.dll) can't run: update "
+                                    "the HoD proxy" % titles)
+    if plan["texts"].get(kinds.FILES["collision_shapes"], "").startswith("kinds 3") and not ready("kinds3"):
+        raise chapterpack.PackError("the game was not started: a chapter of this start uses collision shapes made by a "
+                                    "cell_height function from %s, which this tools' HoD proxy (dxgi.dll) can't run: "
+                                    "update the HoD proxy" % titles)
+    # (boss rules: Target tags and required enemies by placement, from the installed chapters; the proxy's boss-rules
+    # row, hodlib/bossrules.py, MULTI_BOSS.md §5)
+    br = bossrules.text(boss_rows)
+    if br:
+        if not ready(bossrules.HUB_ID):
+            raise chapterpack.PackError("the game was not started: a chapter of this start has boss tags or enemies that "
+                                        "must be beaten, which this tools' HoD proxy (dxgi.dll) can't run: update the "
+                                        "HoD proxy")
+        plan["texts"][bossrules.FILE] = br
+        plan["feats"][bossrules.HUB_ID] = hodmod.HUB_VAR
+        plan["summary"].append("boss_rules.txt: %d rows" % (br.count("\n") - 1))
     for key, fid in kinds.HUB_IDS.items():
         if merged[key]:
             if not ready(fid):
@@ -862,6 +888,9 @@ def start_setup(cfg, check_needs=True, saved=None):
         # folders stay until the next behaviour start, unread: without HOD_BEHAVIOUR the proxy loads none)
         HODMODS.store_note = ""   # (mod save data: why stores are off this start, hodlib/modstores.py)
         HODMODS.store_newer = []  # (and the mods whose store is from a newer version: Start's summary, §3.4)
+        from hodlib import musiczones   # (the installed chapters' music zones: the Music zones mod's data file)
+        hodmods.Mods.music_zones = musiczones.computed(marketplace(cfg)) if "behaviour" in feats else None   # (read by
+        # the classmethod behaviour_mods: on the class, not this instance)
         behaviour = HODMODS.write_behaviour(act, cfg.get("content_root"),
                                             os.path.dirname(gamepaths.game_exe(cfg["exe"])),
                                             installed) if "behaviour" in feats else ""   # (installed: the computed
@@ -1237,7 +1266,7 @@ def state(running=None, sync=True):
     # (the numbers online play sees first, above the official DLC's: 17-31, then 1-16; then those that still show a
     # name of their own, 32-63; then 64-99)
     on = chapterpack.ONLINE_PACKAGES
-    safe = set(customenemies.SAFE_PACKAGES)   # (only these hold custom enemies: ordinary levels take them last)
+    safe = set(customenemies.PREFERRED_PACKAGES)   # (custom enemies take these first: ordinary levels take them last)
     order = [n for n in range(17, on + 1) if n not in safe] + [n for n in range(1, 17) if n not in safe] + \
         sorted(safe, reverse=True) + list(range(on + 1, chapterpack.NAMED_PACKAGES + 1)) + \
         list(range(chapterpack.NAMED_PACKAGES + 1, MAX_PACKAGES + 1))
@@ -1257,6 +1286,8 @@ def state(running=None, sync=True):
               named_packages=chapterpack.NAMED_PACKAGES, online_packages=chapterpack.ONLINE_PACKAGES,
               editor_chapter=chapterpack.EDITOR_CHAPTER, editor_package=chapterpack.EDITOR_PACKAGE,
               custom_enemy_packages=list(customenemies.SAFE_PACKAGES),   # (levels with custom enemies fit only these)
+              custom_enemy_preferred=list(customenemies.PREFERRED_PACKAGES),   # (tried first; ordinary levels: last)
+              custom_enemy_packages_text=customenemies.packages_text(),
               official_names={str(n): t for n, t in gamepaths.OFFICIAL_NAMES.items()},
               # numbers another package's stage name takes (an install at NN is named stageNN_00)
               blocked_numbers=sorted({n for n in range(1, MAX_PACKAGES + 1) for p in pk
@@ -1647,7 +1678,10 @@ def install(mod_id, chapter, package=None):
         raise chapterpack.PackError("this level has custom enemies made from enemies of %s, which is not installed"
                                     % " and ".join(gone_dlc))
     # (custom enemies: only some package numbers can hold enemy records, hodlib/customenemies.py)
-    fits = (lambda n: n in customenemies.SAFE_PACKAGES) if man.get("custom_enemies") else (lambda n: True)
+    # (their game names fit only some of them: the pack's summary lists those; an older summary, the first six)
+    ce_fit = man.get("custom_enemy_packages")
+    ce_fit = set(ce_fit if isinstance(ce_fit, list) else customenemies.PREFERRED_PACKAGES) & set(customenemies.SAFE_PACKAGES) - {chapterpack.EDITOR_PACKAGE}
+    fits = (lambda n: n in ce_fit) if man.get("custom_enemies") else (lambda n: True)
     free = [n for n in st["free_packages"] if fits(n)]
     if man.get("custom_enemies"):
         free.sort(key=customenemies.SAFE_PACKAGES.index)
@@ -1655,12 +1689,13 @@ def install(mod_id, chapter, package=None):
     if moving and pkg == chapterpack.EDITOR_PACKAGE:   # (installed before 31 was kept for the editor: moves out)
         pkg = (free or [None])[0]
     take_test = False
-    if not pkg and man.get("custom_enemies") and test and test["package"] in customenemies.SAFE_PACKAGES:
+    if not pkg and man.get("custom_enemies") and test and test["package"] in ce_fit:
         pkg, take_test = test["package"], True   # (Play's copy holds the last such number: it goes, the next Play makes it again)
     if not pkg:
         if man.get("custom_enemies"):
-            raise chapterpack.PackError("this level has custom enemies, which only packages %s can hold, and none of them "
-                                        "is free" % ", ".join(map(str, sorted(customenemies.SAFE_PACKAGES))))
+            raise chapterpack.PackError("this level has custom enemies, which only packages %s can hold%s, and none "
+                                        "of them is free" % (customenemies.packages_text(), "" if len(ce_fit) == len(
+                                            customenemies.SAFE_PACKAGES) else " (with their names: %d of them)" % len(ce_fit)))
         raise chapterpack.PackError("no free content package number is left (1-%d)" % MAX_PACKAGES)
     skip = {p["name"] for p in packages(cfg) if p["package"] in (pkg, own)} | ({test["name"]} if test else set())
     cues, banks, base = _sound_index(cfg, skip)
@@ -1756,7 +1791,10 @@ def apply_plan(want, base):
                     raise chapterpack.PackError("%s: chapter %d is kept for the level editor's Play" % (t, ch))
                 if m.get("custom_enemies") and pkg not in customenemies.SAFE_PACKAGES:
                     raise chapterpack.PackError("%s has custom enemies, which only packages %s can hold"
-                                                % (t, ", ".join(map(str, sorted(customenemies.SAFE_PACKAGES)))))
+                                                % (t, customenemies.packages_text()))
+                if m.get("custom_enemies") and isinstance(m.get("custom_enemy_packages"), list) and                         pkg not in m["custom_enemy_packages"]:
+                    raise chapterpack.PackError("%s: its custom enemies' names have too few letters for package %d"
+                                                % (t, pkg))
                 if not (m.get("ok") and m.get("exists")):
                     raise chapterpack.PackError("%s: its file cannot be read (%s), so it cannot be installed or moved"
                                                 % (t, m.get("error") or "missing"))
@@ -2234,7 +2272,7 @@ def _music_number(st, own=None):
     if own and 1 <= own <= musicpack.MAX_PACKAGE:
         return own
     free = [n for n in st["free_packages"] if n <= musicpack.MAX_PACKAGE]
-    best = sorted((n for n in free if n not in customenemies.SAFE_PACKAGES), reverse=True) or sorted(free, reverse=True)
+    best = sorted((n for n in free if n not in customenemies.PREFERRED_PACKAGES), reverse=True) or sorted(free, reverse=True)
     if not best:
         raise chapterpack.PackError("no free package number 1-%d is left for a music pack (music packs can't use higher "
                                     "numbers: their track titles would show another package's text)" % musicpack.MAX_PACKAGE)
@@ -2465,6 +2503,12 @@ def _repack(p, header, out):
                           if isinstance(h, str)],
         # (its own stage time limit, seconds, kept from its install: the Custom time limit game mod sets it)
         **({"time_limit": info["time_limit"]} if chapterpack.stagetime.seconds_ok(info.get("time_limit")) else {}),
+        # (its music zones, kept from its install: the Music zones game mod plays them)
+        **({"music_zones": chapterpack.musiczones.clean_zones(info.get("music_zones"))}
+           if chapterpack.musiczones.clean_zones(info.get("music_zones")) else {}),
+        # (its boss rules, kept from its install: Target tags and enemies that must be beaten, hodlib/bossrules.py)
+        **({"boss_rules": chapterpack.bossrules_rows(info.get("boss_rules"))}
+           if chapterpack.bossrules_rows(info.get("boss_rules")) else {}),
         # (a busy level's object memory, MiB, kept from its install: Bigger sound and object memory at least that size)
         **({"needs_object_heap_mib": info["needs_object_heap_mib"]}
            if chapterpack.objheap.need_of(info.get("needs_object_heap_mib")) else {}),
@@ -3195,7 +3239,7 @@ def _hodmod_package_number(cfg, spec, taken, free_now):
     """A free package number for a game mod's package: at most its max_package, not the numbers custom enemies need
     unless it must be that low, from the top down (chapters take the low ones first)."""
     free = [n for n in free_now if n <= spec["max_package"] and n not in taken]
-    best = sorted((n for n in free if n not in customenemies.SAFE_PACKAGES), reverse=True) or sorted(free, reverse=True)
+    best = sorted((n for n in free if n not in customenemies.PREFERRED_PACKAGES), reverse=True) or sorted(free, reverse=True)
     if not best:
         raise chapterpack.PackError("no free package number up to %d is left for %s" % (spec["max_package"], spec["title"]))
     return best[0]
@@ -3924,7 +3968,8 @@ def browse(kind, initial=""):
             if kind[5:] not in dumps.EXTENSIONS:
                 return ""
             exts = dumps.pick_extensions(kind[5:])   # (a .zip holding one too)
-            what = {"ps1-disc": "PS1 disc images", "nds-rom": "NDS ROMs", "gba-rom": "GBA ROMs"}[kind[5:]] + " (or a .zip of one)"
+            what = {"ps1-disc": "PS1 disc images", "nds-rom": "NDS ROMs", "gba-rom": "GBA ROMs",
+                    "pc98-hdi": "PC-98 hard-disk images"}[kind[5:]] + " (or a .zip of one)"
             p = dialogs.open_file("Choose your own copy of the game", [(what, ";".join("*" + e for e in exts))], initial)
         elif kind == "save-export":
             p = dialogs.save_file("Export the save", [("Saves", "*.hodsave")], initial, "hodsave")
@@ -3995,6 +4040,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     st = state(running)
                 return self.send_json(st)
             if modview.handle_get(self, url, urllib.parse.parse_qs(url.query)):   # the HoD Mods tab (read-only look into a .hodmod)
+                return
+            if charviewer.handle_get(self, url, urllib.parse.parse_qs(url.query)):   # the Character Viewer (read-only)
                 return
             path = "/index.html" if url.path in ("/", "") else url.path
             full = os.path.normpath(os.path.join(STATIC, path.lstrip("/")))

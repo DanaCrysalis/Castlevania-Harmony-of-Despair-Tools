@@ -142,7 +142,8 @@ ACTION_DOC = {
                 "gravity only once `walls on` has given it a box (said before, it applies then). Base-game enemies: "
                 "only on enemies with collision of their own; on the others it does nothing (the AI check says so)."),
     "walls": (["walls on", "walls off"],
-              "Off: it passes through walls, floors and ceilings. On: they stop it.",
+              "Off: it passes through walls, floors and ceilings, so a walker with gravity on falls through the floor "
+              "and out of the level (say `gravity off` too to keep it at its height). On: they stop it.",
               "DLC clones: a flyer (bat, ghost, Medusa head...) gets a body box after a short check of the space "
               "around it, then walls, floors and ceilings stop it; turn walls on in the open. Base-game enemies: only "
               "on enemies with collision of their own. Beside its own AI, `walls off` makes some base-game enemies "

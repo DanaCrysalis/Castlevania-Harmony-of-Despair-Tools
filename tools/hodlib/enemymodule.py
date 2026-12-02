@@ -549,6 +549,9 @@ def build(profile, xex_path, name, image_base, out_dir, base=None, base_image=No
         engine_defs += " -DHODAI_FLIP_LEFT=%d -DHODAI_FLIP_RIGHT=%d" % enemyclone.flip_of(base)
         # its own code never turns its body (enemyclone.NO_FLIP): the engine flips nothing, keeps the AI's side
         engine_defs += " -DHODAI_NO_FLIP=%d" % int(base in enemyclone.NO_FLIP)
+        # the Fuma trio: the engine finds their partners where their own setup can't (enemyclone.FUMA_TRIO)
+        if base in enemyclone.FUMA_TRIO:
+            engine_defs += " -DHODAI_FUMA=%d" % enemyclone.FUMA_TRIO[base]
         engine_defs += own_function_defines(base, base_image, image_base, gen, sources)
         # a clone made a boss (its getter answers 1, enemyclone.clone_fixes): the engine sends the boss events its own
         # code never does (HODAI_MADE_BOSS: boss start, and defeat, which clears the stage)
@@ -889,7 +892,7 @@ def _pe(path):
 def engine_version():
     """A short hash of the AI engine's sources (hodai_engine.cpp, hodai_game.h, hodai_vm.h, hodai_sound.h), the tables built into
     it (enemyclone.COLLISION, COLLISION_IN_THINK, FLY_BOX, WALK_BOX, TURN, TURN_PROBE, TURN_S178, TURN_FLIP0,
-    PUSH_EFFECT, FLIP, NO_FLIP, THINK, PART_BREAK) and the code
+    PUSH_EFFECT, FLIP, NO_FLIP, THINK, PART_BREAK, FUMA_TRIO) and the code
     that turns TURN / PUSH_EFFECT into its defines (own_function_defines): recorded in each module's JSON. Modules built from
     another engine are flagged by the Enemy Maker for a rebuild (enemylib: modules_old_engine), and by Install, Play
     and the Mod Loader (enemyproxy.plan) and the chapter and share pack exports (old_engine_notes).
@@ -908,6 +911,7 @@ def engine_version():
                    sorted(enemyclone.TURN_FLIP0.items()))).encode())
     h.update(repr((sorted(enemyclone.NO_FLIP), sorted(enemyclone.THINK.items()))).encode())
     h.update(repr(sorted(enemyclone.PART_BREAK.items())).encode())   # (Legion's part break, called in "only my AI")
+    h.update(repr(sorted(enemyclone.FUMA_TRIO.items())).encode())   # (the Fuma trio's partner link)
     # (the defines' logic: what it passes for every base, as if the clone's code had each function: a change in it
     # changes the modules as much as a table does. Its output, not its source: a compiled build has no source)
     h.update("".join(own_function_defines(b, 0, 0, None, None, has=lambda a: True) for b in sorted(enemyclone.THINK))

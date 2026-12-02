@@ -33,8 +33,8 @@ FAILS = []
 CHD = os.path.join(REPO, "Castlevania - Symphony of the Night (USA).chd")
 GAME = os.path.join(REPO, "recomps", "wrexxial", "game")
 EXE = os.path.join(GAME, "harmonyrecomp.exe")
-BUILT = os.path.join(TOOLS, "modloader", "mods", "familiars.hodmod")
-GLYPHS_BUILT = os.path.join(TOOLS, "modloader", "mods", "glyphs.hodmod")
+BUILT = os.path.join(TOOLS, "dana_mods", "familiars.hodmod")
+GLYPHS_BUILT = os.path.join(TOOLS, "dana_mods", "glyphs.hodmod")
 
 
 def check(cond, what):

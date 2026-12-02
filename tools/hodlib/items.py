@@ -282,14 +282,19 @@ def mod_item_owners(builtin=None, kits=None, have=()):
     taken = {it["id"] if isinstance(it, dict) else it for it in have or ()}
     owners, clash = {}, set()
     try:
-        files = sorted(f for f in os.listdir(d) if f.lower().endswith(".hodmod"))
+        files = [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(".hodmod")]
     except OSError:
         files = []
-    for f in files:
-        mid = _manifest_id(os.path.join(d, f))
-        if not mid:
+    if builtin is None:   # (Dana's mods the tools no longer ship, added in the Mod Loader: shippedmods.FORMER, as the
+        from . import shippedmods
+        files += shippedmods.added_copies()   # tools' own)
+    seen = set()
+    for path in files:
+        mid = _manifest_id(path)
+        if not mid or mid in seen:
             continue
-        for t, i, _n in _declared(mid, os.path.join(d, f), kits):
+        seen.add(mid)
+        for t, i, _n in _declared(mid, path, kits):
             iid = t << 16 | i
             if iid in taken:
                 continue

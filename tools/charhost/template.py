@@ -46,16 +46,22 @@ OPTIONAL = ("equipment",)          # (top-level keys a template may give: its eq
 WEAPON_ITEM_BASE = 0x33            # (a weapon's item id = 0x33 + its global weapon index: itemslots' weapon kind)
 WEAPON_ROW = ("WEPN", 3, 150, 0x38, 0x54)   # (weaponset rows: magic, version, size, mask +0x38, sprite ids +0x54 +
 #                                            4 x (character id - 1), one u32 per id 1-16)
-EQUIP_TABLE_RE = re.compile(r"^(data/player/(guardset|subweaponset|soulset|weaponset|beast4set|learningset|glyphset)|"
+EQUIP_TABLE_RE = re.compile(r"^(data/player/(guardset|subweaponset|soulset|weaponset|beast4set|learningset|glyphset|"
+                            r"darkmagicset|spiritset)|"
                             r"dlc:(\d\d)/data/item/(guardset|subweaponset|soulset|weaponset|beast4set|learningset|"
                             r"glyphset)_dlc\3)\.dat\Z")
 #                           (beast4set: Maria's beasts, base rows only today; learningset: Charlotte's spells;
-#                            glyphset: Shanoa's glyphs; each a mask field like the others, itemslots)
+#                            glyphset: Shanoa's glyphs; spiritset: Yoko's spells, base rows only; each a mask field
+#                            like the others, itemslots)
 MAX_EQUIP_BITS = 16
-ART_FOLDER_RE = re.compile(r"^(dlc:\d\d/)?data/opd/weapon/wp/\Z")   # (a weapon's art: wp/ for every non-Alucard weapon)
+ART_FOLDER_RE = re.compile(r"^(dlc:\d\d/)?data/opd/weapon/(wp|ar)/\Z")   # (a weapon's art: wp/ for every non-Alucard
+#                                                                         weapon, ar/ Alucard's own: exe 8246CA28)
 ART_NAME_RE = re.compile(r"^[pfc]_wp[0-9a-f]{2}\.(opd|csr|col)\Z")
-ART_GAME_RE = re.compile(r"^[pfc]_[a-z]{2,3}[0-9a-f]{2}\.(opd|csr|col)\Z")   # (a game file a weapon's art copies:
-#                                                                          p_wp0b.opd, or Shanoa's p_rap0b.opd)
+ART_GAME_RE = re.compile(r"^([pc]_[a-z]{2,3}[0-9a-f]{2}\.(opd|col)|f_[a-z]{2,3}[0-9a-f]{2}(_[0-9a-f]{2})?\.csr|"
+                         r"[PC]_AR(SW|SH)[0-9A-F]{2}\.(OPD|COL)|T_AR(SW|SH)[0-9A-F]{2}\.CSR)\Z")
+#                         (Alucard's ar/ files are upper case: P_ARSW00.OPD, T_ARSW01.CSR, C_ARSW01.COL)
+#                         (a game file a weapon's art copies: p_wp0b.opd, Shanoa's p_rap0b.opd; a page may be one of
+#                          several, f_<stem>_NN.csr: Julius's p_wpa9.opd names f_wpa9_00-02.csr)
 IMM16_OPS = {10: "cmplwi", 11: "cmpwi", 14: "li/addi"}   # (imm16 patches: D-form words whose low half is the value)
 IMM16_VALUES = ("seat", "package_weapon_index")   # (an imm16 patch's value: the seat, or the host character's own
 #                                                 weapon row index, read from its installed package at each build)
@@ -1155,11 +1161,12 @@ def _check_art(v, art, sprites):
     each under its own name or the one "publish" gives it. Every sprite id of the row (sprites' bytes other than 0xFF)
     is published as p_wp<id>.opd (the name the exe asks a host seat for), with the page and palette that .opd names
     without a folder: f_wp<id>.csr and c_wp<id>.col, or for a published copy of p_<stem>.opd, f_<stem>.csr and
-    c_<stem>.col."""
+    c_<stem>.col. A paged .opd's pages, f_<stem>_00.csr, _01, ... (Julius's f_wpa9_00-02.csr), stand for f_<stem>.csr
+    (at least one of them listed)."""
     if not v.keys("equipment weapon art", art, ("folder", "files"), ("publish",)):
         return
     if not isinstance(art["folder"], str) or not ART_FOLDER_RE.match(art["folder"]):
-        v.err("equipment weapon art folder", "data/opd/weapon/wp/ or dlc:NN/data/opd/weapon/wp/")
+        v.err("equipment weapon art folder", "data/opd/weapon/wp/ or dlc:NN/data/opd/weapon/wp/ (ar/: Alucard's)")
     fl = art["files"]
     if not isinstance(fl, dict) or not 1 <= len(fl) <= MAX_ART_FILES:
         v.err("equipment weapon art files", "{file name: sha256}, 1 to %d" % MAX_ART_FILES)
@@ -1175,7 +1182,7 @@ def _check_art(v, art, sprites):
         v.err("equipment weapon art publish", "{published name: game file name}")
         return
     for k, x in pub.items():
-        if not ART_NAME_RE.match(k) or x not in fl or k == x or k[:2] != x[:2] or k.rsplit(".", 1)[1] !=                 x.rsplit(".", 1)[1]:
+        if not ART_NAME_RE.match(k) or x not in fl or k == x or k[:2] != x[:2].lower() or k.rsplit(".", 1)[1] !=                 x.rsplit(".", 1)[1].lower():
             v.err("equipment weapon art publish", "%r -> %r: a p_/f_/c_wpNN name for a listed game file of the same "
                                                   "kind" % (k, x))
     if len(set(pub.values())) != len(pub):
@@ -1194,6 +1201,14 @@ def _check_art(v, art, sprites):
             src = names.get(body)
             stem = src[2:-4] if src else "wp%02x" % sid
             miss = [n for n in (body, "f_%s.csr" % stem, "c_%s.col" % stem) if n not in names]
+            paged = [n for n in names if re.match(r"^f_%s_[0-9a-f]{2}\.csr\Z" % re.escape(stem), n)]
+            if paged and "f_%s.csr" % stem in miss:   # (the .opd names its pages f_<stem>_00.csr, _01, ...)
+                miss.remove("f_%s.csr" % stem)
+            if src and src.startswith("P_AR"):   # (Alucard's ar/ art numbers its page and palette apart:
+                #                                    P_ARSW00.OPD names T_ARSW01.CSR and C_ARSW01.COL; one of each)
+                miss = [n for n, ok in (("a T_AR*.CSR page", any(re.match(r"^T_AR.*\.CSR\Z", n) for n in names)),
+                                        ("a C_AR*.COL palette", any(re.match(r"^C_AR.*\.COL\Z", n) for n in names)))
+                        if not ok]
             if miss:
                 v.err("equipment weapon art files", "sprite id 0x%02X's %s not published" % (sid, ", ".join(miss)))
 

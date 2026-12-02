@@ -19,6 +19,7 @@
   const realConfirm = window.confirm;
   const realIndex = S.index;
   const MINE = '5b0e9a52-3c1d-4e8f-9a7b-2d6c4e1f0a93', GONE = '11111111-2222-4333-8444-555555555555';
+  const PURE_U = '6c1f0b63-4d2e-4f90-8b8c-3e7d5f2a1b04';
   const quarter = (k) => [[(k % 2) * 8, (k >> 1 & 1) * 8, (k % 2) * 8 + 8, (k >> 1 & 1) * 8 + 8]];
   try {
     document.querySelectorAll('dialog[open]').forEach((d) => d.close());
@@ -33,9 +34,18 @@
         { id: 'corner-l', name: 'Corner', kind: 'solid', mask: ['########........', '########........', '########........', '########........',
           '########........', '########........', '########........', '########........', ...Array(8).fill('################')] },
         ...Array.from({ length: 13 }, (_, k) => ({ id: `q${k}`, name: `Quarter ${k}`, kind: 'solid', rects: quarter(k) })),
-      ] }] });
+      ] },
+      // (a shape made by a cell_height function at the start, WASM_LOADTIME_COMPILE.md §17: a placeholder here)
+      { uuid: PURE_U, id: 'made-shapes', title: 'Made shapes', on: true, builtin: false, shapes: [
+        { id: 'made', name: 'Ramp', kind: 'solid', pure: 'ramp' }] }] });
     renderCollisionList();
     const rows = (u) => document.querySelectorAll(`#coll-list li[data-shape^="${u}/"]`).length;
+    const made = shapeDef(`${PURE_U}/made`);
+    let drew = true;
+    try { drawShapeCell(document.createElement('canvas').getContext('2d'), `${PURE_U}/made`, 0, 0, 1); } catch (e) { drew = String(e); }
+    ok('a cell_height shape: a placeholder named after its function, listed, drawn, swatched',
+       made && made.pure === 'ramp' && made.name === 'Ramp (made by ramp)' && made.body.every((v) => v) && rows(PURE_U) === 1 &&
+       drew === true && /<path/.test(shapeSwatch(`${PURE_U}/made`)), [made && made.name, rows(PURE_U), drew]);
     ok('the Collision list: Shapes groups for both mods', rows(SHAPE_ELEF) === 6 && rows(MINE) === 17, [rows(SHAPE_ELEF), rows(MINE)]);
     ok('… no plain-code rows for 0x11-0x16 any more', !document.querySelector('#coll-list li[data-v="17"]'));
     ok('the mask shape is drawn from its body', shapeDef(`${MINE}/corner-l`).rects.length === 2, shapeDef(`${MINE}/corner-l`).rects);

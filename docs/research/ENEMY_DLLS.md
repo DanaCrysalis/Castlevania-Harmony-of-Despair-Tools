@@ -114,10 +114,17 @@ What a content package can do with data alone, found statically and then checked
   - `+0x4E` is only the printed "No. %d"; no other code reads it. Custom enemies get 93 and up.
 - **Kill counts** are incremented on death (`sub_82247990`, `sub_82285218`) at the index found from the record's
   name (`sub_8224B910`), so a custom enemy counts for itself.
-- **Kill counts.** They are kept per index in `u32[256]` at save+14080, so a package above 20 writes past the array.
+- **Kill counts.** They are kept per index in `u32[256]` at save+14080 (indices 0-255: packages up to 20). Both
+  increments check the index first (`cmplwi r3,0x100; bge` at 0x82247BBC and 0x822852FC), so a death above 255 counts
+  nothing and writes nothing. The Compendium list (0x823F7228) and page (0x823F8404) check it too and read 0 kills,
+  so an entry above 255 always shows as never defeated (placeholders for the name, stats and kill count). The list
+  keeps the index as a byte (`stb r28,4`), but the wrapped value only picks the name's text bank, which that
+  never-defeated page does not use. Record lookup (`sub_8224D008`) is a `std::map` by index with no cap, so stats,
+  drops and the "No." work at any index (package 99's last is 1045).
 - **Indices the official DLC use:** 56-57, 66-69, 76-79, 86-108 (Origins has 23 records, so it reaches into
   packages 5 and 6) and 116-126 (Legend of Fuma has 11, so it takes package 8's first index). That leaves packages
-  9, 10 and 17-20 for new records; 11-16 are the character packs' numbers.
+  9, 10 and 17-99 for new records (17-20 and 9-10 first: they keep kill counts); 11-16 are the character packs'
+  numbers.
 - **The class.**
   - A name that *contains* `DLL_` (a search, not a prefix test) loads `<drive of +92>:\dll\enemy\<name>.dll` (§2).
   - Any other name must be in the exe's `+36` table.

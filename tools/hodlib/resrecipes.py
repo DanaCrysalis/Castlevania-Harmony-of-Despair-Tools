@@ -108,9 +108,10 @@ of the mod's author it carries, here Dana's).
   cotm-voice-banks       {}   Cerberus's and the Skeleton Bomber's voice banks (cotm_enemy_audio): kit outputs only
   cotm-enemy-modules     {}   the three enemy modules (moduleclone.clone_module) from DLC 04/02's templates: kit outputs
   cotm-kit-modules       {}   the seven shot, soul and spell modules (moduleclone): package files dll/shot/dllshot*.dll
-  module-clone           {template, name, slot, strings, set}: one clone of a DLC module (moduleclone.clone_spec, any
+  module-clone           {template, name, slot, strings, set, what, art}: one clone of a DLC module (moduleclone.clone_spec, any
                          mod): an enemy template's in the enemy kit (<name>/module/<name>.dll), a shot template's in
-                         the package (dll/shot/<name>.dll)
+                         the package (dll/shot/<name>.dll); "art": "template" also copies the template's sheets from
+                         the player's DLC into the kit (<name>/sprites/<name>/; moduleclone.TEMPLATE_ART)
                          (their host libraries are built on this PC beside the installed package: hodlib/cotmkit.py)
   card-icon-art          {"files": {"card_slot_icon_source.png": files/...}}   the Enchanted row's card icon
                          (card_icon_art.card_icon_from): the game's data/opd/menu/p_ui_equip0.opd and f_ui_equip1a.csr,
@@ -118,6 +119,10 @@ of the mod's author it carries, here Dana's).
                          a "values" output, the computed settings of feature card-icon). Shared by Familiars and Nathan:
                          run on the files another mod already gave the icon, it finds it and changes nothing.
                          Capability "sprite-edit"
+  debug-font-art         {}   a white 8x8 block (frame 0) and a 5x7 font (frames 32-126, the ASCII code) for flat
+                         colour quads and short text tinted by the drawer (hodlib/debug_font_art.py; the Hitbox
+                         overlay): new files data/opd/skill/dbg/p_dbg00.opd, f_dbg00.csr, c_dbg00.col in the game's
+                         effect sprite container (the player's data/opd/skill/rbc/ files). Capability "sprite-edit"
   item-icon-art          {"files": {"item_icon.png": files/...}, "sheet": "item" | "sub" | "armor" | "weapon",
                          "cell": n}   (optionally a second drawing: files "item_icon2.png" and "cell2": m)
                          a mod's own 16x16 drawing (item_icons.with_drawing) in a free cell of the game's
@@ -290,6 +295,7 @@ KINDS = {
     "character-menu-art": {"game": True, "carried": (MENU_ART,), "package": (MENU,)},   # (generic, audit A4)
     "card-icon-art": {"game": True, "carried": (CARD_DRAWING,)},
     "item-icon-art": {"game": True, "carried": (ITEM_DRAWING,)},
+    "debug-font-art": {"game": True},   # (generic: the debug-draw art, hodlib/debug_font_art.py)
     # (the CotM enemies, cotm-enemies: "kit" names a kind whose outputs, or some of them, go in the mod's enemy kit
     # on this PC, hodlib/cotmkit.py: never a game file, never in a package)
     "cotm-worm-art": {"rom": {"kind": "gba-rom", "game_code": COTM_GAME_CODE, "inputs": (COTM_ROM,), "fallback": False},
@@ -314,7 +320,7 @@ KINDS = {
 }
 # (a kind's capability; rom-sprite's is its ROM's, capability(kind, params), so it is not in this table)
 CAPABILITY = {k: ("ooe-convert" if v["rom"]["game_code"] == _og.OOE_GAME_CODE else "cotm-convert") if "rom" in v else
-              "sotn-convert" if "disc" in v else "sprite-edit" if k in ("card-icon-art", "item-icon-art") else "packages"
+              "sotn-convert" if "disc" in v else "sprite-edit" if k in ("card-icon-art", "item-icon-art", "debug-font-art") else "packages"
               for k, v in KINDS.items() if not v.get("generic")}
 GENERIC_KINDS = tuple(k for k, v in KINDS.items() if v.get("generic"))
 OOE_KINDS = {"ooe-refectio-art": ("refectio", _og.REFECTIO_FOLDER, _og.REFECTIO_NAME),
@@ -443,9 +449,9 @@ CODE_FILES = ("resrecipes.py", "sotn_sprites.py", "sotn_trace.py", "sotn_shieldr
               "card_icon_art.py", "cotm_gfx.py", "cotm_enemy_art.py", "cotm_cerberus_art.py", "cotm_bomber_art.py",
               "cotm_enemy_audio.py", "moduleclone.py", "gamepaths.py",   # (gamepaths: nathan_menu_art imports it)
               "item_icons.py", "romart.py", "rom_art/refectio.json", "rom_art/arma_custos.json", "rom_art/cotm_worm.json",
-              "romsound.py", "rom_art/nathan_bank.json", "rom_art/cotm_voices.json", "xact.py",
+              "romsound.py", "pc98.py", "rom_art/nathan_bank.json", "rom_art/cotm_voices.json", "xact.py",
               "rom_art/shield_rod_bank.json", "rom_art/familiar_bank.json", "rom_art/sotn_card_icon.json",
-              "romweapon.py", "rom_art/shield_rod_sprite.json")
+              "romweapon.py", "rom_art/shield_rod_sprite.json", "debug_font_art.py")
 # (the old kinds that run rom-sprite, or rom-sound, with canned params: kind -> its file in rom_art/)
 CANNED = {"ooe-refectio-art": "refectio.json", "ooe-arma-custos-art": "arma_custos.json",
           "cotm-worm-art": "cotm_worm.json", "cotm-nathan-bank": "nathan_bank.json",
@@ -583,7 +589,7 @@ def parse(kind, p):
             slot = moduleclone.clone_spec(p, "module-clone")["slot"]
         except moduleclone.ModuleCloneError as e:
             raise RecipeError(str(e)) from None
-        return dict({k: p[k] for k in ("template", "name", "strings", "set", "what") if k in p}, slot=slot)
+        return dict({k: p[k] for k in ("template", "name", "strings", "set", "what", "art") if k in p}, slot=slot)
     if kind == "character-menu-art":   # (any character's menu textures from a portrait, audit A4)
         fl, ref, slot, seat = p.get("files"), p.get("reference"), p.get("slot"), p.get("seat")
         if not set(p) <= {"files", "reference", "slot", "seat", "crops"} or not isinstance(fl, dict) or \
@@ -701,6 +707,10 @@ def output(kind, p, name):
     elif kind in ("nathan-menu-art", "character-menu-art"):
         if re.fullmatch(r"(chara_SEL|ui_chara|ui_face|g_face)%02d\.dds" % (p.get("seat", 12) - 1), name):
             return ("package", MENU + name)
+    elif kind == "debug-font-art":
+        from . import debug_font_art as dfa
+        if name in dfa.OUTPUTS:
+            return ("file", dfa.FOLDER + name, True)
     elif kind == "card-icon-art":
         if name in ("p_ui_equip0.opd", "f_ui_equip1a.csr"):
             return ("file", EQUIP_MENU + name, False)
@@ -732,6 +742,8 @@ def output(kind, p, name):
             if moduleclone.template_kind(p["template"]) == "enemy":
                 return ("kit", "%s/module/%s" % (p["name"], name))
             return ("package", "dll/shot/" + name)
+        if name in {n for _src, n in moduleclone.art_files(p)}:   # (art: the template's sheets, kit sprites)
+            return ("kit", "%s/sprites/%s/%s" % (p["name"], p["name"], name))
     elif kind == "host-weapon-art":
         if name in {n for _path, n, _sha in _host_art(p["host"])}:
             return ("package", HOST_WEAPON + name)
@@ -980,7 +992,14 @@ def run(kind, p, disc, read, carried_files=None):
             from . import moduleclone
             spec = moduleclone.clone_spec(p, kind)
             made = moduleclone.clone_module(p["name"], read(moduleclone.template_source(p["template"])), spec=spec)
-            return {p["name"] + ".dll": made[0]}
+            out = {p["name"] + ".dll": made[0]}
+            for src, n in moduleclone.art_files(p):   # (art "template": the player's own DLC sheets, byte for byte)
+                raw = read(src)
+                if raw is None:
+                    raise RecipeError("module-clone %s: the game's %s is missing (art from the template)" % (
+                        p["name"], src))
+                out[n] = raw
+            return out
         if kind == "sotn-card-icon":   # (rom-icon with the canned params: the bytes item_icons.with_card_icon made)
             try:
                 out = _ii.run(canned(kind), disc, read)
@@ -999,6 +1018,15 @@ def run(kind, p, disc, read, carried_files=None):
             except ii.IconError as e:
                 raise RecipeError("item-icon-art: %s" % e) from None
             return {name: sheet}
+        if kind == "debug-font-art":
+            from . import debug_font_art as dfa
+            try:
+                out = dfa.files(read)
+            except dfa.DebugFontError as e:
+                raise RecipeError("debug-font-art: %s" % e) from None
+            for name in out:
+                output(kind, p, name)
+            return out
         if kind == "card-icon-art":
             from . import card_icon_art as ci
             r = ci.card_icon_from(read, mine[CARD_DRAWING])

@@ -55,7 +55,7 @@ refused(lambda: P([{"id": "s", "kind": "solid"}]), "neither rects nor mask", "on
 refused(lambda: P([{"id": "s", "kind": "solid", "mask": ["#" * 15] * 16}]), "a mask line of 15", "16 characters")
 refused(lambda: P([{"id": "s", "kind": "solid", "mask": ["#" * 8 + "x" * 8] * 16}]), "a bad mask character", "# body")
 refused(lambda: P([shape(rects=[[0, 0, 16, 16]])]), "the full cell", "whole cell")
-refused(lambda: P([shape(rects=[[0, 0, 8, 5]])]), "a column of rows 0-4 (v2)", "v2")
+refused(lambda: P([shape(rects=[[0, 0, 8, 3]])]), "a column of rows 0-2 (too far from the halves; v2)", "v2")
 refused(lambda: P([shape(rects=[[0, 0, 4, 16]])]), "a 4-px column (v1b)", "v1b")
 refused(lambda: P([shape(kind="hazard", water=True)]), "water with a hazard kind", "water only")
 refused(lambda: P([shape(kind="hazard-platform", rects=[[0, 8, 16, 16]])]), "hazard-platform with a B column",
@@ -365,6 +365,15 @@ try:
             "a kinds proxy without the gimmick-tags rows (K3 not in yet)", "gimmick-tags")
     out = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_new, pk_off], lambda f: True)
     check(sorted(out["feats"]) == ["gimmick-tags", "kinds"], "tags rows: the hub id gimmick-tags is named")
+    # (boss rules, hodlib/bossrules.py: a chapter's rows -> boss_rules.txt and the hub row boss-rules)
+    pk_boss = {"kind": "mod", "name": "HoDMod_34", "title": "Boss level", "stages": [{"stage": "stage34_00"}],
+               "mod": {"needs_hodmods": ["collision-shapes"], "boss_rules": [{"kind": "need", "x": 10, "y": 20, "name": "zomb"}]}}
+    outb = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_boss], lambda f: True)
+    check(outb["texts"].get("boss_rules.txt") == "kinds 1\nneed stage34_00 10 20 zomb\n" and
+          outb["feats"].get("boss-rules") == "HOD_FEATURES" and "boss_rules.txt" not in out["texts"],
+          "boss rules: the chapter's rows and the hub row boss-rules (none without rows)")
+    refused(lambda: ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_boss], lambda f: f != "boss-rules"),
+            "boss rules on a proxy without boss-rules", "boss tags")
     cs = out["texts"]["collision_shapes.txt"]
     check("stage stage31_00\nrow 1 11=1 12=2 13=3 14=4 15=5 16=6\ndefault_row 1\nend" in cs and
           "stage stage33_00\nrow 1 11=1 12=2 13=3 14=4 15=5 16=6\nrow 2 11=1 12=2 13=3 14=4 15=5 16=6 17=3\nroom 2 2\n"

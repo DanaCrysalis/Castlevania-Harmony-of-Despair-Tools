@@ -754,36 +754,13 @@ def preview_box(base, flies):
 def _sheet_of(sp, anims):
     """One picture of the frames the listed animations use, and where each is: {"image", "frames": [[x, y, w, h, ox,
     oy, hitboxes]] (ox, oy: the picture's top left from the pivot; hitboxes [[x, y, w, h]] from the pivot), "anims":
-    {N: {"keys": [[frame, ms]], "len": frames at 60 a second}}}."""
-    import numpy as np
-    order, index, out_anims = [], {}, {}
-    for n, a in anims:
-        keys = []
-        for f, d in a.keys:
-            if f >= len(sp.opd.frames):
-                continue
-            if f not in index:
-                if len(order) >= SHEET_FRAMES:
-                    continue
-                index[f] = len(order)
-                order.append(f)
-            keys.append([index[f], max(1, d) * 1000 // 60])
-        if keys:
-            out_anims[str(n)] = {"keys": keys, "len": sum(max(1, d) for _, d in a.keys)}
-    pics, x, y, row_h, width, frames = [], 0, 0, 0, 1024, []
-    for f in order:
-        img, (ox, oy) = sp.render(f)
-        h, w = img.shape[:2]
-        if x + w > width:
-            x, y, row_h = 0, y + row_h + 1, 0
-        fr = sp.opd.frames[f]
-        frames.append([x, y, w, h, int(ox), int(oy), [[hx - fr.ox, hy - fr.oy, hw, hh] for hx, hy, hw, hh in fr.hitboxes]])
-        pics.append((x, y, img))
-        x, row_h = x + w + 1, max(row_h, h)
-    sheet = np.zeros((max(1, y + row_h), width if y else max(1, x), 4), np.uint8)
-    for px, py, img in pics:
-        sheet[py:py + img.shape[0], px:px + img.shape[1]] = img
-    return {"image": _png_data(sheet), "frames": frames, "anims": out_anims}
+    {N: {"keys": [[frame, ms]], "len": frames at 60 a second}}} (hodlib.sprites.sheet, shared with the Character
+    Viewer; key times here in ms)."""
+    from hodlib.sprites import sheet
+    img, frames, out_anims, _ = sheet(sp, anims, limit=SHEET_FRAMES)
+    for a in out_anims.values():
+        a["keys"] = [[f, t * 1000 // 60] for f, t in a["keys"]]
+    return {"image": _png_data(img), "frames": frames, "anims": out_anims}
 
 
 def _enemy_sheet(base, art_):

@@ -11,7 +11,8 @@ For a template with an "equipment" block (tools/charhost/templates/<name>.json; 
                                               template's weapon "art", the folder data/opd/weapon/wp/ of a
                                               host-weapon-art run (the weapon's sprite, page and palette copied from
                                               the player's own game: the game loads a DLC row's sprite only from the
-                                              package that owns the row)
+                                              package that owns the row); utility=[text, ...] adds utility rows after
+                                              the weapon (an item that only fills a slot), named at index 1, 2, ...
   def_fields(t, first)                        the def-clone "fields" that name that weapon (0x33 + first)
   bits_overlays(t, character, seat, read)     table-bits overlays that add the character's bit, a character
                                               reference resolved at each start, to every row the template
@@ -53,29 +54,50 @@ def weapon_item(first):
     return T.WEAPON_ITEM_BASE + first
 
 
-def package_make(t, seat, first, built, text=None):
+def _texts(text, what):
+    if not isinstance(text, dict) or "en" not in text or set(text) - set(LANGS):
+        raise EquipmentError("%s: {lang: [name, description]}, en required (%s)" % (what, ", ".join(LANGS)))
+    return {lang: text.get(lang, text["en"]) for lang in LANGS}
+
+
+def package_make(t, seat, first, built, text=None, utility=(), sprites=None):
     """{path in the package: {"kind", "params"}}: the weapon table data/item/weaponset_dlc<built>.dat, the text
     banks data/text/textres<built>_<lang>.txrc and, when the template lists its weapon's art, the folder
-    data/opd/weapon/wp/ (host-weapon-art: its files by name, which follow the sprite ids, not the seat). text: {lang: [name, description]} ("en" required, a language left out
-    takes "en"); None takes the template's own (its weapon's text in the base game), which only some templates have."""
+    data/opd/weapon/wp/ (host-weapon-art: its files by name, which follow the sprite ids, not the seat). text: {lang:
+    [name, description]} ("en" required, a language left out
+    takes "en"); None takes the template's own (its weapon's text in the base game), which only some templates have.
+    utility: [text, ...] (same form, one per row): utility rows after the weapon (indexes first + 1 ..., the table-row's
+    "utility", recipes._host_table_row), the k-th named at index k of groups 0 and 1. sprites: None (the template
+    character's sprite ids and art) or the weapon row's own sprite ids (a u32, the table-row's "sprites"): the
+    template's weapon art is not copied, and the package must carry those sprites' files in data/opd/weapon/wp/ itself
+    (the game looks for a DLC row's weapon sprites in the package that holds the row)."""
     e = _equipment(t)
     if text is None:
         tx = e["weapon"]["text"]
         if tx is None:
             raise EquipmentError("character host %s's weapon has no text of the base game's: give the weapon's name "
                                  "and description" % t["template"])
-        strings = {lang: [[0, {"game": tx[0]}], [1, {"game": tx[1]}]] for lang in LANGS}
+        names = {lang: [[{"game": tx[0]}, {"game": tx[1]}]] for lang in LANGS}
     else:
-        if not isinstance(text, dict) or "en" not in text or set(text) - set(LANGS):
-            raise EquipmentError("text: {lang: [name, description]}, en required (%s)" % ", ".join(LANGS))
-        strings = {lang: [[0, {"text": text.get(lang, text["en"])[0]}], [1, {"text": text.get(lang, text["en"])[1]}]]
-                   for lang in LANGS}
-    make = {"data/item/weaponset_dlc%02d.dat" % built: {"kind": "table-row", "params": {
-        "from": {"host": t["template"]}, "seat": seat, "first": first}}}
+        tx = _texts(text, "text")
+        names = {lang: [[{"text": tx[lang][0]}, {"text": tx[lang][1]}]] for lang in LANGS}
+    if not isinstance(utility, (list, tuple)):
+        raise EquipmentError("utility: a list of texts ({lang: [name, description]}, one per row)")
+    for k, u in enumerate(utility):
+        tx = _texts(u, "utility[%d]" % k)
+        for lang in LANGS:
+            names[lang].append([{"text": tx[lang][0]}, {"text": tx[lang][1]}])
+    strings = {lang: [[0, n] for n, _d in names[lang]] + [[1, d] for _n, d in names[lang]] for lang in LANGS}
+    row = {"from": {"host": t["template"]}, "seat": seat, "first": first}
+    if utility:
+        row["utility"] = len(utility)
+    if sprites is not None:
+        row["sprites"] = sprites
+    make = {"data/item/weaponset_dlc%02d.dat" % built: {"kind": "table-row", "params": row}}
     for lang in LANGS:
         make["data/text/textres%02d_%s.txrc" % (built, lang)] = {"kind": "text-bank", "params": {
             "lang": lang, "groups": e["text_groups"], "strings": strings[lang]}}
-    if T.weapon_art(t):
+    if T.weapon_art(t) and sprites is None:
         make[resrecipes.HOST_WEAPON] = {"kind": "host-weapon-art", "params": {"host": t["template"]}}
     for rel, r in make.items():   # (each checked here: a wrong param stops the author's build, not the player's)
         try:

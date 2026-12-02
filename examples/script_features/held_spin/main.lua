@@ -1,0 +1,11 @@
+-- Example: the script half of a hold-to-spin whip. There is nothing to write for the hold itself: the "held" rules in
+-- hodmod.json (data) do it. In state 23 (standing whip) with the whip button held, the state's own change to state 1
+-- is refused while the swing motion (187) plays, then the looping motion "whip_spin" starts; letting go requests
+-- state 1. State 24 / 188 is the crouching version. On a remote copy (online) the owner's engine sends a held record
+-- every 0.5 s, so the copy keeps spinning too and falls back to the stock ending if the record goes stale (1 s).
+-- "button" names a native_off group of the template that suppresses the pressed bits (Simon: "whip").
+-- The character is the mod's own entry in hodmod.json "characters" (seat 13).
+hod.log("info", "held-spin example loaded")
+-- motions.json: {"action": 191, "anim": 28, "loop": true} remaps the host's native motion 191 to animation 28 of the
+-- character's own art (28 and 29 are Nathan's spin animations: use your art's), and makes it loop. The "motion" name in
+-- a held rule is such a name (or another native motion id).

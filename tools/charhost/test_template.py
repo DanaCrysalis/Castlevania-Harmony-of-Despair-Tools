@@ -64,7 +64,7 @@ def loading():
     check(t["states"]["idle"] == 1, "the fallback (CH-2) leaves script states for state 1")
     raises(lambda: T.load("Simon"), "a template name is lower-case", "not a template name")
     raises(lambda: T.load("../simon"), "no paths as names", "not a template name")
-    raises(lambda: T.load("alucard"), "alucard isn't written (no template)", "no character host template")
+    raises(lambda: T.load("nosuchhost"), "nosuchhost isn't written (no template)", "no character host template")
     with open(os.path.join(T.TEMPLATES, "simon.json"), "rb") as f:
         raw = f.read()
     check(b"\r\n" not in raw, "simon.json has LF line endings")

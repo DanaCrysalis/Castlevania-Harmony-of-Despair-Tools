@@ -1,0 +1,101 @@
+// The Character Viewer page (charviewer.html / charviewer.js; server side hodlib/charviewer.py). Run on /characters?key=soma.
+// tools/modloader/test_charviewer_page.py runs it in headless Edge on the Mod Loader. Read-only: it changes nothing.
+(async () => {
+  const out = [];
+  const ok = (step, cond, detail = '') => out.push([step, !!cond, typeof detail === 'string' ? detail : JSON.stringify(detail)]);
+  const wait = async (f, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (f()) return true; } catch (e) { /* not yet */ } await new Promise((r) => setTimeout(r, 50)); } return false; };
+  const $ = (id) => document.getElementById(id);
+  const set = (id, v) => { const e = $(id); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event(e.tagName === 'INPUT' && e.type !== 'checkbox' ? 'input' : 'change')); };
+  const pixels = () => { const c = $('cv-canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+  try {
+    // the shared clock
+    ok('spriteanim: frame at', animFrameAt([4, 4, 2], 8.5, true) === 2 && animFrameAt([4, 4, 2], 10, true) === 0 && animFrameAt([4, 4, 2], 99, false) === 2);
+    ok('spriteanim: 30 fps samples every 2 ticks', animSampleAt([1, 1, 1, 1], 1 / 30, 30, true).tick === 2 && animSampleAt([1, 1, 1, 1], 1 / 30, 30, true).key === 2);
+    ok('spriteanim: 1-tick keys skipped at 30', JSON.stringify(animSkippedKeys([1, 1, 1, 1], 30)) === '[1,3]' && animSkippedKeys([1, 1, 1, 1], 60).length === 0
+      && animSkippedKeys([2, 2, 1, 3], 30).length === 0 && JSON.stringify(animSkippedKeys([3, 1, 4], 30)) === '[1]', JSON.stringify(animSkippedKeys([1, 1, 1, 1], 30)));
+    ok('spriteanim: 144 fps shows a 1-tick key on about 2.4 frames', animSampleAt([1, 5], 2 / 144, 144, false).key === 0 && animSampleAt([1, 5], 3 / 144, 144, false).key === 1);
+
+    // the picker
+    ok('picker lists the 12 game characters', await wait(() => document.querySelectorAll('#cv-pick optgroup[label="Game characters"] option').length === 12),
+      document.querySelectorAll('#cv-pick option').length);
+    ok('frame rate choices 30-144', [...$('cv-fps').options].map((o) => o.value).join(',') === '30,60,90,120,144' && $('cv-fps').value === '60');
+    ok('Soma opened by ?key=', await wait(() => CV.D && CV.D.character.key === 'soma' && CV.img && CV.img.complete), CV.key);
+    ok('the state list shows named states', await wait(() => [...document.querySelectorAll('#cv-list .row .nm')].some((e) => e.textContent === 'stand')));
+    // stand: motion 2, animation 0
+    const stand = [...document.querySelectorAll('#cv-list .row')].find((r) => r.dataset.id === '1');
+    stand.click();
+    ok('stand plays motion 2 = animation 0', CV.clip && CV.clip.motion.id === 2 && CV.clip.anim.index === 0, CV.clip && [CV.clip.motion.id, CV.clip.anim.index]);
+    ok('the sprite is drawn', await wait(() => pixels() > 200), pixels());
+    ok('stand: the default body box stands in for the missing hurt box', /hurt \(default, standing\) -4,-40 8x39/.test($('cv-readout').textContent), $('cv-readout').textContent.slice(-120));
+    [...document.querySelectorAll('#cv-list .row')].find((r) => r.dataset.id === '7').click();
+    ok('crouch: the crouched default box', /hurt \(default, crouched\) -4,-16 8x15/.test($('cv-readout').textContent) || !!(CV.clip && CV.D.frames[CV.clip.anim.keys[0][0]].boxes.some((b) => b.role === 'hurt')), $('cv-readout').textContent.slice(-120));
+    stand.click();
+    ok('the read-out names key, art frame and ticks', /Key 1\/\d+ · art frame \d+ · \d+ ticks?/.test($('cv-readout').textContent), $('cv-readout').textContent.slice(0, 90));
+    ok('the key strip has one cell per key', document.querySelectorAll('#cv-keys span').length === CV.clip.anim.keys.length);
+    // stepping
+    $('cv-restart').click();
+    $('cv-fwd').click();
+    ok('step pauses and moves one shown frame', !CV.playing && Math.abs(CV.seconds - 1 / 60) < 1e-6, CV.seconds);
+    const first = CV.clip.anim.keys[0][1];
+    for (let i = 1; i < first; i++) $('cv-fwd').click();
+    ok('after the first key\'s ticks the second key shows', /Key 2\//.test($('cv-readout').textContent), $('cv-readout').textContent.slice(0, 30));
+    $('cv-back').click();
+    ok('step back', /Key 1\//.test($('cv-readout').textContent));
+    // frame rate: find an animation with a 1-tick key
+    const anim1 = CV.D.anims.find((a) => a.keys.length > 2 && animSkippedKeys(a.keys.map((k) => k[1]), 30).length > 0);
+    if (anim1) {
+      set('cv-mode', 'anims');
+      const row = [...document.querySelectorAll('#cv-list .row')].find((r) => r.dataset.id === String(anim1.index));
+      row.click();
+      set('cv-fps', '30');
+      const want = animSkippedKeys(anim1.keys.map((k) => k[1]), 30).length;
+      ok('30 fps marks the never-drawn keys', document.querySelectorAll('#cv-keys span.skip').length === want && want > 0, want);
+      set('cv-fps', '60');
+      ok('60 fps draws every key', document.querySelectorAll('#cv-keys span.skip').length === 0);
+    } else ok('an animation with a key 30 fps never draws exists', false);
+    // boxes: an animation whose frames have a hurt box
+    set('cv-mode', 'anims');
+    const withBox = CV.D.anims.find((a) => a.keys.length && a.keys.every((k) => CV.D.frames[k[0]].boxes.length));
+    ok('an animation with boxes on every key', !!withBox);
+    if (withBox) {
+      [...document.querySelectorAll('#cv-list .row')].find((r) => r.dataset.id === String(withBox.index)).click();
+      $('cv-restart').click(); $('cv-play').textContent === 'Pause' && $('cv-play').click();
+      const withB = pixels();
+      set('cv-b-hurt', false); set('cv-b-attack', false); set('cv-b-other', false);
+      const without = pixels();
+      ok('box overlays draw and toggle off', withB > without, [withB, without]);
+      set('cv-b-hurt', true); set('cv-b-attack', true); set('cv-b-other', true);
+      ok('the read-out lists the frame\'s boxes', /boxes: (hurt|attack|other) /.test($('cv-readout').textContent), $('cv-readout').textContent.slice(-80));
+    }
+    // all motions list
+    set('cv-mode', 'motions');
+    ok('all motions with art are listed', document.querySelectorAll('#cv-list .row').length === CV.D.motions.filter((m) => m.anim !== null && CV.D.anims[m.anim]).length);
+    set('cv-filter', 'zzzz-nothing');
+    ok('the filter empties the list', document.querySelectorAll('#cv-list .row').length === 0);
+    set('cv-filter', '');
+    set('cv-mode', 'states');
+    // sounds: the voice board plays a cue through the server (muted: recorded, not played)
+    ok('voice bank board lists cues', document.querySelectorAll('#cv-voice .snd').length > 10, document.querySelectorAll('#cv-voice .snd').length);
+    ok('player SE board lists cues', document.querySelectorAll('#cv-se .snd').length > 10);
+    set('cv-mute', true);
+    const n0 = CV.played.length;
+    document.querySelector('#cv-voice .snd').click();
+    ok('a muted sound is recorded, not played', CV.played.length === n0 + 1 && !Object.keys(CV.audio).some((u) => u.includes(encodeURIComponent(document.querySelector('#cv-voice .snd').dataset.cue))));
+    const cue = document.querySelector('#cv-voice .snd').dataset.cue;
+    const r = await fetch(soundURL('@voice', cue));
+    ok('the sound route returns WAV', r.ok && (r.headers.get('content-type') || '').startsWith('audio/wav') && (await r.arrayBuffer()).byteLength > 1000, r.status);
+    const se = await fetch(soundURL('@se', 'SE_PL_JUMP1'));
+    ok('a player SE as WAV', se.ok, se.status);
+    const bad = await fetch('/api/charview/sound?key=soma&bank=%40se&cue=..%2Fx');
+    ok('a bad cue name is refused', bad.status === 404);
+    // another character, DLC
+    set('cv-pick', 'simon');
+    ok('Simon loads (a DLC character)', await wait(() => CV.D && CV.D.character.key === 'simon' && document.querySelectorAll('#cv-list .row').length > 10), CV.key);
+    ok('the notes say where the art is', /data\/opd\/player\/simon/.test($('cv-notes').textContent));
+    const missing = await fetch('/api/charview/data?key=nobody');
+    ok('an unknown character is an error', missing.status === 404);
+  } catch (e) {
+    ok('no exception', false, String(e && e.stack || e));
+  }
+  return out;
+})();

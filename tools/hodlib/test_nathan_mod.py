@@ -34,7 +34,7 @@ FAILS = []
 GAME = os.path.join(REPO, "recomps", "wrexxial", "game")
 EXE = os.path.join(GAME, "harmonyrecomp.exe")
 CONTENT = os.path.join(GAME, "user", "0000000000000000", gamepaths.TITLE_ID, "00000002")
-MODS = os.path.join(TOOLS, "modloader", "mods")
+MODS = os.path.join(TOOLS, "dana_mods")   # (Dana's mods, built for pull requests to her: no longer shipped, 2026-12-02)
 BUILT = os.path.join(MODS, "nathan.hodmod")
 FAM_BUILT = os.path.join(MODS, "familiars.hodmod")
 COTM_ZIP = os.path.join(REPO, "Castlevania - Circle of the Moon (USA).zip")
@@ -254,8 +254,8 @@ def real(tmp, built=BUILT):
     check(g.id == "nathan" and m["online"] == "safe" and m["backup"] == ["saves"] and
           set(m["needs"]) == {"packages", "resources", "cotm-convert", "file-overlay", "table-edit", "sprite-edit",
                               "item-slots", "behaviour"} and
-          len(m["item_slots"]) == 20 and m["version"] == 7,
-          "nathan.hodmod v7: online safe, saves backed up, needs %s (no nathan-dss, no card-icon)" %
+          len(m["item_slots"]) == 20 and m["version"] == 9,
+          "nathan.hodmod v9: online safe, saves backed up, needs %s (no nathan-dss, no card-icon)" %
           ", ".join(m["needs"]))
     check({f["id"] for f in m["features"]} == {"behaviour", "kinds"},
           "features: only the engine's (behaviour, kinds): no HoD proxy feature of his own (%s)" %
@@ -420,8 +420,13 @@ def real(tmp, built=BUILT):
           gr[14][first & 0xFFFF].startswith("Mercury + Salamander"),
           "package-text (0x%08X): dss.lua's pair text names the first pair's description in package 43's bank" % first)
     hw = hp.get("data/item/weaponset_dlc43.dat", b"")
-    check(hw[:4] == b"WEPN" and struct.unpack_from(">II", hw, 8) == (1, make_hodmods.NATHAN_HOST_WEAPON) and
-          struct.unpack_from(">I", hw, 16 + 0x38)[0] == 0x1000, "weaponset_dlc43.dat: one row at 0x95, seat 13's bit")
+    check(hw[:4] == b"WEPN" and struct.unpack_from(">II", hw, 8) == (2, make_hodmods.NATHAN_HOST_WEAPON) and
+          struct.unpack_from(">I", hw, 16 + 0x38)[0] == 0x1000 and struct.unpack_from(">I", hw, 166 + 0x38)[0] == 0x1000
+          and struct.unpack_from(">II", hw, 166 + 0x3C) == (1, 1),
+          "weaponset_dlc43.dat: the whip at 0x95 and Card Swap at 0x96 (text index 1), seat 13's bit")
+    gr = txrc.read(hp["data/text/textres43_en.txrc"])[1][0]
+    check(gr[0][1] == make_hodmods.CARD_SWAP_TEXT[0] and gr[1][1] == make_hodmods.CARD_SWAP_TEXT[1] and
+          struct.unpack_from(">I", hd, 0x34)[0] == 0xC9, "Card Swap: named at index 1 of groups 0/1, his def's word 1")
     check("data/opd/player/chost13/p_ch13.opd" in hp and "data/sound/VX_CH13.xwb" in hp and "data/menu/ui_face12.dds" in hp
           and not any("nathan/" in k or "NATHN" in k or k.endswith((".dll", ".h", "nathan-dss.dat")) or
                       k.startswith("data/opd/weapon/wp/p_wpf") for k in hp),

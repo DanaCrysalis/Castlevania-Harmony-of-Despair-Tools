@@ -444,6 +444,29 @@ def generic_checks():
            kind=rr.RecipeError)
     raises(lambda: rr.parse("module-clone", dict(shot, slot="0x8700")), "a slot that isn't 0x + 8 digits is refused",
            "1 MB aligned", kind=rr.RecipeError)
+    # art "template": the template's sheets copied into the clone's kit sprite folder (runner 26, 2026-12-03)
+    art = dict(base, art="template", strings={"sprite": "data/enemy/{name}/p_FCbat.opd"})
+    check(mc.clone_spec(art)["art"] == "template" and mc.clone_spec(base)["art"] is None and
+          mc.art_files(art) == [("dlc:04/data/enemy/DLL_FCbat/p_FCbat.opd", "p_FCbat.opd"),
+                                ("dlc:04/data/enemy/DLL_FCbat/c_FCbat.col", "c_FCbat.col"),
+                                ("dlc:04/data/enemy/DLL_FCbat/f_FCbat.csr", "f_FCbat.csr")] and
+          mc.art_files(base) == [], "art: the Bat's three sheets from DLC 04")
+    for bad, part, what in (
+            (dict(art, art="own"), "art is", "art other than \"template\""),
+            (dict(base, art="template"), "strings.sprite is", "art without the copy's sprite path"),
+            (dict(art, strings={"sprite": "data/enemy/{name}/p_Zz.opd"}), "strings.sprite is",
+             "art with another sprite path"),
+            (dict(base, template="DLL_Region", art="template", strings={"sprite": "data/enemy/{name}/p_FCbat.opd"}),
+             "art is", "art for a template without a table")):
+        raises(lambda b=bad: mc.clone_spec(b), "refused: %s" % what, part)
+    qa = rr.parse("module-clone", art)
+    check(qa["art"] == "template" and
+          rr.output("module-clone", qa, "c_FCbat.col") == ("kit", "DLL_Abcde/sprites/DLL_Abcde/c_FCbat.col") and
+          rr.kit_outputs("module-clone", qa, {"DLL_Abcde.dll": b"m", "p_FCbat.opd": b"p", "f_FCbat.csr": b"f"}) ==
+          {"DLL_Abcde/module/DLL_Abcde.dll": b"m", "DLL_Abcde/sprites/DLL_Abcde/p_FCbat.opd": b"p",
+           "DLL_Abcde/sprites/DLL_Abcde/f_FCbat.csr": b"f"}, "art: the sheets are kit sprites of the clone")
+    raises(lambda: rr.output("module-clone", q, "p_FCbat.opd"), "no sheets without art", "does not make",
+           kind=rr.RecipeError)
 
 
 def real_generic(r):
@@ -468,6 +491,13 @@ def real_generic(r):
                            unpack=lambda b: _image(r, "dllshotSoulFCzombi"))[0]
     check(list(out) == ["dllshotSoulSBomb.dll"] and out["dllshotSoulSBomb.dll"] == want,
           "the module-clone recipe's run makes the module (the soul of the bomber)")
+    art = {"template": "DLL_FCbat", "name": "DLL_Abcde", "slot": "0x86000000", "art": "template",
+           "strings": {"sprite": "data/enemy/{name}/p_FCbat.opd"}}
+    out = rr.run("module-clone", art, None, r)
+    check(sorted(out) == ["DLL_Abcde.dll", "c_FCbat.col", "f_FCbat.csr", "p_FCbat.opd"] and
+          all(out[n] == r("dlc:04/data/enemy/DLL_FCbat/" + n) for n in ("p_FCbat.opd", "c_FCbat.col", "f_FCbat.csr")) and
+          b"data/enemy/DLL_Abcde/p_FCbat.opd" in out["DLL_Abcde.dll"],
+          "art: the run copies the Bat's sheets byte for byte and points the clone at them")
     raises(lambda: mc.clone_module("dllshotZz", r(mc.template_source("dllshotRegionHuman")),
                                    unpack=lambda b: _image(r, "dllshotRegionHuman"),
                                    spec=dict(mc.clone_spec({"template": "dllshotRegionHuman", "name": "dllshotZz",

@@ -1,0 +1,27 @@
+{
+ "format": "hodmod",
+ "format_version": 1,
+ "id": "example-max-index",
+ "uuid": "e7398871-4a06-4bef-857f-d2b6f1d44860",
+ "version": 1,
+ "title": "Example: an item with a highest index",
+ "summary": "Example for mod makers: item_slots max_index, for an item that game code only accepts up to an index (Shanoa's weapon gate takes weapons up to 163; a glyph's range is 10-99, a weapon's goes higher). The row is Refectio's from examples/wasm. Not a finished mod.",
+ "author": "HoD Map Editor",
+ "online": "safe",
+ "needs": ["item-slots"],
+ "item_slots": [
+  {
+   "uuid": "665a106b-6dab-4e8f-9f16-9796fa8a211f",
+   "id": "max-index-demo",
+   "kind": "glyph",
+   "tested_index": 10,
+   "max_index": 40,
+   "from": "dlc:07/data/item/glyphset_dlc07.dat",
+   "from_sha256": "87b2afc710b7d977493ed16b2fbe682ac1391fbfe22c87441f622d910eb7a1e9",
+   "row": 0,
+   "check": [[4, "u32", 0], [8, "u32", 0], [46, "u32", 32], [50, "u16", 26], [56, "u16", 111]],
+   "set": [[16, "u16", 0], [32, "u16", 65476], [34, "u16", 65386], [40, "u16", 40], [60, "u16", 4]],
+   "text": {"en": ["Max index demo", "An item the loader numbers at 40 or lower."]}
+  }
+ ]
+}

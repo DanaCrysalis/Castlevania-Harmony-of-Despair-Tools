@@ -1,5 +1,13 @@
 # Releases and release fixes: start here
 
+**Status 2026-12-02: latest 0.6.1-SUPERALPHA** (branch `release/0.6.1-superalpha` 1d70318, worktree
+`work/release061` with junctions: unlink them before removing it; main 9c7d782; 7z sha256 996dd74f...beeb). 0.6.0 was
+built from main; 0.6.1 is 0.6.0 plus cherry-picks. Neither is pushed or installed; no game check, no Opus max review
+for 0.6.1 (user), and the 0.6.x release proxy has never booted in the game. Git Bash `sed -i` strips CHANGELOG.md's CRLF.
+**2026-12-02: Dana's five mods no longer ship** (the user: fixes go to Dana as pull requests). From the next release: make_package refuses them and make_github_release no longer strips them; built into
+`tools/dana_mods/` (never packaged); players add Dana's release; `hodlib/shippedmods.py` `FORMER` gives those files
+the last shipped version's powers, never more (reference 11.2; `modloader/test_former_dana_mods.py`).
+
 Handover from the "Nathan release fix" side session (2026-11-25 to 2026-11-28, started by the CVHDmods plan session).
 It found why the released tools broke Dana's ported mods for players, made the fixes, and built 0.5.1, 0.5.2 and
 0.5.5-SUPERALPHA (0.5.3 and 0.5.4 were built by another session; summarised here so the list is whole). Everything
@@ -29,6 +37,8 @@ test DLL md5 e45f9377). tools/bin is still the old 03:07 build; the next tools/b
 | 0.5.3-SUPERALPHA (other session) | XMA music import in the Level Editor's Music dialog; a re-exported level (`name (1).hodchapter`) replaces its older export in the Mod Loader, so new music no longer needs another chapter number | branch `release/0.5.3-superalpha` 21195ec (worktree `work/release053`) | f0619d5 (cf9b348, 82a0cf8 before it) | `work/release053/dist/` only: zip/7z, DISCORD_ (no GitHub folder, no release notes) |
 | 0.5.4-SUPERALPHA (other session) | CotM enemies: Cerberus' fight starts the level's boss music | same branch 75b2d4a (9607244 + release) | e36aa19 (3022e5a) | `work/release053/dist/`: zip/7z, DISCORD_, `HoD-Editor-Cerberus-boss-music-hotfix.zip` |
 | 0.5.5-SUPERALPHA | clone building maps folders' 8.3 forms (a player's module was refused for leaking `C:\Users\NAME~1\...`); the privacy error names the leaked path, redacted | branch `release/0.5.5-superalpha` c97b2f6 = 0.5.4's 75b2d4a + 70ca2a9 + release (worktree `work/release055`) | a3779be + 553acb9 | `dist/`: zip/7z (7z sha256 a00d7e74...), `github-release-0.5.5-SUPERALPHA/` (its description also covers 0.5.3/0.5.4), DISCORD_, RELEASE_NOTES_ |
+| 0.6.0-SUPERALPHA (coordinator 9) | the whole Unreleased list: behaviour engine + WASM AOT tier, host-only Lua Nathan v7, scripted CotM v4, collision-shapes v8, no compiled Dana code; 4 Opus max reviewers, 8 MAJOR fixed (9373944, ddc859d, 73c19cc) | branch `release/0.6.0-superalpha` 37e0760, built **from main** | 1af2bc0 + 37e0760 | `dist/`: zip 83.5 MB, 7z (sha256 f89a7015...60ae), `github-release-0.6.0-SUPERALPHA/`, DISCORD_ (3 messages), RELEASE_NOTES_ |
+| 0.6.1-SUPERALPHA (hotfix) | `host-module-func` finds leaf functions (Dana's dllShanoa report, 5ec8b1b); Add takes an update of a built-in mod (cc9f4da, 05535b5, 1ae5747); package ships examples/wasm and five research specs | branch `release/0.6.1-superalpha` 1d70318 = 37e0760 + cherry-picks (worktree `work/release061`) | 9c7d782 | `dist/`: zip 84 MB, 7z (sha256 996dd74f...beeb), `github-release-0.6.1-SUPERALPHA/`, DISCORD_ (1 message), RELEASE_NOTES_; packaged loader smoke-checked (11 built-ins) |
 
 Also made: `dist/HoD-Editor-0.5.0-SUPERALPHA-hotfix2.7z` (0.5.0 players: the two src folders and three .py files;
 superseded by 0.5.1). Investigation log for 0.5.0-0.5.2: `docs/start_here/releases/RELEASE_050_NATHAN_MISSING.md`.

@@ -32,7 +32,11 @@ The block (format 1):
   }
 
 accept: volume_id (ps1-disc) or game_code (nds-rom, gba-rom) must equal the dump's, then every listed file's sha256;
-a ROM may give "sha256" of the whole file instead. A file whose sha256 is a map is only for the variants it names.
+a ROM may give "sha256" of the whole file instead. A PC-98 hard-disk image (pc98-hdi) has no game code: its accept
+entries are told apart by their files' sha256 alone; their game_code is the name the recipes use for the game
+(romart/romsound "PC98-RUSTY"), and "folder" (optional) is where that release keeps the game on the disk: every path
+of the variant, its checks' and the files' "get", is under it (Rusty's Japanese disk has RUSTY\, the English one the
+root). A file whose sha256 is a map is only for the variants it names.
 What a player's setup holds (an optional source present or not, which variant) is summed up by values(); those
 values are not part of the set code (the user's rule: no online restriction depends on files taken from a player's
 own games).
@@ -123,8 +127,17 @@ def parse(block):
                 raise ResourceError("resources source %s: accept ids are distinct (letters, digits, -)" % sid)
             vids.add(vid)
             key = "volume_id" if kind == "ps1-disc" else "game_code"
+            known = {"id", "label", key, "files", "sha256", "folder"}
+            if kind == "pc98-hdi" and set(a) - known:
+                raise ResourceError("resources source %s accept %s: unknown keys %s" % (
+                    sid, vid, ", ".join(sorted(set(a) - known))))
             ent = {"id": vid, "label": _text(a.get("label", vid), "accept label", 80),
                    key: _text(a.get(key, ""), "accept " + key, 32), "files": {}, "sha256": None}
+            if kind == "pc98-hdi":   # (no game code on a PC-98 disk: game_code is the recipes' name for the game, and
+                # folder the release's game folder on the disk; the variant is told by its files' sha256 alone)
+                # ("*": anywhere on the disk; each path is searched for in every folder: read_in)
+                f = a.get("folder", "")
+                ent["folder"] = f if f in ("", "*") else _dump_path(f, "accept folder")
             fl = a.get("files", {})
             if not isinstance(fl, dict) or len(fl) > MAX_CHECKS:
                 raise ResourceError("resources source %s accept %s: files is {path: sha256}, up to %d" % (sid, vid, MAX_CHECKS))
@@ -133,7 +146,7 @@ def parse(block):
                     raise ResourceError("resources source %s: a GBA ROM is checked by its whole-file sha256" % sid)
                 ent["files"][_dump_path(p, "accept file")] = _sha(h, "accept file sha256")
             if a.get("sha256") is not None:
-                if kind == "ps1-disc":
+                if kind in ("ps1-disc", "pc98-hdi"):
                     raise ResourceError("resources source %s: a disc is checked by its files (disc images differ)" % sid)
                 ent["sha256"] = _sha(a["sha256"], "accept sha256")
             if not ent["files"] and not ent["sha256"]:
@@ -165,7 +178,7 @@ def parse(block):
         if not isinstance(get, dict):
             raise ResourceError("resources file %s: get is {path} or {offset, size}" % name)
         if src["kind"] == "gba-rom" or "offset" in get:
-            if src["kind"] == "ps1-disc" or set(get) != {"offset", "size"}:
+            if src["kind"] in ("ps1-disc", "pc98-hdi") or set(get) != {"offset", "size"}:
                 raise ResourceError("resources file %s: get is {offset, size} (ROMs only)" % name)
             g = {"offset": _num(get["offset"], name + " offset", 0, 0x7FFFFFFF),
                  "size": _num(get["size"], name + " size", 1, dumps.MAX_FILE)}
@@ -198,6 +211,28 @@ def parse(block):
         raise ResourceError("resources.make must be empty: files are made from the resources by resource recipes (an "
                             "overlay's or a feature data file's build, or a package's make), not listed here")
     return out
+
+
+def in_folder(accept, path):
+    """A file's path on the dump: under the variant's game folder (a pc98-hdi accept's "folder"), else as given."""
+    folder = accept.get("folder") or ""
+    return folder + "/" + path if folder else path
+
+
+def read_in(d, accept, path, sha=None):
+    """A file of the dump for this variant: under its game folder (in_folder), or, when the folder is "*", the first
+    file anywhere on the disk whose path ends with `path` and, when `sha` is given, whose sha256 is that one."""
+    if accept.get("folder") != "*":
+        return d.read_file(in_folder(accept, path))
+    found = d.search(path)
+    if not found:
+        raise dumps.DumpError("%s is not on the disk" % path)
+    data = None
+    for p in found:
+        data = d.read_file(p)
+        if sha is None or _sha_bytes(data) == sha:
+            return data
+    return data   # (no copy with that sha256: the caller's check says so)
 
 
 def spec_hash(block):
@@ -354,11 +389,12 @@ class Resources:
         try:
             key = "volume_id" if src["kind"] == "ps1-disc" else "game_code"
             have = d.ident.get(key, "")
+            codeless = getattr(d, "codeless", False)   # (a PC-98 disk: the variant is told by its files alone)
             whole, read = None, 0
             for a in src["accept"]:
                 if cancel and cancel():
                     raise ResourceError("stopped")
-                if a[key] and a[key] != have:
+                if a[key] and a[key] != have and not codeless:
                     continue
                 ok = True
                 if a["sha256"]:
@@ -368,7 +404,7 @@ class Resources:
                     if not ok or (cancel and cancel()):
                         break
                     try:
-                        data = d.read_file(p)
+                        data = read_in(d, a, p, sha)
                     except dumps.DumpError:
                         ok = False
                         continue
@@ -380,6 +416,10 @@ class Resources:
                     raise ResourceError("stopped")
                 if ok:
                     return d, a["id"]
+            if codeless:
+                raise ResourceError("%s is %s, but its files are not those of %s (another game, or a modified or "
+                                    "damaged copy?)" % (os.path.basename(dump_path), d.label,
+                                                        " or ".join(a["label"] for a in src["accept"])))
             if any(a[key] and a[key] == have for a in src["accept"]):
                 raise ResourceError("%s is %s, but one of its files is not the one this mod was made with (a modified, "
                                     "translated or damaged copy?): it needs %s" % (
@@ -413,6 +453,7 @@ class Resources:
             files = self.files_for(sid, variant)
             if not files:
                 raise ResourceError("this mod takes no files from %s" % d.label)
+            acc = next(a for s in self.spec["sources"] if s["id"] == sid for a in s["accept"] if a["id"] == variant)
             shutil.rmtree(stage, ignore_errors=True)
             os.makedirs(stage)
             done, made, total = 0, {}, others
@@ -422,7 +463,7 @@ class Resources:
                 what = f["get"].get("path") or "bytes %#x" % f["get"]["offset"]
                 progress(done, len(files), "Taking %s (%d of %d)" % (what, done + 1, len(files)))
                 try:
-                    data = d.read_file(f["get"]["path"]) if "path" in f["get"] else \
+                    data = read_in(d, acc, f["get"]["path"], sha) if "path" in f["get"] else \
                         d.read_range(f["get"]["offset"], f["get"]["size"])
                 except (dumps.DumpError, OSError, OverflowError, MemoryError) as e:
                     raise ResourceError("%s: %s" % (what, e)) from None

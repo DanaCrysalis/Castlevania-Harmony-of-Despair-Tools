@@ -135,7 +135,7 @@ static void char_fallen_note(Mod& m);   // (bh_character.h)
 static uint8_t ev_note_class(uint8_t ev) {
   switch (ev) {
     case EV_SPAWN: case EV_REMOVE: case EV_DEATH: case EV_REVIVE: case EV_EQUIP: case EV_CAST: case EV_CAST_PRELOAD:
-    case EV_NET:
+    case EV_CAST_FIRE: case EV_NET:
       return DC_NOTE;
     default: return DC_LOSSY;   // (frame, tick, hit, anim, before/after_update, menu)
   }
@@ -243,6 +243,12 @@ static bool ev_wasm_run(LoadedMod* m, WasmMod* wm, int slot, uint32_t seq, uint8
     for (slot = 0; slot < wm->nhandlers && wm->handlers[slot].seq != seq; slot++) {}   //  it: found again by seq)
   if (slot >= wm->nhandlers || nargs > 8) return false;   // (dropped since: a stage clear)
   if (ev == EV_HIT && nargs > 4) nargs = 4;   // (WASM's hit handlers keep their 4 arguments: no strike yet)
+  if (ev == EV_NET) {   // (net_on's filter, stage 5: (sender, value, tags) -> (sender, value) when the mod's tag and the
+    if (nargs < 3) return false;                       //  handler's name tag match; else not this handler's: skipped)
+    uint32_t tags = (uint32_t)args[2].i;
+    if ((tags >> 16) != net_mod_tag(m->mod) || (tags & 0xFFFF) != wm->handlers[slot].net_tag) return true;
+    nargs = 2;
+  }
   IM3Function f = (IM3Function)wm->handlers[slot].fn;
   int32_t iv[8];
   double dv[8];
@@ -295,7 +301,7 @@ static void ev_run(uint8_t ev, const EmitArg* args, int nargs, double dt, EmitMa
   ChainEntry* chain = s_chain[ev == EV_STAGE_START || ev == EV_STAGE_END ? 0 : 1];
   bool stage = ev == EV_STAGE_START || ev == EV_STAGE_END;
   if (ev == EV_STAGE_START) ev_players_release();   // (a stage that ended without stage_end leaves no players behind)
-  if (stage) strikes_clear(), hist_clear(), wclip_clear(), anchor_clear(), isup_clear();   // (the last stage's strikes: their colliders die at their next
+  if (stage) strikes_clear(), hist_clear(), wclip_clear(), anchor_clear(), isup_clear(), solid_clear();   // (the last stage's strikes: their colliders die at their next
                                                              //  prepare; G6: the body histories; the weapon clips)
   if (ev == EV_STAGE_START)
     for (int i = 0; i < g_nmods; i++) {
@@ -316,13 +322,14 @@ static void ev_run(uint8_t ev, const EmitArg* args, int nargs, double dt, EmitMa
       continue;
     }
     if (chain[k].wasm < 0) {
-      if (m->lua) lm_emit_seq(m->lua, ev, args, nargs, chain[k].seq, match, nullptr, ud);
+      if (m->lua) lm_emit_seq(m->lua, ev, args, ev == EV_NET && nargs > 2 ? 2 : nargs, chain[k].seq, match, nullptr, ud);
     } else if (chain[k].wasm < m->nwasm) {
       ev_wasm_run(m, m->wasm[chain[k].wasm], chain[k].slot, chain[k].seq, ev, args, nargs);
     }
     modlock_release(m->mod.lock);
   }
   if (ev == EV_STAGE_END) {
+    solid_clear();   // (bh_solid.h: again after the handlers, which may have made cells)
     ev_undo_all();
     uint32_t refused = g_engine_refused.exchange(0);
     if (refused && g_mods[0]->mod.sink) {
@@ -341,6 +348,7 @@ static void ev_run(uint8_t ev, const EmitArg* args, int nargs, double dt, EmitMa
       if (left_over || ev_n || dr || rf)
         mod_log(md, "deferred queues this stage: %d left at its end, %u evicted, %u dropped, %u actions refused (full)",
                 left_over, ev_n, dr, rf);
+      solid_report(md);   // (bh_solid.h: its solid cells this stage)
       if (modlock_acquire(md.lock, &md, WAIT_OTHER) == LOCK_OK) {   // (the Mod Loader's budget meter reads these
         mod_budget_report(md);                                       //  lines; a busy lock keeps them for the next)
         modlock_release(md.lock);
@@ -388,6 +396,7 @@ static void ev_obj_drain();
 static void ev_frame_mark() {
   uint32_t now = g_frame_no.fetch_add(1, std::memory_order_relaxed) + 1;
   budget_new_frame();
+  solid_sweep(now);   // (bh_solid.h: cells whose time is used, owner gone or mod off)
   if (timing_due(now) && ev_ready()) {   // (HOD_BH_TIMING: every N frames, one line per mod and tier, bh_tiertime.h)
     for (int i = 0; i < g_nmods; i++) timing_report(g_mods[i]->mod.timing, g_mods[i]->mod.id, g_mods[i]->mod.sink, now);
     timing_window_done(now);
@@ -512,6 +521,42 @@ struct InputState {
   uint64_t h;   // the player (the filter's {player =, character =}; DSS gaps 2)
 };
 static bool input_match(lua_State* L, void* ud) { return player_filter(L, ((const InputState*)ud)->h); }
+// hod.answer's key test and its number forms (stage 5): a mask is a whole number 0..2^32-1 (else 0), a boolean nonzero
+static bool ans_key(const char* k, size_t n, const char* name) { return strlen(name) == n && !memcmp(k, name, n); }
+static uint32_t ans_mask(double v) { return v >= 0 && v < 4294967296.0 ? (uint32_t)v : 0; }
+
+// Whether one of m's WASM modules has a handler of ev (a racy read, as ev_has)
+static bool ev_wasm_has(LoadedMod* m, uint8_t ev) {
+  for (int w = 0; w < m->nwasm; w++)
+    if (m->wasm[w] && (m->wasm[w]->event_mask & (1ull << ev))) return true;
+  return false;
+}
+// A WASM input handler's hod.answer calls (stage 5), applied as input_read applies the Lua table when it ends cleanly
+struct InputAnswer {
+  bool consume, has_buttons, has_pressed, has_released;
+  uint32_t buttons, pressed, released;
+};
+static int input_answer(void* s, const char* k, size_t n, double v, int) {
+  InputAnswer* a = (InputAnswer*)s;
+  uint32_t m = ans_mask(v) & 0xFFFF;
+  if (ans_key(k, n, "consume")) return a->consume = v != 0, 1;
+  if (ans_key(k, n, "buttons")) return a->has_buttons = true, a->buttons = m, 1;
+  if (ans_key(k, n, "pressed")) return a->has_pressed = true, a->pressed = m, 1;
+  if (ans_key(k, n, "released")) return a->has_released = true, a->released = m, 1;
+  return -1;
+}
+static void input_apply(InputState* st, const InputAnswer& a) {
+  if (a.consume) {
+    st->consume = st->changed = true;
+    st->held = st->pressed = st->released = 0;
+    return;
+  }
+  if (!a.has_buttons) return;   // (as Lua: pressed / released only with buttons)
+  st->held = a.buttons;
+  st->pressed = a.has_pressed ? a.pressed : a.buttons & ~st->last_held;
+  st->released = a.has_released ? a.released : st->last_held & ~a.buttons;
+  st->changed = true;
+}
 
 static void input_read(lua_State* L, void* ud) {
   InputState* st = (InputState*)ud;
@@ -556,13 +601,27 @@ static bool ev_input(uint32_t guest, int32_t index, uint32_t* held, uint32_t* pr
     int n = ev_chain(EV_INPUT, chain, false, WAIT_OWNER_UPDATE);
     for (int k = 0; k < n && !st.consume; k++) {
       LoadedMod* m = g_mods[chain[k].mod];
-      if (chain[k].wasm >= 0 || m->mod.off.load() || !m->lua || !ev_lock(m, EV_INPUT, WAIT_OWNER_UPDATE)) continue;
+      bool wasm = chain[k].wasm >= 0;
+      if ((wasm ? chain[k].wasm >= m->nwasm : !m->lua) || m->mod.off.load() || !ev_lock(m, EV_INPUT, WAIT_OWNER_UPDATE))
+        continue;
       EmitArg a[4] = {{EmitArg::HANDLE, {}}, {EmitArg::INT, {}}, {EmitArg::INT, {}}, {EmitArg::INT, {}}};
       a[0].h = ps->h;
       a[1].i = st.held;
       a[2].i = st.pressed;
       a[3].i = st.released;
       ev_note(EV_INPUT);
+      if (wasm) {   // (stage 5: hod.answer calls, applied when the handler ends cleanly)
+        WasmMod* wm = m->wasm[chain[k].wasm];
+        InputAnswer ans = {};
+        auto prev_fn = wm->ans_fn;
+        void* prev_st = wm->ans_st;
+        wm->ans_fn = input_answer, wm->ans_st = &ans;
+        bool ok = ev_wasm_run(m, wm, chain[k].slot, chain[k].seq, EV_INPUT, a, 4);
+        wm->ans_fn = prev_fn, wm->ans_st = prev_st;
+        if (ok) input_apply(&st, ans);
+        modlock_release(m->mod.lock);
+        continue;
+      }
       InputState before = st;   // (a handler whose entry didn't end cleanly changes nothing: its answer is dropped)
       if (!lm_emit_seq(m->lua, EV_INPUT, a, 4, chain[k].seq, input_match, nullptr, &st, input_read)) st = before;
       modlock_release(m->mod.lock);
@@ -605,6 +664,7 @@ static bool ev_wants(uint8_t ev) {
     default: break;
   }
   if (t != RT_COUNT && g_rules_live[t].load(std::memory_order_relaxed) > 0) return true;
+  if (ev == EV_HURT && g_pure_damage.load(std::memory_order_relaxed) > 0) return true;   // (pure damage_formula, §14)
   return ev_has(ev);
 }
 
@@ -774,9 +834,12 @@ static bool ev_modifiers(uint8_t stat, uint64_t player, int32_t source, double* 
 }
 
 // Player h's body override: the first live mod in load order that has one (v0.7 A). *pal_of (when given): its
-// palette_of when frame_map names this frame (its palette then row 0 unless it sets one), else 0
-static bool ev_body_override(uint64_t h, int32_t* frame, int32_t* palette, bool* hide, uint32_t* pal_of = nullptr) {
+// palette_of when frame_map names this frame (its palette then row 0 unless it sets one), else 0. *tint (when given):
+// its tint at the PC's clock now (body_tint_at), 0xFFFFFF none
+static bool ev_body_override(uint64_t h, int32_t* frame, int32_t* palette, bool* hide, uint32_t* pal_of = nullptr,
+                             uint32_t* tint = nullptr) {
   if (pal_of) *pal_of = 0;
+  if (tint) *tint = 0xFFFFFF;
   if (g_rules_live[RT_BODY].load(std::memory_order_relaxed) <= 0) return false;
   bool found = false;
   for (int i = 0; i < g_nmods && !found; i++) {
@@ -799,6 +862,7 @@ static bool ev_body_override(uint64_t h, int32_t* frame, int32_t* palette, bool*
         }
         if (b.palette >= 0) *palette = b.palette;
         if (b.hide) *hide = true;
+        if (tint) *tint = body_tint_at(b, now_ms());
       }
     });
   }
@@ -807,8 +871,9 @@ static bool ev_body_override(uint64_t h, int32_t* frame, int32_t* palette, bool*
 
 // A blocking event's chain, inline on the hook's worker: for each Lua handler in order, args() builds its arguments from
 // the state (the answer so far), read() takes its answer (inside its protected call), stop() ends the chain (a cancel);
-// a handler whose entry didn't end cleanly leaves the state as it was (a miss changes nothing, v0.7 A). WASM has no
-// blocking events yet. The state must be a plain struct of at most 128 bytes. Returns whether a handler answered.
+// a handler whose entry didn't end cleanly leaves the state as it was (a miss changes nothing, v0.7 A). A WASM handler
+// answers with its i32 result (wasm_read) or hod.answer calls (wasm_answer). The state must be a plain struct of at most
+// 128 bytes. Returns whether a handler answered.
 struct BlockSpec {
   uint8_t ev;
   WaitClass wc;
@@ -820,6 +885,8 @@ struct BlockSpec {
   void (*miss)(void* st, const ChainEntry& e) = nullptr;   // a handler that couldn't run: its declared answer
   void (*wasm_read)(void* st, int32_t r) = nullptr;   // a WASM handler's i32 answer (none: WASM handlers skipped)
   void (*begin)(void* st, const ChainEntry& e) = nullptr;   // before each chain step (the step's mod and declarations)
+  // a WASM handler's hod.answer calls (stage 5), on a copy of the state taken when it ends cleanly (WasmMod::ans_fn)
+  int (*wasm_answer)(void* st, const char* key, size_t n, double v, int mod) = nullptr;
 };
 static bool ev_block(const BlockSpec& b, void* st, size_t size) {
   if (!ev_ready() || !ev_has(b.ev) || size > 128) return false;
@@ -834,13 +901,24 @@ static bool ev_block(const BlockSpec& b, void* st, size_t size) {
       if (b.miss && !m->mod.off.load()) b.miss(st, chain[k]), answered = true;
       continue;
     }
-    if (chain[k].wasm >= 0) {   // (WebAssembly: no filter, no declared miss; its answer an i32)
-      if (!b.wasm_read || chain[k].wasm >= m->nwasm || m->mod.off.load() || !ev_lock(m, b.ev, b.wc)) continue;
+    if (chain[k].wasm >= 0) {   // (WebAssembly: no filter, no declared miss; its answer an i32 or hod.answer calls)
+      if ((!b.wasm_read && !b.wasm_answer) || chain[k].wasm >= m->nwasm || m->mod.off.load() || !ev_lock(m, b.ev, b.wc))
+        continue;
       EmitArg a[8];
       b.args(st, a);
       int32_t r = 0;
       ev_note(b.ev);
-      if (ev_wasm_run(m, m->wasm[chain[k].wasm], chain[k].slot, chain[k].seq, b.ev, a, b.nargs, &r)) {
+      WasmMod* wm = m->wasm[chain[k].wasm];
+      if (b.wasm_answer) {
+        alignas(8) uint8_t scratch[128];
+        memcpy(scratch, st, size);
+        auto prev_fn = wm->ans_fn;
+        void* prev_st = wm->ans_st;
+        wm->ans_fn = b.wasm_answer, wm->ans_st = scratch;
+        bool ok = ev_wasm_run(m, wm, chain[k].slot, chain[k].seq, b.ev, a, b.nargs, &r);
+        wm->ans_fn = prev_fn, wm->ans_st = prev_st;
+        if (ok) memcpy(st, scratch, size), answered = true;
+      } else if (ev_wasm_run(m, wm, chain[k].slot, chain[k].seq, b.ev, a, b.nargs, &r)) {
         b.wasm_read(st, r);
         answered = true;
       }
@@ -869,13 +947,15 @@ static bool ev_block(const BlockSpec& b, void* st, size_t size) {
   return answered;
 }
 
-// hurt (before damage lands; research 2026-11-29): (target, source or nil, amount, elements, status) ->
+// hurt (before damage lands; research 2026-11-29): (target, source or nil, amount, elements, status, by or nil) ->
 // {amount = n (≥ 0)}, {cancel = true} (no damage, no hit reaction: players only; for an enemy it's amount 0),
 // {strip_status = mask or {"poison", ...}} (players only), {absorb = true} (the declaring mod's own enemy with a template
 // whose hit flag is known, plan part B: the damage lands, the template's hit reaction doesn't start; other mods' absorb
-// is ignored). Each handler sees the amount so far.
+// is ignored). Each handler sees the amount so far. by (Dana's request 7a): the player behind the source: the source
+// itself when it is a player, else the player whose game handle a shot or hit object holds as its owner (+0xA4: a
+// native sub-weapon's, a whip hit's), else nil.
 struct HurtState {
-  uint64_t target, source;
+  uint64_t target, source, by;
   double amount;
   uint32_t elements, status;
   bool cancel;
@@ -894,6 +974,8 @@ static void hurt_args(const void* s, EmitArg* a) {
   a[3].i = st->elements;
   a[4] = {EmitArg::INT, {}};
   a[4].i = st->status;
+  a[5] = {st->by ? EmitArg::HANDLE : EmitArg::NIL, {}};
+  a[5].h = st->by;
 }
 static void hurt_read(lua_State* L, void* ud) {
   HurtState* st = (HurtState*)ud;
@@ -918,20 +1000,198 @@ static void hurt_read(lua_State* L, void* ud) {
   *st = n;   // (one step at the end: a raise above leaves the state as it was)
 }
 static bool hurt_stop(const void* s) { return ((const HurtState*)s)->cancel; }
+static int hurt_answer(void* s, const char* k, size_t n, double v, int mod) {   // (WASM: hurt_read's fields)
+  HurtState* st = (HurtState*)s;
+  if (ans_key(k, n, "amount")) {
+    if (v != v) return 0;
+    st->amount = v < 0 ? 0 : v > 1e9 ? 1e9 : v;
+    return 1;
+  }
+  if (ans_key(k, n, "cancel")) return st->cancel = v != 0, 1;
+  if (ans_key(k, n, "strip_status")) return st->status &= ~ans_mask(v), 1;
+  if (ans_key(k, n, "absorb")) {   // (the declaring mod's answer only)
+    if (st->own_mod < 0 || st->own_mod != mod) return 0;
+    return st->absorb = v != 0, 1;
+  }
+  return -1;
+}
 static bool hurt_match(lua_State* L, void* ud) { return player_filter(L, ((const HurtState*)ud)->target); }
 
-// From the incoming-damage hooks: target / source are guest objects (source 0: unknown); returns whether to change
+// Pure damage_formula functions (bh_pure.h, WASM_LOADTIME_COMPILE.md §14): every mod's that is on, in load order, each
+// on the amount so far: (amount, element bits, status bits) -> the new amount. No lock (the pool's own claim); a
+// failed or skipped call answers the function's default (native: the amount unchanged).
+static bool ev_pure_damage(double* amount, uint32_t elements, uint32_t status) {
+  bool changed = false;
+  for (int i = 0; i < g_nmods; i++) {
+    LoadedMod* m = g_mods[i];
+    PureSet* ps = m->pure;
+    if (!ps || m->mod.off.load(std::memory_order_relaxed)) continue;
+    for (int f = 0; f < ps->nfn; f++) {
+      const PureFn& fn = ps->fn[f];
+      if (fn.module < 0 || fn.d.kind != kPureDamage) continue;
+      PureVal a[3];
+      a[0].d = *amount;
+      a[1].I = 0, a[1].i = (int32_t)elements;
+      a[2].I = 0, a[2].i = (int32_t)status;
+      double out = *amount;
+      if (!pure_call(*ps, f, a, &out, m->mod.debug) && !fn.d.native) out = fn.d.def;
+      if (out != *amount) *amount = out, changed = true;
+    }
+  }
+  return changed;
+}
+
+// Pure stat_curve functions (bh_pure.h, WASM_LOADTIME_COMPILE.md §15): every mod's that is on, in load order, each on
+// the total so far. Baked over (stat 0-15, whole total 0-1023): a total between two whole ones is interpolated (the
+// game's totals are floats); a total outside 0..1023 (or NaN) is left as it is. A table read: no call, no lock, so any
+// thread may ask, inside game locks too (DEF and LCK run under the collision lock).
+static bool ev_pure_curve(uint8_t stat, double* total) {
+  bool changed = false;
+  for (int i = 0; i < g_nmods; i++) {
+    LoadedMod* m = g_mods[i];
+    PureSet* ps = m->pure;
+    if (!ps || m->mod.off.load(std::memory_order_relaxed)) continue;
+    for (int f = 0; f < ps->nfn; f++) {
+      const PureFn& fn = ps->fn[f];
+      double x = *total, out;
+      if (fn.d.kind != kPureCurve || !(x >= 0 && x < 1024)) continue;
+      int32_t n = (int32_t)x, at[2] = {stat, n}, next[2] = {stat, n + 1};
+      if (!pure_baked(fn, at, &out)) continue;
+      double up, frac = x - n;
+      if (frac > 0 && n < 1023 && pure_baked(fn, next, &up)) out += (up - out) * frac;
+      if (out != x) *total = out, changed = true;
+    }
+  }
+  return changed;
+}
+// cell_height (WASM_LOADTIME_COMPILE.md §17): the 16 column tops (0-16) of mod `mod_id`'s baked cell_height function
+// `pure_id`, for the kind file's pure: shapes (hodproxy.cpp, once after load_mods, before the collision ports go in).
+// nullptr, or why there is no answer.
+static const char* pure_cell_tops(const char* mod_id, const char* pure_id, int tops[16]) {
+  for (int i = 0; i < g_nmods; i++) {
+    LoadedMod* m = g_mods[i];
+    if (strcmp(m->mod.id, mod_id)) continue;
+    if (m->mod.off.load(std::memory_order_relaxed)) return "its mod is off (see its behaviour lines)";
+    PureSet* ps = m->pure;
+    for (int f = 0; ps && f < ps->nfn; f++) {
+      const PureFn& fn = ps->fn[f];
+      if (strcmp(fn.d.id, pure_id)) continue;
+      if (fn.d.kind != kPureCell) return "that pure function is not of kind cell_height";
+      for (int32_t x = 0; x < 16; x++) {
+        double v;
+        if (!pure_baked(fn, &x, &v)) return "the function has no baked answers (it failed)";
+        tops[x] = v < 0 ? 0 : v > 16 ? 16 : (int)v;
+      }
+      return nullptr;
+    }
+    return "its mod has no such pure function";
+  }
+  return "its mod is not loaded (not on, or not a behaviour mod of this start)";
+}
+// hit_filter (bh_pure.h, WASM_LOADTIME_COMPILE.md §18). 823C4EC8 (r3 the querying request, r4 a listed entry, r5 the
+// mode) runs both ways; the mode says which record attacks (the census of 2026-12-03): the entry in 0x01, 0x15,
+// 0x40000015 and 0x40000001; the query in 0x0C, 0x03 and 0x40000002. 0 query, 1 entry, -1 any other mode (0x40000008,
+// the body push, and modes not seen): never filtered.
+static int hit_attacker_side(uint32_t mode) {
+  switch (mode) {
+    case 0x01: case 0x15: case 0x40000015u: case 0x40000001u: return 1;
+    case 0x0C: case 0x03: case 0x40000002u: return 0;
+    default: return -1;
+  }
+}
+// A request's class from its source object (+16 through the handle table, that object's +8 word): 0 no handle, 1 a
+// stage object, 2 a player, 3 an enemy, 4 a player's sub-weapon (+8 0x08), 5 an enemy shot, 6 a player's main weapon
+// hit (+8 0x20: Simon's whip, game check H2c 2026-12-03; others not checked), 7 anything else (an unknown word, or a handle the table
+// doesn't hold)
+static int hit_class(bool has_handle, bool found, uint32_t w8) {
+  if (!has_handle) return 0;
+  if (!found) return 7;
+  switch (w8) {
+    case 0x1: return 1;
+    case 0x2: return 2;
+    case 0x4: return 3;
+    case 0x8: return 4;
+    case 0x10: return 5;
+    case 0x20: return 6;
+    default: return 7;
+  }
+}
+// how: 0 the attacker's record has the attack bit 0x2, 1 it doesn't (contact: 0x1; the whip's 800200C1 too)
+static int hit_how(uint32_t attacker_flags) { return (attacker_flags & 0x2) ? 0 : 1; }
+// Whether a hit the game found stands: false when some on mod's baked hit_filter answers 0 for (attacker, target,
+// how). A table read, no call, no lock: from inside the collision lock.
+static bool ev_pure_hit_keep(int attacker, int target, int how) {
+  const int32_t at[3] = {attacker, target, how};
+  for (int i = 0; i < g_nmods; i++) {
+    LoadedMod* m = g_mods[i];
+    PureSet* ps = m->pure;
+    if (!ps || m->mod.off.load(std::memory_order_relaxed)) continue;
+    for (int f = 0; f < ps->nfn; f++) {
+      const PureFn& fn = ps->fn[f];
+      double v;
+      if (fn.d.kind == kPureHit && pure_baked(fn, at, &v) && v < 0.5) return false;
+    }
+  }
+  return true;
+}
+// A declared shot's shot_path function (bh_pure.h, WASM_LOADTIME_COMPILE.md §15.4): its offset from where it started at
+// age t (seconds) with its shot line's path_args, as two calls (axis 0 x, 1 y). False: no answer this frame (the mod or
+// the function is off, or a call failed with the default "native"): the shot keeps its own path. A failed call with a
+// number default answers that number for both axes. No lock (the pool's own claim), on the shot's update worker.
+static bool ev_pure_path(int decl, double t, double* dx, double* dy) {
+  if (decl < 0 || decl >= g_nenemy_decls) return false;
+  const EnemyDecl& d = g_enemy_decls[decl];
+  if (!d.shot || !d.o.path[0] || d.o.path_fn < 0 || d.mod >= g_nmods) return false;
+  LoadedMod* m = g_mods[d.mod];
+  PureSet* ps = m->pure;
+  if (!ps || m->mod.off.load(std::memory_order_relaxed) || d.o.path_fn >= ps->nfn) return false;
+  const PureFn& fn = ps->fn[d.o.path_fn];
+  if (fn.module < 0 || fn.d.kind != kPurePath) return false;   // (off: pure_call fails, and the default answers)
+  PureVal a[5];
+  a[0].d = t;
+  for (int i = 0; i < 3; i++) a[1 + i].d = d.o.has_args ? d.o.path_args[i] : 0.0;
+  a[4].I = 0, a[4].i = 0;
+  double x = 0, y = 0;
+  bool ok = pure_call(*ps, d.o.path_fn, a, &x, m->mod.debug);
+  if (ok) {
+    a[4].i = 1;
+    ok = pure_call(*ps, d.o.path_fn, a, &y, m->mod.debug);
+  }
+  if (!ok) {
+    if (fn.d.native) return false;
+    x = y = fn.d.def;
+  }
+  *dx = x, *dy = y;
+  return true;
+}
+
+// A player's stat total (the stat getters, the status summary): the pure stat_curve functions, then the modifiers
+static bool ev_stat_chain(uint8_t stat, uint64_t player, double* value, int32_t weapon = -1) {
+  bool curved = g_pure_curve.load(std::memory_order_relaxed) > 0 && ev_pure_curve(stat, value);
+  return ev_modifiers(stat, player, -1, value, weapon) || curved;
+}
+// Whether the stat getters have anything to do (a live modifier or a stat_curve)
+static bool ev_stats_live() {
+  return g_rules_live[RT_MODIFIER].load(std::memory_order_relaxed) > 0 || g_pure_curve.load(std::memory_order_relaxed) > 0;
+}
+
+// From the incoming-damage hooks: target / source are guest objects (source 0: unknown), by the player behind the
+// source (0: none known); returns whether to change
 static bool ev_hurt(uint32_t target, Kind tk, uint32_t source, Kind sk, double* amount, uint32_t* bits, bool* cancel,
-                    bool* absorb = nullptr) {
+                    bool* absorb = nullptr, uint32_t by = 0) {
   if (!ev_ready() || !ev_wants(EV_HURT)) return false;
   int decl = tk == K_ENEMY && absorb ? game_enemy_decl(target) : -1;
-  HurtState st = {obj_get(target, tk), source && sk != K_NONE ? obj_get(source, sk) : 0, *amount, *bits & kElementMask,
+  HurtState st = {obj_get(target, tk), source && sk != K_NONE ? obj_get(source, sk) : 0, by ? obj_get(by, K_PLAYER) : 0,
+                  *amount, *bits & kElementMask,
                   *bits & kStatusMask, false, false,
                   decl >= 0 && decl < g_nenemy_decls ? (int32_t)g_enemy_decls[decl].mod : -1};
   if (!st.target) return false;
   // damage rules first (players only: base-game enemies are read-only), then the chain unless a rule cancelled
   bool changed = tk == K_PLAYER && ev_damage_rules(st.target, &st.amount, st.elements, &st.status, &st.cancel);
-  static const BlockSpec kSpec = {EV_HURT, WAIT_HIT, 5, hurt_args, hurt_read, hurt_stop, hurt_match};
+  if (!st.cancel && tk == K_PLAYER && g_pure_damage.load(std::memory_order_relaxed) > 0)   // (then pure functions)
+    changed |= ev_pure_damage(&st.amount, st.elements, st.status);
+  static const BlockSpec kSpec = {EV_HURT, WAIT_HIT, 6, hurt_args, hurt_read, hurt_stop, hurt_match, nullptr, nullptr,
+                                  nullptr, hurt_answer};
   if (!st.cancel && ev_has(EV_HURT)) changed |= ev_block(kSpec, &st, sizeof st);
   if (!changed) return false;
   *amount = st.amount;
@@ -961,12 +1221,19 @@ static void mp_read(lua_State* L, void* ud) {
   lua_Number v = lua_tonumberx(L, -1, &isnum);
   if (isnum && v == v && v > -1e9 && v < 1e9) ((MpState*)ud)->amount = v;
 }
+static int mp_answer(void* s, const char* k, size_t n, double v, int) {   // (WASM: answer("amount", n))
+  if (!ans_key(k, n, "amount")) return -1;
+  if (!(v == v && v > -1e9 && v < 1e9)) return 0;
+  ((MpState*)s)->amount = v;
+  return 1;
+}
 static bool ev_mp_gain(uint32_t player, int32_t index, int source, double* amount) {
   if (!ev_ready() || !ev_wants(EV_MP_GAIN)) return false;
   MpState st = {obj_get(player, K_PLAYER, index), *amount, source};
   if (!st.player) return false;
   bool changed = ev_modifiers(MS_MP_GAIN, st.player, source, &st.amount);   // (modifiers first, then the chain)
-  static const BlockSpec kSpec = {EV_MP_GAIN, WAIT_OTHER, 3, mp_args, mp_read, nullptr};
+  static const BlockSpec kSpec = {EV_MP_GAIN, WAIT_OTHER, 3, mp_args, mp_read, nullptr, nullptr, nullptr, nullptr,
+                                  nullptr, mp_answer};
   if (ev_has(EV_MP_GAIN)) changed |= ev_block(kSpec, &st, sizeof st);
   if (!changed) return false;
   *amount = st.amount;
@@ -978,10 +1245,13 @@ static bool ev_mp_gain(uint32_t player, int32_t index, int source, double* amoun
 // applies it at the two callers of the flags function (the whip hit setup 8246F5C0: the hit's float +0x110, stored
 // just before; the weapon collision query 82469D18: the integer damage in r8 for the shape it registers next), as
 // floor(damage x scale), at least 1 (the compiled nathan-dss RefreshWhip's rule). Filter {player =, character =}.
+// cancel = true (Dana's request 7a) ends the chain: this hit deals nothing (features.h: the weapon collision query's
+// shape is not registered; the whip hit's damage to an enemy is 0, as the hurt event's enemy cancel).
 struct AttackState {
   uint64_t player, hit;   // (player first: player_match's ud)
   uint32_t add;
   double scale;
+  bool cancel;
 };
 static void attack_args(const void* s, EmitArg* a) {
   const AttackState* st = (const AttackState*)s;
@@ -1002,19 +1272,37 @@ static void attack_read(lua_State* L, void* ud) {
   lua_pop(L, 1);
   st->add |= bits;
   if (isnum && k >= 0 && k <= 1000) st->scale *= k;   // (out of range or NaN: ignored)
+  lua_getfield(L, -1, "cancel");
+  st->cancel = lua_toboolean(L, -1);
+  lua_pop(L, 1);
 }
-// Returns whether anything changes: *add the element bits to add, *scale (when given) the damage factor (1: none)
-static bool ev_attack(uint32_t player, uint32_t weapon, uint32_t* add, double* scale = nullptr) {
+static bool attack_stop(const void* s) { return ((const AttackState*)s)->cancel; }
+static int attack_answer(void* s, const char* k, size_t n, double v, int) {   // (WASM: attack_read's fields)
+  AttackState* st = (AttackState*)s;
+  if (ans_key(k, n, "add_elements")) return st->add |= ans_mask(v), 1;
+  if (ans_key(k, n, "scale")) {
+    if (!(v >= 0 && v <= 1000)) return 0;   // (out of range or NaN: ignored)
+    return st->scale *= v, 1;
+  }
+  if (ans_key(k, n, "cancel")) return st->cancel = v != 0, 1;
+  return -1;
+}
+// Returns whether anything changes: *add the element bits to add, *scale (when given) the damage factor (1: none),
+// *cancel (when given) whether a handler cancelled the hit (the chain stops there; the caller drops the hit)
+static bool ev_attack(uint32_t player, uint32_t weapon, uint32_t* add, double* scale = nullptr, bool* cancel = nullptr) {
   if (scale) *scale = 1;
+  if (cancel) *cancel = false;
   if (!ev_ready() || !ev_wants(EV_ATTACK)) return false;
-  AttackState st = {obj_get(player, K_PLAYER), obj_find(weapon), 0, 1.0};
+  AttackState st = {obj_get(player, K_PLAYER), obj_find(weapon), 0, 1.0, false};
   if (!st.player) return false;
   st.add = ev_attack_rules(st.player, weapon);   // (attack rules first, then the chain adds to them)
-  static const BlockSpec kSpec = {EV_ATTACK, WAIT_HIT, 2, attack_args, attack_read, nullptr, player_match};
+  static const BlockSpec kSpec = {EV_ATTACK, WAIT_HIT, 2, attack_args, attack_read, attack_stop, player_match, nullptr,
+                                  nullptr, nullptr, attack_answer};
   if (ev_has(EV_ATTACK)) ev_block(kSpec, &st, sizeof st);
   *add = st.add;
   if (scale) *scale = st.scale;
-  return st.add != 0 || (scale && st.scale != 1);
+  if (cancel) *cancel = st.cancel;
+  return st.add != 0 || (scale && st.scale != 1) || st.cancel;
 }
 
 // The damage after an attack scale k: floor(damage x k), at least 1 (a damage of 0 or less, or a bad value, is kept)
@@ -1051,6 +1339,13 @@ static void mastery_read(lua_State* L, void* ud) {
   v = std::floor(v);
   ((MasteryState*)ud)->points = v < 0 ? 0 : v > 99999 ? 99999 : v;
 }
+static int mastery_answer(void* s, const char* k, size_t n, double v, int) {   // (WASM: answer("points", n))
+  if (!ans_key(k, n, "points")) return -1;
+  if (v != v) return 0;
+  v = std::floor(v);
+  ((MasteryState*)s)->points = v < 0 ? 0 : v > 99999 ? 99999 : v;
+  return 1;
+}
 // The cast kind of the mastery call's game kind (1, 3, 6, 7; game_skill_kind's inverse), 0 for another
 static int ev_mastery_cast_kind(int game_kind) {
   return game_kind == 1 ? 2 : game_kind == 3 ? 6 : game_kind == 6 ? 7 : game_kind == 7 ? 8 : 0;
@@ -1061,7 +1356,8 @@ static bool ev_mastery(uint32_t player, int game_kind, int32_t index, int32_t* p
   if (!ev_mastery_wanted()) return false;
   MasteryState st = {obj_get(player, K_PLAYER), ev_mastery_cast_kind(game_kind), index, (double)*points};
   if (!st.player || !st.kind) return false;
-  static const BlockSpec kSpec = {EV_MASTERY, WAIT_HIT, 4, mastery_args, mastery_read, nullptr, player_match};
+  static const BlockSpec kSpec = {EV_MASTERY, WAIT_HIT, 4, mastery_args, mastery_read, nullptr, player_match, nullptr,
+                                  nullptr, nullptr, mastery_answer};
   if (!ev_block(kSpec, &st, sizeof st) || (int32_t)st.points == *points) return false;
   *points = (int32_t)st.points;
   return true;
@@ -1170,6 +1466,50 @@ static void ev_cast_paid(uint32_t guest, int32_t pindex, int32_t kind, int32_t i
   DWORD err = GetLastError();
   CastState st = {kind, index, obj_find(guest), level, CAST_HANDLED, false};
   if (st.player) ev_cast_notify(EV_CAST, st, pindex, paid);
+  SetLastError(err);
+}
+
+// cast_fire (Dana's request 9, Lua sub-weapons): (player, kind, index, level, x, y, dir), a notification queued when a
+// "handled" cast's launcher reaches its skill-factory call, the call the factory hook skips: the moment and the place
+// (the launcher's own point, launcher +0x48, stage pixels) and facing (1 / -1) the game would have made the native
+// object with. Every machine that ran the cast (a remote copy's replay too) gets it; none when the launcher went
+// before firing (the cast was cut short). kind / index the launcher's cast kind and index (+0x8C / +0x88, as the cast
+// event's); level 0-based (the factory's r9). Filter kind / index as cast's.
+static void ev_cast_fire(uint32_t guest, int32_t pindex, int32_t kind, int32_t index, int32_t level, double x, double y,
+                         int32_t dir) {
+  if (!ev_ready() || !ev_has(EV_CAST_FIRE)) return;
+  DWORD err = GetLastError();
+  uint64_t player = obj_find(guest);
+  if (player && std::isfinite(x) && std::isfinite(y)) {
+    EmitArg a[7];
+    a[0] = {EmitArg::HANDLE, {}};
+    a[0].h = player;
+    a[1] = {EmitArg::INT, {}};
+    a[1].i = kind;
+    a[2] = {EmitArg::INT, {}};
+    a[2].i = index;
+    a[3] = {EmitArg::INT, {}};
+    a[3].i = level;
+    a[4] = {EmitArg::NUM, {}};
+    a[4].d = x;
+    a[5] = {EmitArg::NUM, {}};
+    a[5].d = y;
+    a[6] = {EmitArg::INT, {}};
+    a[6].i = dir < 0 ? -1 : 1;
+    int owner = pindex >= 0 && pindex < kMaxPlayers ? pindex : kOwnerGlobal;
+    uint64_t mud = 0;
+    int32_t ki[2] = {kind, index};
+    memcpy(&mud, ki, sizeof mud);
+    for (int i = 0; i < g_nmods; i++) {
+      LoadedMod* m = g_mods[i];
+      if (m->mod.off.load()) continue;
+      bool has = m->lua && (m->lua->event_mask & (1ull << EV_CAST_FIRE));
+      for (int w = 0; w < m->nwasm && !has; w++) has = m->wasm[w] && (m->wasm[w]->event_mask & (1ull << EV_CAST_FIRE));
+      if (has)
+        defer_notify(m->mod.defer, owner, DC_NOTE, EV_CAST_FIRE, a, 7, kSeqAll, -2, 0, cast_match, mud,
+                     g_stage_gen.load());
+    }
+  }
   SetLastError(err);
 }
 
@@ -1324,28 +1664,33 @@ static void body_args(const void* s, EmitArg* a) {
 // Whether any mod registered draw_body at load (asked once at boot: the draw hooks are installed only then)
 static bool ev_draw_body_wanted() {
   for (int i = 0; i < g_nmods; i++)
-    if ((g_mods[i]->lua && (g_mods[i]->lua->event_mask & (1ull << EV_DRAW_BODY))) || g_mods[i]->mod.rules.wants_body)
+    if ((g_mods[i]->lua && (g_mods[i]->lua->event_mask & (1ull << EV_DRAW_BODY))) || g_mods[i]->mod.rules.wants_body ||
+        ev_wasm_has(g_mods[i], EV_DRAW_BODY))
       return true;
   return false;
 }
-// (*pal_of: as ev_body_override's)
-static bool ev_draw_body(uint32_t guest, int32_t* frame, int32_t* palette, bool* hide, uint32_t* pal_of = nullptr) {
+// (*pal_of, *tint: as ev_body_override's)
+static bool ev_draw_body(uint32_t guest, int32_t* frame, int32_t* palette, bool* hide, uint32_t* pal_of = nullptr,
+                         uint32_t* tint = nullptr) {
   if (pal_of) *pal_of = 0;
+  if (tint) *tint = 0xFFFFFF;
   if (!ev_ready() || !ev_wants(EV_DRAW_BODY)) return false;
   Kind k = K_NONE;
   uint64_t h = obj_find(guest, &k);
   if (!h || k != K_PLAYER) return false;   // (only players this stage has seen: no handle is made here)
   DWORD err = GetLastError();
   BodyState st = {h, *frame, *palette};
-  bool any = ev_body_override(h, frame, palette, hide, pal_of);
+  bool any = ev_body_override(h, frame, palette, hide, pal_of, tint);
   if (ev_has(EV_DRAW_BODY)) {
     HandleSlot hs;
     int owner = handle_get(g_handles, h, K_PLAYER, &hs) && hs.owner >= 0 && hs.owner < kMaxPlayers ? hs.owner : kOwnerGlobal;
     EmitArg a[3];
     body_args(&st, a);
-    for (int i = 0; i < g_nmods; i++)
-      if (g_mods[i]->lua && (g_mods[i]->lua->event_mask & (1ull << EV_DRAW_BODY)))
-        ev_queue(g_mods[i], owner, EV_DRAW_BODY, a, 3, kSeqAll, -1, 0, player_match, h);
+    for (int i = 0; i < g_nmods; i++) {   // (one entry per mod: -1 its Lua handlers; -2 (stage 5) also every WASM
+      bool lua = g_mods[i]->lua && (g_mods[i]->lua->event_mask & (1ull << EV_DRAW_BODY));   //  handler, unfiltered)
+      bool wasm = ev_wasm_has(g_mods[i], EV_DRAW_BODY);
+      if (lua || wasm) ev_queue(g_mods[i], owner, EV_DRAW_BODY, a, 3, kSeqAll, wasm ? -2 : -1, 0, player_match, h);
+    }
   }
   SetLastError(err);
   return any;
@@ -1436,10 +1781,43 @@ static void ev_player_emit(uint8_t ev, PlayerSlot* ps, int32_t index, const Emit
   }
 }
 // think (enemy, dt) for a declared enemy (bh_enemies.h; plan part A), on the enemy's update worker (features.h's think
-// thunk, inside a game scope): only the declaring mod's Lua handlers, in chain order, {enemy = id} filters. A busy mod
+// thunk, inside a game scope): only the declaring mod's handlers (Lua with {enemy = id} filters, WASM unfiltered),
+// in chain order. A busy mod
 // lock skips this frame's think (counted with the queued runs, never queued: a later think with a stale dt is worse
 // than none). Returns whether a handler ran. While its handlers run, the worker's `thinking` names the enemy (part C:
 // hod.enemy_shot on it is allowed only then).
+// One mod's handlers of a declared enemy's or shot's event (think, dying, shot_think), in chain order: its Lua
+// handlers whose filter is any declaration or this one (decl), and its WASM handlers (no filter: every declaration of
+// the mod; decl_id names it). The caller holds the mod lock.
+static bool ev_mod_has(LoadedMod* m, uint8_t ev) {
+  if (m->lua && (m->lua->event_mask & (1ull << ev))) return true;
+  for (int w = 0; w < m->nwasm; w++)
+    if (m->wasm[w] && (m->wasm[w]->event_mask & (1ull << ev))) return true;
+  return false;
+}
+static int ev_decl_chain(LoadedMod* m, uint16_t mi, uint8_t ev, int decl, ChainEntry* chain) {
+  int n = 0;
+  if (LuaMod* lm = m->lua)
+    for (int i = 0; i < lm->nhandlers && n < kChainMax; i++)
+      if (lm->handlers[i].event == ev && (lm->handlers[i].findex < 0 || lm->handlers[i].findex == decl))
+        chain[n++] = {lm->handlers[i].order, mi, lm->handlers[i].seq, -1, 0, 0, -1, -1, false, 0};
+  for (int w = 0; w < m->nwasm; w++) {   // (Lua/WASM parity, 2026-12-03)
+    WasmMod* wm = m->wasm[w];
+    for (int h = 0; wm && h < wm->nhandlers && n < kChainMax; h++)
+      if (wm->handlers[h].event == ev)
+        chain[n++] = {wm->handlers[h].order, mi, wm->handlers[h].seq, (int8_t)w, (uint8_t)h, 0, -1, -1, false, 0};
+  }
+  for (int i = 1; i < n; i++) {   // (by (order, seq): one mod, so seq breaks every tie)
+    ChainEntry e = chain[i];
+    int j = i;
+    while (j > 0 && (chain[j - 1].order > e.order || (chain[j - 1].order == e.order && chain[j - 1].seq > e.seq))) {
+      chain[j] = chain[j - 1];
+      j--;
+    }
+    chain[j] = e;
+  }
+  return n;
+}
 struct ThinkingScope {
   ThreadState* t;
   uint32_t prev;
@@ -1457,16 +1835,13 @@ static bool ev_enemy_think(uint32_t standin, int decl, double dt) {
   const EnemyDecl* d = &g_enemy_decls[decl];
   if (d->mod >= g_nmods) return false;
   LoadedMod* m = g_mods[d->mod];
-  if (m->mod.off.load() || !m->lua || !(m->lua->event_mask & (1ull << EV_THINK))) return false;
+  if (m->mod.off.load() || !ev_mod_has(m, EV_THINK)) return false;
   ChainEntry* chain = ev_chain_buf();
   if (!chain) return false;
   uint64_t h = obj_get(standin, K_ENEMY);
   if (!h) return false;
-  int n = 0;
   if (!ev_lock(m, EV_THINK)) return false;
-  for (int i = 0; i < m->lua->nhandlers && n < kChainMax; i++)
-    if (m->lua->handlers[i].event == EV_THINK && (m->lua->handlers[i].findex < 0 || m->lua->handlers[i].findex == decl))
-      chain[n++] = {m->lua->handlers[i].order, d->mod, m->lua->handlers[i].seq, -1, 0, 0, -1, -1, false};
+  int n = ev_decl_chain(m, d->mod, EV_THINK, decl, chain);
   modlock_release(m->mod.lock);
   EmitArg a[2] = {{EmitArg::HANDLE, {}}, {EmitArg::NUM, {}}};
   a[0].h = h;
@@ -1477,14 +1852,15 @@ static bool ev_enemy_think(uint32_t standin, int decl, double dt) {
     if (m->mod.off.load()) break;
     if (!ev_lock(m, EV_THINK)) continue;
     ev_note(EV_THINK);
-    ran |= lm_emit_seq(m->lua, EV_THINK, a, 2, chain[k].seq, enemy_match, nullptr, (void*)d);
+    if (chain[k].wasm < 0) ran |= m->lua && lm_emit_seq(m->lua, EV_THINK, a, 2, chain[k].seq, enemy_match, nullptr, (void*)d);
+    else if (chain[k].wasm < m->nwasm) ran |= ev_wasm_run(m, m->wasm[chain[k].wasm], chain[k].slot, chain[k].seq, EV_THINK, a, 2);
     modlock_release(m->mod.lock);
   }
   return ran;
 }
 // dying (enemy) for a declared enemy (plan part B), once, at the first think after its death started (the stand-in's
-// +466 or the module's +64), on the enemy's update worker inside a game scope: only the declaring mod's Lua handlers,
-// in chain order, {enemy = id} filters. Each may answer {sequence_ticks = n} (a whole number 0..1800; a later answer
+// +466 or the module's +64), on the enemy's update worker inside a game scope: only the declaring mod's handlers (Lua
+// with {enemy = id} filters, WASM unfiltered: its i32 answer, dying_answer), in chain order. Each may answer {sequence_ticks = n} (a whole number 0..1800; a later answer
 // replaces an earlier one): for n think frames the template's think doesn't run, the mod's think handlers do (the
 // enemy is not alive, e.death_ticks counts down, hod.enemy_move still moves it), then the template's death runs. With
 // {template = "beside"} (part E, B1) the template's think (its death: gauge, chest, clear) runs each of those frames
@@ -1510,22 +1886,26 @@ static void dying_read(lua_State* L, void* ud) {
   else if (t && !strcmp(t, "instead")) st->beside = false;
   lua_pop(L, 1);
 }
+// A WASM dying handler's i32 answer, as dying_read takes Lua's table
+static void dying_answer(DyingState* st, int32_t r) {
+  int32_t ticks = r & 0xFFFF;
+  if (ticks <= kMaxDeathTicks) st->ticks = ticks;
+  if (r & 0x10000) st->beside = true;
+  else if (r & 0x20000) st->beside = false;
+}
 static int ev_enemy_dying(uint32_t standin, int decl, bool* beside = nullptr) {
   if (beside) *beside = false;
   if (!ev_ready() || decl < 0 || decl >= g_nenemy_decls || !ev_has(EV_DYING)) return 0;
   const EnemyDecl* d = &g_enemy_decls[decl];
   if (d->mod >= g_nmods) return 0;
   LoadedMod* m = g_mods[d->mod];
-  if (m->mod.off.load() || !m->lua || !(m->lua->event_mask & (1ull << EV_DYING))) return 0;
+  if (m->mod.off.load() || !ev_mod_has(m, EV_DYING)) return 0;
   ChainEntry* chain = ev_chain_buf();
   if (!chain) return 0;
   uint64_t h = obj_get(standin, K_ENEMY);
   if (!h) return 0;
-  int n = 0;
   if (!ev_lock(m, EV_DYING)) return 0;
-  for (int i = 0; i < m->lua->nhandlers && n < kChainMax; i++)
-    if (m->lua->handlers[i].event == EV_DYING && (m->lua->handlers[i].findex < 0 || m->lua->handlers[i].findex == decl))
-      chain[n++] = {m->lua->handlers[i].order, d->mod, m->lua->handlers[i].seq, -1, 0, 0, -1, -1, false};
+  int n = ev_decl_chain(m, d->mod, EV_DYING, decl, chain);
   modlock_release(m->mod.lock);
   EmitArg a[1] = {{EmitArg::HANDLE, {}}};
   a[0].h = h;
@@ -1536,7 +1916,13 @@ static int ev_enemy_dying(uint32_t standin, int decl, bool* beside = nullptr) {
     if (!ev_lock(m, EV_DYING)) continue;
     ev_note(EV_DYING);
     DyingState before = st;
-    if (!lm_emit_seq(m->lua, EV_DYING, a, 1, chain[k].seq, dying_match, nullptr, &st, dying_read)) st = before;
+    if (chain[k].wasm < 0) {
+      if (!m->lua || !lm_emit_seq(m->lua, EV_DYING, a, 1, chain[k].seq, dying_match, nullptr, &st, dying_read)) st = before;
+    } else if (chain[k].wasm < m->nwasm) {   // (WASM: -1 no answer; else ticks | 0x10000 beside | 0x20000 instead)
+      int32_t r = -1;
+      if (ev_wasm_run(m, m->wasm[chain[k].wasm], chain[k].slot, chain[k].seq, EV_DYING, a, 1, &r) && r >= 0)
+        dying_answer(&st, r);
+    }
     modlock_release(m->mod.lock);
   }
   if (m->mod.off.load()) return 0;
@@ -1545,24 +1931,21 @@ static int ev_enemy_dying(uint32_t standin, int decl, bool* beside = nullptr) {
 }
 
 // shot_think (shot, dt) for a declared shot (bh_enemies.h shot lines; plan part D), on the shot's update worker
-// (features.h's shot think thunk, inside a game scope): only the declaring mod's Lua handlers, in chain order, {shot =
-// id} filters; a busy mod lock skips the frame, as think. The shot's owner enemy is not `thinking` here (its requests
+// (features.h's shot think thunk, inside a game scope): only the declaring mod's handlers (Lua with {shot = id}
+// filters, WASM unfiltered), in chain order; a busy mod lock skips the frame, as think. The shot's owner enemy is not `thinking` here (its requests
 // are written from its own think only). Returns whether a handler ran.
 static bool ev_shot_think(uint32_t wrapper, int decl, double dt) {
   if (!ev_ready() || decl < 0 || decl >= g_nenemy_decls || !g_enemy_decls[decl].shot || !ev_has(EV_SHOT_THINK)) return false;
   const EnemyDecl* d = &g_enemy_decls[decl];
   if (d->mod >= g_nmods) return false;
   LoadedMod* m = g_mods[d->mod];
-  if (m->mod.off.load() || !m->lua || !(m->lua->event_mask & (1ull << EV_SHOT_THINK))) return false;
+  if (m->mod.off.load() || !ev_mod_has(m, EV_SHOT_THINK)) return false;
   ChainEntry* chain = ev_chain_buf();
   if (!chain) return false;
   uint64_t h = obj_get(wrapper, K_SHOT);
   if (!h) return false;
-  int n = 0;
   if (!ev_lock(m, EV_SHOT_THINK)) return false;
-  for (int i = 0; i < m->lua->nhandlers && n < kChainMax; i++)
-    if (m->lua->handlers[i].event == EV_SHOT_THINK && (m->lua->handlers[i].findex < 0 || m->lua->handlers[i].findex == decl))
-      chain[n++] = {m->lua->handlers[i].order, d->mod, m->lua->handlers[i].seq, -1, 0, 0, -1, -1, false};
+  int n = ev_decl_chain(m, d->mod, EV_SHOT_THINK, decl, chain);
   modlock_release(m->mod.lock);
   EmitArg a[2] = {{EmitArg::HANDLE, {}}, {EmitArg::NUM, {}}};
   a[0].h = h;
@@ -1576,7 +1959,9 @@ static bool ev_shot_think(uint32_t wrapper, int decl, double dt) {
     if (m->mod.off.load()) break;
     if (!ev_lock(m, EV_SHOT_THINK)) continue;
     ev_note(EV_SHOT_THINK);
-    ran |= lm_emit_seq(m->lua, EV_SHOT_THINK, a, 2, chain[k].seq, shot_match, nullptr, (void*)d);
+    if (chain[k].wasm < 0) ran |= m->lua && lm_emit_seq(m->lua, EV_SHOT_THINK, a, 2, chain[k].seq, shot_match, nullptr, (void*)d);
+    else if (chain[k].wasm < m->nwasm)
+      ran |= ev_wasm_run(m, m->wasm[chain[k].wasm], chain[k].slot, chain[k].seq, EV_SHOT_THINK, a, 2);
     modlock_release(m->mod.lock);
   }
   if (!t->broken) t->shot_thinking = prev_shot;
@@ -1705,11 +2090,12 @@ static void ev_obj_drain() {
       continue;
     }
     if (e.ev == EV_NET) {   // (sender, value): only the mod with that id tag, only the handlers of that name
-      EmitArg a[2] = {{EmitArg::HANDLE, {}}, {EmitArg::INT, {}}};
-      a[0].h = h;
+      EmitArg a[3] = {{EmitArg::HANDLE, {}}, {EmitArg::INT, {}}, {EmitArg::INT, {}}};   // (a[2] the tags: WASM's filter,
+      a[0].h = h;                                                                       //  Lua handlers get 2)
       a[1].i = (int64_t)e.amount;
+      a[2].i = (int64_t)e.bits;
       uint64_t tags = e.bits;
-      ev_run(EV_NET, a, 2, 0, net_match, &tags, tags);
+      ev_run(EV_NET, a, 3, 0, net_match, &tags, tags);
       continue;
     }
     EmitArg a[1] = {{EmitArg::HANDLE, {}}};
@@ -1819,7 +2205,8 @@ static void ev_deliver(LoadedMod* m, const Deferred& d) {
   ev_note(d.ev);
   if (d.wasm < 0 && m->lua) {
     int64_t only = d.seq == kSeqAll ? -1 : d.seq == kSeqFiltered ? -2 : (int64_t)d.seq;
-    lm_emit_run(m->lua, d.ev, d.args, d.nargs, d.match, nullptr, ud, only);
+    lm_emit_run(m->lua, d.ev, d.args, d.ev == EV_NET && d.nargs > 2 ? 2 : d.nargs, d.match, nullptr, ud, only);   // (net:
+    //  the third argument, the tags, is WASM's filter only)
   }
   if (d.wasm == -2) {   // (every WASM handler of the event: the mod was left out of the chain)
     for (int w = 0; w < m->nwasm && !m->mod.off.load(); w++) {
@@ -1845,6 +2232,11 @@ static void ev_drain(int owner, WaitClass wc) {
     if (m->mod.rules.needs_flush.load(std::memory_order_relaxed) && !m->mod.off.load() &&
         modlock_acquire(m->mod.lock, &m->mod, WAIT_TRY) == LOCK_OK) {   // (a table publish that had to wait, v0.9)
       rules_flush(m->mod.rules);
+      modlock_release(m->mod.lock);
+    }
+    if (m->pure && m->pure->pending.load(std::memory_order_relaxed) &&
+        modlock_acquire(m->mod.lock, &m->mod, WAIT_TRY) == LOCK_OK) {   // (a pure function failed: logged, mod off)
+      pure_drain(m->mod, *m->pure);
       modlock_release(m->mod.lock);
     }
     if (!s.nqueued.load(std::memory_order_relaxed)) continue;

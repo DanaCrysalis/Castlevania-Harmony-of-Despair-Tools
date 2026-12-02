@@ -8,6 +8,11 @@
 //                                        refused, "update the tools")
 //                     lua <script id>    one line per script, in the block's order (1-16 scripts)
 //                     wasm <script id>
+//                     nocompile <id>     the wasm script above stays on wasm3 (the manifest's "compile": "never";
+//                                        WASM_LOADTIME_COMPILE.md §13): never the compiled tier, whatever the cache holds
+//                     pure <id> <script> <kind> <default> <export>   a pure function (0-8; bh_pure.h,
+//                                        WASM_LOADTIME_COMPILE.md §14): export <export> of the wasm script above, of
+//                                        engine kind <kind>; <default> "native" or a number: the answer on a failure
 //                     data <name>        one line per data file (0-32), read with hod.data(name)
 //                     bin <name>         one line per binary file (0-8), read with hod.bytes(name) (bh_bytes.h)
 //                     debug 1            debug mode on (the Mod Loader's per-mod switch, v0.20 A; `debug 0` or no
@@ -39,6 +44,7 @@
 #include "bh_lua.h"
 #include "bh_wasm.h"
 #include "bh_api.h"
+#include "bh_pure.h"
 
 namespace bh {
 
@@ -59,6 +65,8 @@ struct LoadedMod {
   WasmMod* wasm[kMaxScripts];
   uint8_t* wasm_bytes[kMaxScripts];   // kept for the module's life (wasm3 reads the parsed bytes later)
   char wasm_id[kMaxScripts][41];
+  uint32_t wasm_len[kMaxScripts];
+  PureSet* pure;                  // its pure functions (bh_pure.h; null: none)
 };
 
 static LoadedMod* g_mods[kMaxMods];
@@ -124,6 +132,7 @@ static const char* read_text(ReadResult r) {
 enum ScriptKind { SK_LUA, SK_WASM };
 struct ManifestScript {
   ScriptKind kind;
+  bool nocompile;   // (wasm: a nocompile line names it, so it never runs on the compiled tier)
   char id[41];
 };
 struct Manifest {
@@ -158,7 +167,53 @@ struct Manifest {
     char name[41], tmpl[17];
     int seat;
   } chars[kMaxHostChars];
+  int npure;                              // pure <id> <script> <kind> <default> <export> (§14)
+  PureDecl pure[kMaxPure];
 };
+
+// A pure line's value: <id> <script> <kind> <default> <export>, single spaces or tabs between
+static bool manifest_pure(const char* val, size_t vn, const Manifest* m, PureDecl* d, const char** why) {
+  const char* tok[5];
+  size_t tn[5];
+  size_t p = 0;
+  for (int t = 0; t < 5; t++) {
+    while (p < vn && (val[p] == ' ' || val[p] == '\t')) p++;
+    tok[t] = val + p;
+    while (p < vn && val[p] != ' ' && val[p] != '\t') p++;
+    tn[t] = (size_t)(val + p - tok[t]);
+    if (!tn[t]) return *why = "pure: five words: <id> <script> <kind> <default> <export>", false;
+  }
+  while (p < vn && (val[p] == ' ' || val[p] == '\t')) p++;
+  if (p != vn) return *why = "pure: five words: <id> <script> <kind> <default> <export>", false;
+  memset(d, 0, sizeof *d);
+  if (!id_ok(tok[0], tn[0])) return *why = "pure: a bad id", false;
+  for (int i = 0; i < m->npure; i++)
+    if (strlen(m->pure[i].id) == tn[0] && !memcmp(m->pure[i].id, tok[0], tn[0])) return *why = "pure: id used twice", false;
+  memcpy(d->id, tok[0], tn[0]);
+  int s = 0;
+  while (s < m->n && !(strlen(m->s[s].id) == tn[1] && !memcmp(m->s[s].id, tok[1], tn[1]))) s++;
+  if (!id_ok(tok[1], tn[1]) || s == m->n || m->s[s].kind != SK_WASM) return *why = "pure: no wasm line above names its script", false;
+  memcpy(d->script, tok[1], tn[1]);
+  char kn[24];
+  if (tn[2] >= sizeof kn) return *why = "pure: an unknown kind", false;
+  memcpy(kn, tok[2], tn[2]), kn[tn[2]] = 0;
+  if (!(d->kind = pure_kind(kn))) return *why = "pure: an unknown kind", false;
+  if (tn[3] == 6 && !memcmp(tok[3], "native", 6)) {
+    d->native = true;
+  } else {
+    char num[32], *e = nullptr;
+    if (tn[3] >= sizeof num) return *why = "pure: the default is \"native\" or a number", false;
+    memcpy(num, tok[3], tn[3]), num[tn[3]] = 0;
+    d->def = strtod(num, &e);
+    if (e != num + tn[3] || !(d->def == d->def) || d->def < d->kind->lo || d->def > d->kind->hi)
+      return *why = "pure: the default is \"native\" or a number in its kind's range", false;
+  }
+  bool ok = tn[4] <= 64 && (isalpha((unsigned char)tok[4][0]) || tok[4][0] == '_');
+  for (size_t i = 1; ok && i < tn[4]; i++) ok = isalnum((unsigned char)tok[4][i]) || tok[4][i] == '_';
+  if (!ok) return *why = "pure: a bad export name", false;
+  memcpy(d->exp, tok[4], tn[4]);
+  return true;
+}
 
 // Parses behaviour.txt (text: NUL-terminated, len bytes). why: the refusal, for the log.
 static bool manifest_parse(const char* text, size_t len, int engine_api, Manifest* m, char* why, size_t whyn) {
@@ -293,6 +348,29 @@ static bool manifest_parse(const char* text, size_t len, int engine_api, Manifes
       memcpy(m->data[m->ndata], val, vn);
       m->data[m->ndata][vn] = 0;
       m->ndata++;
+      continue;
+    }
+    if (k == 9 && !memcmp(ln, "nocompile", 9)) {   // nocompile <wasm script id above>
+      int i = 0;
+      while (i < m->n && !(strlen(m->s[i].id) == vn && !memcmp(m->s[i].id, val, vn))) i++;
+      if (!id_ok(val, vn) || i == m->n || m->s[i].kind != SK_WASM) {
+        snprintf(why, whyn, "behaviour.txt line %d: nocompile: no wasm line above names it", line_no);
+        return false;
+      }
+      m->s[i].nocompile = true;
+      continue;
+    }
+    if (k == 4 && !memcmp(ln, "pure", 4)) {   // pure <id> <script> <kind> <default> <export> (§14)
+      const char* e = nullptr;
+      if (m->npure >= kMaxPure) {
+        snprintf(why, whyn, "behaviour.txt: more than %d pure lines", kMaxPure);
+        return false;
+      }
+      if (!manifest_pure(val, vn, m, &m->pure[m->npure], &e)) {
+        snprintf(why, whyn, "behaviour.txt line %d: %s", line_no, e);
+        return false;
+      }
+      m->npure++;
       continue;
     }
     if (k == 3 && !memcmp(ln, "bin", 3)) {
@@ -542,6 +620,17 @@ static bool manifest_parse(const char* text, size_t len, int engine_api, Manifes
       snprintf(why, whyn, "behaviour.txt: enemy %s: %s", m->enemies[i].id, w);
       return false;
     }
+    EnemyOptions& o = m->enemies[i].o;   // (option path: one of this mod's pure lines, of kind shot_path; 15.4)
+    if (o.path[0]) {
+      o.path_fn = -1;
+      for (int j = 0; j < m->npure; j++)
+        if (!strcmp(m->pure[j].id, o.path) && m->pure[j].kind == kPurePath) o.path_fn = (int8_t)j;
+      if (o.path_fn < 0) {
+        snprintf(why, whyn, "behaviour.txt: shot %s: option path: no pure line of kind shot_path has id %s",
+                 m->enemies[i].id, o.path);
+        return false;
+      }
+    }
   }
   if (!m->n) {
     snprintf(why, whyn, "behaviour.txt: no scripts");
@@ -559,6 +648,8 @@ static void loaded_close(LoadedMod* lm) {
   if (!lm) return;
   lm_close(lm->lua);
   lm->lua = nullptr;
+  pure_close(lm->pure);   // (its pools hold copies: before the scripts' bytes go)
+  lm->pure = nullptr;
   for (int i = 0; i < lm->nwasm; i++) {
     wm_close(lm->wasm[i]);
     free(lm->wasm_bytes[i]);
@@ -582,6 +673,7 @@ static void loaded_free(LoadedMod* lm) {
   wclip_clear(0, &lm->mod);   // (bh_weaponclip.h: its players' clips)
   anchor_clear(0, &lm->mod);   // (bh_anchor.h: its anchors)
   isup_clear(0, &lm->mod);   // (bh_inputsup.h: its masks)
+  solid_clear(&lm->mod);   // (bh_solid.h: its solid cells)
   rules_free(lm->mod.rules);
   store_free(lm->mod.store);
   lm->mod.store = nullptr;
@@ -804,6 +896,7 @@ static LoadedMod* load_one_in(const wchar_t* dir, const char* id, uint16_t index
     if (lua_names(buf, len, "strike")) g_wants_strikes.store(true);   // (bh_strike.h: their hooks at boot)
     if (lua_names(buf, len, "guard_box")) g_wants_guard.store(true);
     if (lua_names(buf, len, "nearest_enemy")) g_wants_targets.store(true);
+    if (lua_names(buf, len, "collision_boxes")) g_wants_colview.store(true);   // (bh_debugview.h: colview.h's rows)
     if (lua_names(buf, len, "enemy_boxes") || (lua_names(buf, len, "strike") && lua_names(buf, len, "target")))
       g_wants_boxes.store(true);   // (G3, and G11's strike target: the box table at 823C4C40)
     if (lua_names(buf, len, "body_sprite")) g_wants_body_art.store(true);   // (bh_draw_api.h: the owner-draw hook)
@@ -842,8 +935,9 @@ static LoadedMod* load_one_in(const wchar_t* dir, const char* id, uint16_t index
                                                                        //  names the event in its data: the item hooks)
     int w = lm->nwasm++;
     lm->wasm_bytes[w] = buf;
+    lm->wasm_len[w] = (uint32_t)len;
     snprintf(lm->wasm_id[w], sizeof lm->wasm_id[w], "%s", man.s[i].id);
-    lm->wasm[w] = wm_load(&lm->mod, buf, (uint32_t)len, api_link_wasm, nullptr);
+    lm->wasm[w] = wm_load(&lm->mod, buf, (uint32_t)len, api_link_wasm, nullptr, !man.s[i].nocompile);
     if (!lm->wasm[w] || lm->mod.off.load()) {
       snprintf(why, sizeof why, "%s.wasm refused%s%s", man.s[i].id,
                lm->wasm[w] && lm->wasm[w]->last_error[0] ? ": " : "", lm->wasm[w] ? lm->wasm[w]->last_error : "");
@@ -860,6 +954,18 @@ static LoadedMod* load_one_in(const wchar_t* dir, const char* id, uint16_t index
         ok = false;
       }
     }
+  }
+  if (ok && man.npure) {   // pure functions (§14): after the scripts, their pools and bakes
+    PureScript sc[kMaxScripts];
+    int nsc = 0;
+    for (int w = 0; w < lm->nwasm; w++) {
+      bool may = true;
+      for (int i = 0; i < man.n; i++)
+        if (man.s[i].kind == SK_WASM && !strcmp(man.s[i].id, lm->wasm_id[w])) may = !man.s[i].nocompile;
+      sc[nsc++] = {lm->wasm_id[w], lm->wasm_bytes[w], lm->wasm_len[w], may};
+    }
+    lm->pure = new PureSet();
+    if (!pure_load(lm->mod, *lm->pure, man.pure, man.npure, sc, nsc, false, why, sizeof why)) ok = false;
   }
   if (ok && lm->mod.nchars && !char_check_declared(lm->mod, why, sizeof why)) ok = false;
   if (ok && lm->mod.off.load()) {

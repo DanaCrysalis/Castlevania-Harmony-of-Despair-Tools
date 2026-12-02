@@ -26,6 +26,7 @@
 #include "bh_lua.h"
 #include "bh_wasm.h"
 #include "bh_store_api.h"
+#include "bh_colview.h"   // (the debug view's capture table, namespace bhcv)
 
 namespace bh {
 
@@ -37,6 +38,8 @@ static const int kApiVersion = 1;
 // host characters (bh_character.h, after the events)
 static bool char_filter_match(Mod& m, uint64_t h, const char* name);
 static int char_get_field(lua_State* L, uint64_t h, const char* name, size_t n);
+static int char_field_get(Mod& m, uint64_t h, const char* name, size_t n, double* v, int* ty);   // (WASM get_num)
+static bool char_field_known(Mod& m, const char* name, size_t n);
 static int api_state(lua_State* L);
 static int api_set_state(lua_State* L);
 static int api_character(lua_State* L);
@@ -78,7 +81,8 @@ static bool filter_key_ok(uint8_t ev, const char* k) {
     case EV_REMOVE:
     case EV_DEATH: return !strcmp(k, "kind");
     case EV_CAST:
-    case EV_CAST_PRELOAD: return !strcmp(k, "kind") || !strcmp(k, "index");
+    case EV_CAST_PRELOAD:
+    case EV_CAST_FIRE: return !strcmp(k, "kind") || !strcmp(k, "index");
     case EV_ITEM_USE: return !strcmp(k, "kind") || !strcmp(k, "index") || !strcmp(k, "player") || !strcmp(k, "how");
     case EV_PICKUP: return !strcmp(k, "kind") || !strcmp(k, "index") || !strcmp(k, "player");
     case EV_MENU: return !strcmp(k, "screen");
@@ -244,7 +248,7 @@ static int api_on(lua_State* L) {
         if (!strcmp(lua_tostring(L, -2), "player") &&   // (a player handle, or true: every player's own frame/tick)
             !(lua_type(L, -1) == LUA_TBOOLEAN && lua_toboolean(L, -1)) && !lm_to_handle(L, -1, K_PLAYER))
           return luaL_error(L, "hod.on('%s'): filter player must be a player handle or true", name);
-        if (!strcmp(lua_tostring(L, -2), "kind") && (ev == EV_CAST || ev == EV_CAST_PRELOAD) &&
+        if (!strcmp(lua_tostring(L, -2), "kind") && (ev == EV_CAST || ev == EV_CAST_PRELOAD || ev == EV_CAST_FIRE) &&
             !(fkind = cast_kind_of(L, -1)))
           return luaL_error(L, "hod.on('%s'): filter kind must be 1..11 or a name in hod.cast_kinds", name);
         if (!strcmp(lua_tostring(L, -2), "kind") && item_ev && !(fkind = item_kind_of(L, -1)))
@@ -643,6 +647,8 @@ enum MpSource : uint8_t { MPS_OTHER = 0, MPS_HIT, MPS_CURSE, MPS_ITEM, MPS_HEART
 #include "bh_weaponclip.h"   // (DSS: hod.weapon_clip)
 #include "bh_anchor.h"   // (DSS: hod.anchor)
 #include "bh_inputsup.h"   // (DSS: hod.input.suppress)
+#include "bh_solid.h"   // (Dana's request 1: hod.solid_box, hod.solid_clear, hod.cell)
+#include "bh_debugview.h"   // (the debug view: hod.key, hod.collision_boxes, hod.cells, hod.cell_runs, hod.cell_mask)
 
 // --- the other Lua calls ----------------------------------------------------------------------------------------------
 
@@ -1524,8 +1530,9 @@ static void api_open_lua(lua_State* L) {
                                   {"body_sprite", api_body_sprite},
                                   {"spend_mp", api_spend_mp}, {"restore_mp", api_restore_mp},
                                   {"floor_push", api_floor_push}, {"wall", api_wall},
-                                  {"stage_size", api_stage_size}, {"bytes", api_bytes},
+                                  {"stage_size", api_stage_size}, {"camera", api_camera}, {"bytes", api_bytes},
                                   {"sound", api_sound}, {"sound_bank", api_sound_bank},
+                                  {"music", api_music}, {"music_now", api_music_now}, {"stage", api_stage},
                                   {"strike", api_strike}, {"strike_touched", api_strike_touched},
                                   {"guard_box", api_guard_box}, {"nearest_enemy", api_nearest_enemy},
                                   {"body_history", api_body_history}, {"menu_text", api_menu_text}, {"weapon_clip", api_weapon_clip}, {"anchor", api_anchor}, {"item_text", api_item_text}, {"menu_footer", api_menu_footer},
@@ -1534,7 +1541,10 @@ static void api_open_lua(lua_State* L) {
                                   {"shot_place", api_shot_place}, {"shot_keep", api_shot_keep}, {"spawn_shot", api_spawn_shot},
                                   {"enemy_sprite", api_enemy_sprite}, {"shot_sprite", api_shot_sprite},
                                   {"enemy_boss_start", api_enemy_boss_start}, {"shot_mode", api_shot_mode},
-                                  {"ceiling_push", api_ceiling_push},
+                                  {"ceiling_push", api_ceiling_push}, {"solid_box", api_solid_box},
+                                  {"solid_clear", api_solid_clear}, {"cell", api_cell},
+                                  {"key", api_key}, {"collision_boxes", api_collision_boxes}, {"cells", api_cells},
+                                  {"cell_runs", api_cell_runs}, {"cell_mask", api_cell_mask},
                                   {"has_status", api_has_status}, {"cure_status", api_cure_status},
                                   {"cast_skill", api_cast_skill}, {"soul_orb", api_soul_orb}, {"exists", api_exists},
                                   {"state", api_state}, {"set_state", api_set_state},   // (host characters, v0.23)
@@ -1925,7 +1935,34 @@ m3ApiRawFunction(wapi_shared_del) {
 // fn: a table index. frame/tick callbacks are void(i32 player, f64 dt) (player 0: the global frame), stage_start and
 // stage_end void(). Only in hod_init or inside this module's stage_start handlers (those last until stage_end);
 // order -1000000..1000000; 64 registrations per mod with its Lua ones. Other events: not for WASM in this build (a
-// trap, as is any refusal: registration errors are fatal for WASM).
+// trap, as is any refusal: registration errors are fatal for WASM). The answered events (hurt, attack, mp_gain,
+// mastery, input) give their answer through hod.answer inside the handler (parity stage 5); net handlers come from
+// net_on (hod.net.on's form).
+// One registration (on / net_on): nullptr, or the trap's message (logged details first)
+static const char* wasm_on_add(WasmMod* wm, uint8_t ev, const char* ev_name, const char* sig, int32_t fn, int32_t order,
+                               uint16_t net_tag) {
+  if (order < -1000000 || order > 1000000) return "hod.on: order must be from -1000000 to 1000000";
+  IM3Function f = nullptr;
+  if (fn < 0 || m3_GetTableFunction(&f, wm->module, (uint32_t)fn) || !f) return "hod.on: no function at that table index";
+  bool ok = (sig[0] == 'v' ? m3_GetRetCount(f) == 0 : m3_GetRetCount(f) == 1 && m3_GetRetType(f, 0) == c_m3Type_i32);
+  uint32_t argc = (uint32_t)strlen(sig) - 3;
+  ok = ok && m3_GetArgCount(f) == argc;
+  for (uint32_t i = 0; ok && i < argc; i++)
+    ok = m3_GetArgType(f, i) == (sig[2 + i] == 'F' ? c_m3Type_f64 : c_m3Type_i32);
+  if (!ok) {
+    mod_log(*wm->mod, "hod.on: a %s handler must be %s", ev_name, sig);
+    return "hod.on: the handler's signature doesn't fit the event";
+  }
+  if (wm->nhandlers >= kMaxWasmHandlers || wm->mod->nhandlers >= kMaxHandlers) return "hod.on: more than 64 handlers";
+  int at = wm->nhandlers;
+  while (at > 0 && wm->handlers[at - 1].order > order) at--;   // (stable: equal orders keep their seq order)
+  memmove(&wm->handlers[at + 1], &wm->handlers[at], sizeof(WasmHandler) * (size_t)(wm->nhandlers - at));
+  wm->handlers[at] = {ev, !wm->mod->loading, order, wm->mod->reg_seq++, f, net_tag};
+  wm->event_mask |= 1ull << ev;
+  wm->nhandlers++;
+  wm->mod->nhandlers++;
+  return nullptr;
+}
 m3ApiRawFunction(wapi_on) {
   m3ApiReturnType(int32_t);
   m3ApiGetArgMem(const char*, name);
@@ -1948,36 +1985,69 @@ m3ApiRawFunction(wapi_on) {
   } kSigs[] = {{EV_FRAME, "v(iF)"},   {EV_TICK, "v(iF)"},          {EV_BEFORE_UPDATE, "v(iF)"}, {EV_AFTER_UPDATE, "v(iF)"},
                {EV_STAGE_START, "v()"}, {EV_STAGE_END, "v()"},      {EV_EQUIP, "v(iii)"},       {EV_ANIM, "v(iiii)"},
                {EV_MENU, "v(ii)"},     {EV_CAST, "i(iiii)"},        {EV_CAST_PRELOAD, "i(iii)"},
-               {EV_STORE, "v(i)"},     {EV_ITEM_USE, "i(iiii)"},    {EV_PICKUP, "i(iiiFFi)"}};
+               {EV_STORE, "v(i)"},     {EV_ITEM_USE, "i(iiii)"},    {EV_PICKUP, "i(iiiFFi)"},
+               {EV_CAST_FIRE, "v(iiiiFFi)"},
+               {EV_THINK, "v(iF)"},     {EV_DYING, "i(i)"},          {EV_SHOT_THINK, "v(iF)"},   // (parity stage 3)
+               {EV_SPAWN, "v(i)"},      {EV_REMOVE, "v(i)"},         {EV_DEATH, "v(i)"},          {EV_REVIVE, "v(i)"},
+               {EV_HIT, "v(iiFi)"},     {EV_CHARACTER_SPAWN, "v(i)"}, {EV_STATE_ENTER, "v(ii)"},
+               {EV_STATE_EXIT, "v(ii)"}, {EV_LAND, "v(i)"},          {EV_DISPLAY, "v(iiii)"},     // (stage 4)
+               {EV_HURT, "v(iiFiii)"},  {EV_ATTACK, "v(ii)"},       {EV_MP_GAIN, "v(iFi)"},      {EV_MASTERY, "v(iiii)"},
+               {EV_INPUT, "v(iiii)"},   {EV_DRAW_BODY, "v(iii)"}};   // (stage 5)
   const char* sig = nullptr;
   for (const auto& s : kSigs)
     if (s.ev == ev) sig = s.sig;
   if (!sig)
     m3ApiTrap("hod.on: WebAssembly takes frame, tick, before_update, after_update, stage_start, stage_end, equip, anim, "
-              "menu, cast, cast_preload, store, item_use and pickup in this engine build");
-  if (order < -1000000 || order > 1000000) m3ApiTrap("hod.on: order must be from -1000000 to 1000000");
-  IM3Function f = nullptr;
-  if (fn < 0 || m3_GetTableFunction(&f, wm->module, (uint32_t)fn) || !f) m3ApiTrap("hod.on: no function at that table index");
-  bool ok = (sig[0] == 'v' ? m3_GetRetCount(f) == 0 : m3_GetRetCount(f) == 1 && m3_GetRetType(f, 0) == c_m3Type_i32);
-  uint32_t argc = (uint32_t)strlen(sig) - 3;
-  ok = ok && m3_GetArgCount(f) == argc;
-  for (uint32_t i = 0; ok && i < argc; i++)
-    ok = m3_GetArgType(f, i) == (sig[2 + i] == 'F' ? c_m3Type_f64 : c_m3Type_i32);
-  if (!ok) {
-    char m[96];
-    snprintf(m, sizeof m, "hod.on: a %s handler must be %s", ev_name, sig);
-    mod_log(*wm->mod, "%s", m);
-    m3ApiTrap("hod.on: the handler's signature doesn't fit the event");
-  }
-  if (wm->nhandlers >= kMaxWasmHandlers || wm->mod->nhandlers >= kMaxHandlers) m3ApiTrap("hod.on: more than 64 handlers");
-  int at = wm->nhandlers;
-  while (at > 0 && wm->handlers[at - 1].order > order) at--;   // (stable: equal orders keep their seq order)
-  memmove(&wm->handlers[at + 1], &wm->handlers[at], sizeof(WasmHandler) * (size_t)(wm->nhandlers - at));
-  wm->handlers[at] = {ev, !wm->mod->loading, order, wm->mod->reg_seq++, f};
-  wm->event_mask |= 1ull << ev;
-  wm->nhandlers++;
-  wm->mod->nhandlers++;
+              "menu, cast, cast_preload, cast_fire, store, item_use, pickup, think, dying, shot_think, spawn, remove, death, "
+              "revive, hit, character_spawn, state_enter, state_exit, land, display, hurt, attack, mp_gain, mastery, input "
+              "and draw_body in this engine build (net: net_on)");
+  // (the Lua hod.on's refusals, the same rules)
+  if ((ev == EV_STATE_ENTER || ev == EV_STATE_EXIT) && !wm->mod->nchars)
+    m3ApiTrap("hod.on: state hooks are in this engine build for a mod's host characters only");
+  if ((ev == EV_THINK || ev == EV_DYING) && !enemy_mod_has_any(wm->mod->index))
+    m3ApiTrap("hod.on: this mod declares no enemies (behaviour.txt enemy lines)");
+  if (ev == EV_SHOT_THINK && !enemy_mod_has_any(wm->mod->index, true))
+    m3ApiTrap("hod.on: this mod declares no shots (behaviour.txt shot lines)");
+  if (ev == EV_DRAW_BODY && !wm->mod->loading)   // (its draw hooks are installed at boot only for mods that use it)
+    m3ApiTrap("hod.on: draw_body only in hod_init");
+  if (const char* e = wasm_on_add(wm, ev, ev_name, sig, fn, order, 0)) m3ApiTrap(e);
   m3ApiReturn(1);
+}
+// net_on(name_ptr, len, fn, order) -> i32: hod.net.on's form. fn void(i32 sender, i32 value): the mod's own messages of
+// that name (bh_net.h's tags; ev_wasm_run checks them), as the Lua handlers' net filter
+m3ApiRawFunction(wapi_net_on) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArgMem(const char*, name);
+  m3ApiGetArg(int32_t, len);
+  m3ApiGetArg(int32_t, fn);
+  m3ApiGetArg(int32_t, order);
+  if (len < 1 || len > 40) m3ApiTrap("hod.net_on: the name must be [a-z0-9_-], 1-40 characters");
+  m3ApiCheckMem(name, (size_t)len);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (!wm->mod->loading && !wm->reg_open) m3ApiTrap("hod.net_on: only in hod_init or in stage_start");
+  if (!net_name_ok(name, (size_t)len)) m3ApiTrap("hod.net_on: the name must be [a-z0-9_-], 1-40 characters");
+  if (const char* e = wasm_on_add(wm, EV_NET, "net", "v(ii)", fn, order, (uint16_t)net_name_tag(name, (size_t)len)))
+    m3ApiTrap(e);
+  m3ApiReturn(1);
+}
+// answer(key_ptr, len, f64 value) -> i32: an answered event's answer, the Lua table's fields one call each (hurt:
+// amount, cancel, strip_status, absorb; attack: add_elements, scale, cancel; mp_gain: amount; mastery: points; input:
+// buttons, pressed, released, consume; masks as numbers, booleans 0 / 1). Only inside such a handler; taken when the
+// handler ends cleanly. 1 taken, 0 a value the event ignores (as Lua's), a key the event lacks traps.
+m3ApiRawFunction(wapi_answer) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArgMem(const char*, key);
+  m3ApiGetArg(int32_t, len);
+  m3ApiGetArg(double, v);
+  if (len < 1 || len > 32) m3ApiTrap("hod.answer: a key of 1-32 bytes");
+  m3ApiCheckMem(key, (size_t)len);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (!wm->ans_fn || !wm->ans_st)
+    m3ApiTrap("hod.answer: only inside a hurt, attack, mp_gain, mastery or input handler");
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  int r = wm->ans_fn(wm->ans_st, key, (size_t)len, v, (int)wm->mod->index);
+  if (r < 0) m3ApiTrap("hod.answer: not an answer of this event");
+  m3ApiReturn(r);
 }
 
 // --- WASM debugging: debug_on() -> i32; debug_assert(i32 cond, ptr, len): in debug mode a false cond traps with the
@@ -2027,6 +2097,7 @@ static bool api_link_wasm(WasmMod* wm, void*) {
                               {"rule_uses", "i(i)", &wapi_rule_uses},
                               {"body_override", "i(iii*i)", &wapi_body_override},
                               {"body_override_palette", "i(iii*i*i)", &wapi_body_override_palette},
+                              {"body_override_tint", "i(iii*i*i*iF)", &wapi_body_override_tint},
                               {"get_num", "F(i*i)", &wapi_get_num},     {"heal", "i(iF)", &wapi_heal},
                               {"add_mastery", "i(iiii)", &wapi_add_mastery}, {"equip", "i(iii)", &wapi_equip},
                               {"drain_hp", "i(iF)", &wapi_drain_hp}, {"clear_enemy_shots", "i(iiii)", &wapi_clear_enemy_shots},
@@ -2041,8 +2112,11 @@ static bool api_link_wasm(WasmMod* wm, void*) {
                               {"players", "i(*i)", &wapi_players},     {"spend_mp", "i(iF)", &wapi_spend_mp},
                               {"restore_mp", "i(iF)", &wapi_restore_mp}, {"floor_push", "F(FF)", &wapi_floor_push},
                               {"wall", "i(FF)", &wapi_wall},           {"stage_size", "i(*)", &wapi_stage_size},
+                              {"camera", "i(*)", &wapi_camera},
                               {"bytes_len", "i(*i)", &wapi_bytes_len}, {"bytes_read", "i(*ii*i)", &wapi_bytes_read},
                               {"sound", "i(*iFF)", &wapi_sound}, {"sound_bank", "i(*i*i)", &wapi_sound_bank},
+                              {"music", "i(*i)", &wapi_music}, {"music_now", "i(*i)", &wapi_music_now},
+                              {"stage", "i(*i)", &wapi_stage},
                               {"net_send", "i(i*ii)", &wapi_net_send}, {"strike", "i(iFFFFFiFiFi)", &wapi_strike},
                               {"strike_touched", "i(i)", &wapi_strike_touched},
                               {"guard_box", "i(i*)", &wapi_guard_box}, {"nearest_enemy", "i(FFF*)", &wapi_nearest_enemy},
@@ -2053,6 +2127,28 @@ static bool api_link_wasm(WasmMod* wm, void*) {
                               {"anchor", "i(iFFF)", &wapi_anchor},
                               {"item_text", "i(ii)", &wapi_item_text}, {"menu_footer", "i(iii)", &wapi_menu_footer},
                               {"input_suppress", "i(iii)", &wapi_input_suppress},
+                              {"solid_box", "i(iFFFFi)", &wapi_solid_box}, {"solid_clear", "i(iFFFF)", &wapi_solid_clear},
+                              {"cell", "i(FF)", &wapi_cell},
+                              {"ceiling_push", "F(FF)", &wapi_ceiling_push},   // (Lua/WASM parity, 2026-12-03)
+                              {"key", "i(*i)", &wapi_key}, {"collision_boxes", "i(*i)", &wapi_collision_boxes},
+                              {"cells", "i(FFFF*i*)", &wapi_cells}, {"cell_runs", "i(FFFF**i)", &wapi_cell_runs},
+                              {"cell_mask", "i(FF*)", &wapi_cell_mask},
+                              // (parity stage 2: the host-character calls; get_num reads host fields too)
+                              {"set", "i(i*iF)", &wapi_char_set}, {"character", "i(i*i)", &wapi_character},
+                              {"grounded", "i(i)", &wapi_grounded}, {"native_off", "i(i*ii)", &wapi_native_off},
+                              {"motion_map", "i(i*i)", &wapi_motion_map},
+                              {"mute_native_voice", "i(ii)", &wapi_mute_native_voice},
+                              // (parity stage 3: the mod's own enemies and shots)
+                              {"enemy_move", "i(iFF)", &wapi_enemy_move}, {"enemy_kill", "i(i)", &wapi_enemy_kill},
+                              {"enemy_boss_start", "i(i)", &wapi_enemy_boss_start},
+                              {"enemy_shot", "i(iiiFFFii)", &wapi_enemy_shot},
+                              {"enemy_sprite", "i(iiiiii)", &wapi_enemy_sprite},
+                              {"shot_move", "i(iFF)", &wapi_shot_move}, {"shot_place", "i(iFF)", &wapi_shot_place},
+                              {"shot_end", "i(ii)", &wapi_shot_end}, {"shot_mode", "i(ii)", &wapi_shot_mode},
+                              {"shot_keep", "i(ii)", &wapi_shot_keep},
+                              {"shot_sprite", "i(iiiiiFFF)", &wapi_shot_sprite},
+                              {"spawn_shot", "i(iiiFFii)", &wapi_spawn_shot}, {"shot_owner", "i(i)", &wapi_shot_owner},
+                              {"decl_id", "i(i*i)", &wapi_decl_id}, {"kind", "i(i)", &wapi_kind}, {"net_on", "i(*iii)", &wapi_net_on}, {"answer", "i(*iF)", &wapi_answer},
                               {"enemy_boxes", "i(FFFFi*i)", &wapi_enemy_boxes}, {"owned", "i(iii)", &wapi_owned},
                               {"has_status", "i(ii)", &wapi_has_status}, {"cure_status", "i(ii)", &wapi_cure_status},
                               {"cast_skill", "i(iiiiFFi)", &wapi_cast_skill}, {"soul_orb", "i(iiFF)", &wapi_soul_orb},
@@ -2070,12 +2166,14 @@ static bool api_link_wasm(WasmMod* wm, void*) {
   g_wasm_imps = kImps, g_wasm_nimps = (int)(sizeof kImps / sizeof kImps[0]);   // (the AOT tier's table, bh_wasm.h)
   for (const WasmImport& i : kImps) {
     M3Result r = m3_LinkRawFunction(wm->module, "hod", i.name, i.sig, i.fn);
-    if (!r && (i.fn == &wapi_body_override || i.fn == &wapi_body_override_palette)) wm->mod->rules.wants_body = true;   // (it imports it: the draw hooks)
+    if (!r && (i.fn == &wapi_body_override || i.fn == &wapi_body_override_palette || i.fn == &wapi_body_override_tint))
+      wm->mod->rules.wants_body = true;   // (it imports it: the draw hooks)
     if (!r && i.fn == &wapi_strike) g_wants_strikes.store(true);   // (the strike thunks and the collision lock)
     if (!r && i.fn == &wapi_guard_box) g_wants_guard.store(true);
     if (!r && i.fn == &wapi_nearest_enemy) g_wants_targets.store(true);
     if (!r && i.fn == &wapi_strike_target) g_wants_strikes.store(true), g_wants_boxes.store(true);   // (G11)
     if (!r && i.fn == &wapi_enemy_boxes) g_wants_boxes.store(true);   // (G3: the box table at 823C4C40)
+    if (!r && i.fn == &wapi_collision_boxes) g_wants_colview.store(true);   // (the capture rows at boot, as Lua's)
     if (!r && i.fn == &wapi_body_history) g_wants_history.store(true);   // (G6: the player updates record)
     if (!r && i.fn == &wapi_weapon_clip) g_wants_wclip.store(true);   // (the clip hooks at boot)
     if (!r && i.fn == &wapi_body_sprite) g_wants_body_art.store(true);   // (the owner-draw hook without a sprite file)

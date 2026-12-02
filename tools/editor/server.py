@@ -129,6 +129,10 @@ def export_chapter(project, folder=CHAPTERS, warnings=None):
             # (custom collision shapes: the stage's table [{room, code, mod, shape}], spec v0.28 C; none for a level
             # whose shapes are only the six default ones, as before)
             **({"collision_shapes": r["collision_shapes"]} if r.get("collision_shapes") else {}),
+            # (places that change the music as a player walks in: the Music zones game mod, hodlib/musiczones.py)
+            **({"music_zones": r["music_zones"]} if r.get("music_zones") else {}),
+            # (Target tags and enemies that must be beaten, by placement: the boss_rules kind, hodlib/bossrules.py)
+            **({"boss_rules": r["boss_rules"]} if r.get("boss_rules") else {}),
             "made_with": version.made_with(version.EDITOR, level_format=sharepack._level_format(project))}, extra_files=extra)
         return out
     finally:
@@ -185,6 +189,12 @@ def play_shape_mods(stage):
         if off:
             notes.append("Switched on for this Play only (the level's collision shapes or hidden mirrors need %s; the "
                          "Mod Loader's list is unchanged)" % ", ".join(titles[i] for i in off))
+        from hodlib import musiczones   # (music zones: the Music zones game mod plays them)
+        mz = musiczones.MOD_ID
+        if musiczones.project_zones(copy) and mz in titles and not (saved.get(mz) or {}).get("enabled") and mz not in off:
+            off.append(mz)
+            notes.append("Switched on for this Play only (the level's music zones need %s; the Mod Loader's list is "
+                         "unchanged)" % titles[mz])
         custom = [r for r in rows if not (r["mod"] == build_package.ELEF_UUID and build_package.LEGACY_SHAPES.get(r["code"]) == r["shape"])]
         if custom and not kinds_ok:
             notes.append("This tools' HoD proxy can't run engine kinds yet: the level's custom collision shapes (other than "
@@ -402,8 +412,8 @@ def game_mods(added=False):
 
 def collision_shape_catalogue():
     """The custom collision shapes the editor's Collision list offers (spec v0.28 C): [{"uuid", "id", "title", "on",
-    "builtin", "shapes": [{"id", "name", "kind", "water", "mask": 16 strings, "default_code"}]}] over the tools' own
-    and the player's game mods, checked by hodlib.kinds (a mod whose shapes fail its checks is left out: the Mod Loader
+    "builtin", "shapes": [{"id", "name", "kind", "water", "mask": 16 strings (or "pure": its cell_height function's
+    id), "default_code"}]}] over the tools' own and the player's game mods, checked by hodlib.kinds (a mod whose shapes fail its checks is left out: the Mod Loader
     says why). Enhanced Level Editor Features' six are its shapes while its file doesn't list them yet."""
     from hodlib import kinds
     mods, info = [], {}
@@ -436,8 +446,9 @@ def collision_shape_catalogue():
         out.append({"uuid": c["mod_uuid"], "id": c["mod_id"], "title": c["title"], "builtin": bool(i.get("builtin")),
                     "on": bool(i.get("on")),
                     "shapes": [{"id": s["id"], "name": s["name"], "kind": s["kind"], "water": s["water"],
-                                "mask": kinds.mask_picture(s["mask"]), "default_code": s["default_code"]}
-                               for s in c["shapes"]]})
+                                "default_code": s["default_code"],
+                                **({"pure": s["pure"]} if s["mask"] is None else {"mask": kinds.mask_picture(s["mask"])})}
+                               for s in c["shapes"]]})   # (pure: made by that cell_height function at the start, §17)
     return out
 
 
@@ -518,12 +529,18 @@ def play_package(project):
     if not customenemies.placed_ids(project):
         return chapterpack.EDITOR_PACKAGE
     used = library.package_drive_folders()
-    for n in sorted(customenemies.SAFE_PACKAGES):   # (from 9 up: the mod loader gives levels 20 first)
+    placed = customenemies.placed_ids(project)   # (the build makes only these: their names, short ones fit fewer)
+    fit = set(customenemies.packages_for([e for e in project.get("custom_enemies") or []
+                                          if isinstance(e, dict) and e.get("id") in placed]))
+    for n in sorted(fit):   # (from 9 up: the mod loader gives levels 20 first)
         folder = used.get(n)
         if not folder or build_package._installed_project(folder).get("id") == chapterpack.EDITOR_TEST_ID:
             return n
+    if not fit:
+        raise ValueError("this level's custom enemies cannot all get a game name (too many copies of one enemy)")
     raise ValueError("custom enemies need one of the packages %s free for Play, and all are in use: take a level "
-                     "out in the mod loader" % ", ".join(map(str, sorted(customenemies.SAFE_PACKAGES))))
+                     "out in the mod loader" % (customenemies.packages_text() if len(fit) == len(customenemies.SAFE_PACKAGES)
+                                                else ", ".join(map(str, sorted(fit)))))
 
 
 def _same_level(a, a_name, b, b_name):
@@ -1269,7 +1286,9 @@ def build_index():
     index["hod_proxy"] = {"built": os.path.exists(enemyproxy.PROXY),
                           "game": bool(enemyproxy.runtime_of(library.PATHS.get("exe"))[1])}
     index["custom_enemy_limits"] = {"per_level": customenemies.MAX_ENEMIES, "per_base": customenemies.MAX_PER_BASE,
-                                    "packages": sorted(customenemies.SAFE_PACKAGES), "elements": customenemies.ELEMENTS}
+                                    "packages": sorted(customenemies.SAFE_PACKAGES), "elements": customenemies.ELEMENTS,
+                                    "packages_text": customenemies.packages_text(),
+                                    "kill_count_packages": customenemies.KILL_COUNT_PACKAGES}
     portraits = os.path.join(LIB, "portraits", "index.json")
     index["portraits"] = json.load(open(portraits)) if os.path.exists(portraits) else {}
     # (the object memory sizes of the Bigger sound and object memory game mod: the level check names the size a busy
@@ -1758,7 +1777,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 hit = np.frombuffer(base64.b64decode(req["hit"]), "<u2")
                 if hit.size != w * h:
                     return self.send_json({"error": "collision layer size mismatch"}, 400)
-                img, marker, boxes, grid = build_package.minimap_image(hit, w, h, int(req.get("boss_room") or 0))
+                img, marker, boxes, grid = build_package.minimap_image(hit, w, h, int(req.get("boss_room") or 0),
+                                                                           build_package.more_boss_rooms(req.get("boss_rooms_more")))
                 buf = io.BytesIO()
                 img.save(buf, "PNG")
                 return self.send_json({"png": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode(),

@@ -73,6 +73,7 @@ struct WasmHandler {   // one `on` registration (bh_api.h): sorted by (order, se
   int32_t order;
   uint32_t seq;        // the mod's registration order (Mod::reg_seq)
   void* fn;            // IM3Function from the module's table
+  uint16_t net_tag;    // net (net_on): the message name's tag; 0 other events
 };
 
 struct WasmMod {
@@ -90,6 +91,10 @@ struct WasmMod {
   bool reg_open;         // a stage_start handler of this module runs: `on` is open
   uint64_t event_mask;   // the events it has handlers for (a racy read: hooks' fast path)
   uint8_t cur_event;     // the event whose handler runs (bh_events.h ev_wasm_run), 0 none (hod.store_flush)
+  // an answered event's handler runs (bh_events.h ev_block / ev_input): hod.answer's target, a copy of the event's
+  // state taken only when the handler ends cleanly. ans_fn: -1 not a key of the event, 0 ignored, 1 taken
+  int (*ans_fn)(void* st, const char* key, size_t n, double v, int mod);
+  void* ans_st;
 #if HOD_WASM_AOT         // (the dev AOT tier, bh_wasm_aot.h: set when this module runs there)
   void* aot_module;      // wasm_module_t
   void* aot_inst;        // wasm_module_inst_t
@@ -213,7 +218,9 @@ namespace bh {
 
 // Parses, links (link: the caller's import binder, run before compiling), compiles every function and instantiates.
 // The initial pages count toward the mod's 16 MB; a module past it is refused (v0.16).
-static WasmMod* wm_load(Mod* mod, const uint8_t* bytes, uint32_t len, bool (*link)(WasmMod*, void*), void* ud) {
+// aot: false keeps the module on wasm3 (its manifest's "compile": "never", a nocompile line: WASM_LOADTIME_COMPILE.md §13)
+static WasmMod* wm_load(Mod* mod, const uint8_t* bytes, uint32_t len, bool (*link)(WasmMod*, void*), void* ud,
+                        bool aot = true) {
   bh_wasm_time_check = wm_time_check;
   WasmMod* wm = (WasmMod*)calloc(1, sizeof(WasmMod));
   if (!wm) return nullptr;
@@ -248,8 +255,11 @@ static WasmMod* wm_load(Mod* mod, const uint8_t* bytes, uint32_t len, bool (*lin
     wm_fail_closed(wm, "WebAssembly module refused");
   }
 #if HOD_WASM_AOT
-  if (!why && link) wm_aot_attach(wm, bytes, len);   // (the dev AOT tier when its flag names a matching .aot; never
+  if (!why && link && !aot) mod_log(*mod, "AOT: compile never (its manifest): runs on wasm3");
+  if (!why && link && aot) wm_aot_attach(wm, bytes, len);   // (the dev AOT tier when its flag names a matching .aot; never
                                                       //  the engine's self-check module, loaded with no binder)
+#else
+  (void)aot;
 #endif
   return wm;
 }

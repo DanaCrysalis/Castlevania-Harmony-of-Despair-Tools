@@ -1109,12 +1109,40 @@ def _kept(hm):
     # game mod's other proxy feature: <feature>.keep, written and removed by the Mod Loader)
 
 
-def prepare_fastplay(exe, market):
+def proxy_md5(path):
+    """MD5 (hex) of a proxy file, or None when it can't be read (for the log line saying which proxy the game loads)."""
+    import hashlib
+    try:
+        with open(path, "rb") as f:
+            return hashlib.md5(f.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def prepare_fastplay(exe, market, proxy=None, keep_proxy=False):
     """Before Play starts the game: the proxy in place (kept from now on: hodmods/fastplay.keep) and a one-start request
     hodmods/fastplay.json. Returns the nonce Play passes as HOD_FASTPLAY, or None (no proxy, or hodmods/fastplay.off:
-    Play goes the slow way). The keep file is never left behind when the proxy could not be placed."""
-    if not runtime_of(exe)[1] or not os.path.exists(PROXY):
+    Play goes the slow way). The keep file is never left behind when the proxy could not be placed.
+    Which proxy: tools/bin/hodproxy/dxgi.dll as always; `proxy` (a file): that one is placed instead (a test build);
+    keep_proxy: the game folder's own dxgi.dll stays when it is the HoD proxy, whichever build (a tester's copy), and
+    is placed from tools/bin only when there is none. The default is unchanged: a different build next to the game is
+    replaced (a tools update reaches the player's game through Play)."""
+    global PROXY
+    if proxy and not (os.path.isfile(proxy) and is_ours(proxy)):
+        raise SyncError("--proxy %s is not a HoD proxy build (no such file, or it lacks the proxy's mark)" % proxy)
+    if keep_proxy and not proxy:
+        dxgi = os.path.join(os.path.dirname(exe), "dxgi.dll") if exe else None
+        if dxgi and os.path.exists(dxgi) and is_ours(dxgi):
+            proxy = dxgi   # (sync then finds it "current": nothing is copied over it)
+    if not runtime_of(exe)[1] or not os.path.exists(proxy or PROXY):
         return None
+    if proxy and os.path.abspath(proxy) != os.path.abspath(PROXY):
+        saved = PROXY
+        PROXY = proxy   # (sync and its checks read this module's PROXY: this start only, put back below)
+        try:
+            return prepare_fastplay(exe, market)
+        finally:
+            PROXY = saved
     hm = os.path.join(os.path.dirname(exe), FOLDER)
     if os.path.exists(os.path.join(hm, OFF)):
         return None

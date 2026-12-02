@@ -1,0 +1,153 @@
+"""Boss rules: a level's Target tags at the stage start and the enemies that must all be beaten before it clears.
+
+Research and design: docs/research/MULTI_BOSS.md. The game has one boss slot (the first boss-flagged enemy placed): it
+gets the intro's one Target tag and its defeat clears the stage. The HoD proxy's engine kind boss_rules (hub feature
+"boss-rules", tools/hodproxy/bossrules.h) changes that for the placements a level marks:
+
+- "boss_tag": true on an enemy placement: the intro pans to it with a Target tag (in placement order). A tagged
+  placement that is not required is a decoy.
+- "boss_need": true: the stage clears only once every such placement is beaten (any order; the boss chest comes then).
+
+Any placement can carry them: a stock boss, a copy or clone, an enemy made from scratch, a normal enemy. The placement
+keeps them in the level (the editor's project, Play's editor_project.json); a chapter carries the rows as "boss_rules"
+in its manifest / mod.json: [{"kind": "tag"|"need", "x", "y", "name", "layer"?}] (x, y as the stage file's enemy record
+holds them; "layer" "normal" or "hard" when the row is for one difficulty only, none for both; name "*" for an enemy
+made from scratch, whose record name is given at install: the row then matches by position). A level with rows needs Enhanced Level Editor Features (MOD_ID), which turns the engine kinds on; at each Start
+the Mod Loader writes HOD_FEATURE_DATA\\kinds\\boss_rules.txt from the installed chapters (text()).
+"""
+import json
+import os
+import re
+
+MOD_ID = "collision-shapes"   # (Enhanced Level Editor Features: its engine kinds; the proxy row "boss-rules")
+HUB_ID = "boss-rules"
+FILE = "boss_rules.txt"
+MAX_ROWS = 256                # (the proxy's table, all stages together)
+NAME_RE = re.compile(r"^[\x21-\x7e]{1,16}\Z")   # (an enemy record's 16-byte name, no spaces; "*" any name)
+LAYERS = {"normal": ":n", "hard": ":h"}   # (a row for one difficulty: the kind file's kind suffix)
+STAGE_RE = re.compile(r"^[A-Za-z0-9_]{1,31}\Z")
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def clean_rows(v):
+    """Rows cleaned: [{"kind", "x", "y", "name", "layer"?}], each once, at most MAX_ROWS; bad rows left out."""
+    out, seen = [], set()
+    for r in v if isinstance(v, list) else []:
+        if not isinstance(r, dict) or r.get("kind") not in ("tag", "need") or not NAME_RE.match(str(r.get("name") or "")):
+            continue
+        if not (_int(r.get("x")) and _int(r.get("y")) and 0 <= r["x"] <= 0xFFFF and 0 <= r["y"] <= 0xFFFF):
+            continue
+        layer = r.get("layer")
+        if layer is not None and layer not in LAYERS:
+            continue
+        k = (r["kind"], r["x"], r["y"], r["name"], layer)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(dict({"kind": r["kind"], "x": r["x"], "y": r["y"], "name": r["name"]}, **({"layer": layer} if layer else {})))
+        if len(out) >= MAX_ROWS:
+            break
+    return out
+
+
+def _layer_rows(layer):
+    rows = []
+    for e in (layer or {}).get("enemies") or [] if isinstance(layer, dict) else []:
+        if not isinstance(e, dict):
+            continue
+        name = e.get("name")
+        if isinstance(name, str) and name.startswith("@"):   # (made from scratch: named at install, matched by position)
+            name = "*"
+        for flag, kind in (("boss_tag", "tag"), ("boss_need", "need")):
+            if e.get(flag) is True:
+                rows.append({"kind": kind, "x": e.get("x"), "y": e.get("y"), "name": name})
+    return clean_rows(rows)
+
+
+def project_rows(project):
+    """A level project's rows from its placements' boss_tag / boss_need. Each difficulty plays its own layer (Hard with
+    no placements plays Normal's, as the build writes it): a row flagged the same in both is for both, the others
+    carry their "layer" (Normal's first; tags keep that order)."""
+    if not isinstance(project, dict):
+        return []
+    normal = _layer_rows(project.get("normal"))
+    hard = _layer_rows(project.get("hard") or project.get("normal"))
+    rows = [r if r in hard else dict(r, layer="normal") for r in normal]
+    rows += [dict(r, layer="hard") for r in hard if r not in normal]
+    return clean_rows(rows)
+
+
+def gated_needs(project):
+    """Errors: a "must be beaten" placement gated to one kind of session (y bit 0x4000 = co-op only, 0x8000 = solo
+    only; both bits = always). It never spawns in the other kind, so its row is never recorded and the stage there never
+    clears. build_package refuses such a level (the proxy can't tell solo from co-op yet)."""
+    out = []
+    for layer in ("normal", "hard"):
+        for e in ((project.get(layer) or {}).get("enemies") or []):
+            if isinstance(e, dict) and e.get("boss_need") and _int(e.get("y")) and (e["y"] & 0xC000) in (0x4000, 0x8000):
+                out.append("%s at (%s, %s) must be beaten but is placed only in %s: the stage would never clear in %s"
+                           % (e.get("name"), e.get("x"), e.get("y") & 0x3FFF,
+                              *(("co-op", "solo") if e["y"] & 0xC000 == 0x4000 else ("solo", "co-op"))))
+    return out
+
+
+def problems(project):
+    """The level check's lines for the flags: a required placement the game places only in solo or only in co-op
+    (gated_needs), and required enemies with no boss chest (treasureBox style 4) to open."""
+    out = []
+    rows = project_rows(project)
+    if not rows:
+        return out
+    out += gated_needs(project)
+    if any(r["kind"] == "need" for r in rows):
+        chest = any(isinstance(g, dict) and g.get("name") == "treasureBox" and str(g.get("params") or "")[:8] == "00000004"
+                    for layer in ("normal", "hard") for g in ((project.get(layer) or {}).get("gimmicks") or []))
+        if not chest:
+            out.append("enemies must be beaten to clear the stage, but the level has no boss chest (a treasureBox of "
+                       "style 4): nothing comes when they die")
+    return out
+
+
+def rows_from_content(content_dir):
+    """{stage name: rows} for the installed packages in content_dir: chapters installed by the Mod Loader (HoDMod_NN,
+    mod.json "boss_rules") and the level editor's installs and Play copies (HoDEditor_NN, editor_project.json)."""
+    from .stagetime import _stage_of
+    out = {}
+    try:
+        names = sorted(os.listdir(content_dir)) if content_dir and os.path.isdir(content_dir) else []
+    except OSError:
+        names = []
+    for d in names:
+        full = os.path.join(content_dir, d)
+        if d.endswith(".old") or not os.path.isdir(full):
+            continue
+        rows = []
+        try:
+            if d.startswith("HoDMod_"):
+                with open(os.path.join(full, "mod.json"), encoding="utf-8") as f:
+                    rows = clean_rows(json.load(f).get("boss_rules"))
+            elif d.startswith("HoDEditor_"):
+                with open(os.path.join(full, "editor_project.json"), encoding="utf-8") as f:
+                    rows = project_rows(json.load(f))
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+            rows = []
+        if rows:
+            stage = _stage_of(full)
+            if stage and STAGE_RE.match(stage):
+                out[stage] = rows
+    return out
+
+
+def text(stage_rows):
+    """The kind file's text for {stage: rows}, or "" with no rows (at most MAX_ROWS in all: the rest left out)."""
+    lines, n = ["kinds 1"], 0
+    for stage in sorted(stage_rows):
+        for r in clean_rows(stage_rows[stage]):
+            if n >= MAX_ROWS:
+                break
+            lines.append("%s%s %s %d %d %s" % (r["kind"], LAYERS.get(r.get("layer"), ""), stage, r["x"], r["y"], r["name"]))
+            n += 1
+    return "\n".join(lines) + "\n" if n else ""

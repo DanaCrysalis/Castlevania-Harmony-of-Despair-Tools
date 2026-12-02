@@ -5,17 +5,96 @@ The session also owns Nathan's module code (`tools/nathanmodule/`).
 
 ## Status (2026-11-30, H5 character host engine surface; earlier: mod save data + M5 shot modules)
 
-- **Newest (2026-12-01, Opus, proxy + release-packaging writer):** the compiled WASM tier is release-ready (no
-  release built): `tools/hodproxy/build.cmd` links WAMR's AOT runtime (vendored in `behaviour/wamr/src`),
-  `build_exe.py` fills `tools/bin/wamr` (wamrc rebuilt path-free by `build_wamrc.cmd`, hodwasmprep, notices),
-  `make_package.py` requires it (+23 MB zipped). Checks `work/behaviour_dev/check_release_proxy.ps1`; doc
-  WASM_LOADTIME_COMPILE.md section 12. **Next:** the manifest `compile` key, C4; boot check of the release proxy.
-- **Before (2026-12-01, Opus, proxy writer body_override palette_of, later):** WASM C3: in-game B5 met (math 8.47x,
-  array 15.63x; wamrc ships next release). `tools/hodlib/aotcache.py` + `start_aot` (modloader.py): each Start preps +
-  compiles WASM scripts (hodwasmprep, wamrc) into `tools\modloader\loader_data\aotcache`, sets HOD_WASM_AOT_DIR;
-  index reuse, failures remembered, 120 s budget, 30-day prune; `hodmod.Patch` refuses .aot/.o/.exe (.dll under
-  files/behaviour/). Doc WASM_LOADTIME_COMPILE.md §11; `test_aotcache.py`. **Next:** release packaging of the tools
-  (tools\bin\wamr) + the AOT proxy build, the manifest `compile` key, C4.
+- **Body tint (2026-12-03, Opus, equipment-effects session):** `hod.body_override` `tint` (one colour or 1-8 in a
+  loop over `period`), multiplied into the body draw's r8 (`features.h` `behaviour_frame_draw`; `bh_rules.h`
+  `body_tint_at` / `body_tint_apply`; WASM `body_override_tint`). Spec "Equipment effects" (with the overview of what
+  equipment scripts can do). Example `examples/silly_soma_item` (Prismatic Plodders). **Owed (game, runner):** boot
+  check; the example on Soma (pulse, half jump, stats -1, back on removal, kept after a stage change).
+
+- **Pure kind `hit_filter` live (2026-12-03, Opus, proxy writer; the last of the five):** `(attacker 0-7, target
+  0-7, how 0-3) -> 0/1`, baked 256; `features.h` `behaviour_hit_filter` (823C4EC8 order 12, inside the request guard,
+  whose `when` now also counts `g_pure_hit`): after the game's answer, the mode picks the attacking record
+  (`bh_events.h` `hit_attacker_side`), classes from each source handle's entity +8 (`hit_class`), how from bit 0x2;
+  any on mod's 0 removes the hit. WASM 18.1. **Game (runner 25, WASM 18.2):** boot, H2 `nosub` (4, 3) PASS
+  (classes 4 / 6 were swapped at first: 4 sub-weapon, 6 the whip), H1 whip / contact PASS. **Owed:** an enemy shot
+  on the player with `noshot` (5, 2); the shield guard's tuple.
+- **Pure kind `cell_height` live (2026-12-03, Opus, proxy writer):** `(x) -> top`, baked; a `collision_shapes`
+  entry's `"height": "<pure id>"`, written `pure:<id>` in a `kinds 3` file (mark `hodkinds 3`); `hodproxy.cpp` fills
+  those shapes after `bh::boot` (`collshapes::fill_pure`, `bh::pure_cell_tops`); refused / failed -> stock code + a log
+  line; editor placeholder. WASM 17.1. **Game: C1 PASS** (runner 25, zz_test_cellheight: the height shape walks
+  like its mask copy; the refused one reads stock, one warning).
+- **collision_shapes v2, free heights (2026-12-03, Opus, K10 proxy side):** `collshapes.h` `build_shape` takes the
+  quantised profile (a half is body at >= 4 of 8 rows; column within 4 rows both ways, kinds.py `check_body`),
+  `parse_kinds` reads `kinds 1` or `kinds 2`, mark `hodkinds 2`. Offline: test_collshapes 59 (v1 77 + v2 207 vectors
+  byte-identical); 240k-case parity with kinds.py. `cell_height`: built (above). Game (runner 23): G1/G3/G4 pass,
+  **G2 FAIL** (stood at row 0 of a row-4 floor, sank on a row-5 one: the ground class 82454AA8 reads the stand-in at
+  the feet) -> stand-ins: air above a column's first body row, the other half's code on body rows reading empty
+  (COLLISION_SHAPES.md §7.1 correction, §7.2), fef5edd: G2 recheck PASS (724.0 / 725.0, walks clean) and the G4
+  4-row solid ledge blocks (runner 24). G5 PASS (Axe Armor patrols a row-5 floor, feet at the top) and G6 PASS (hurt starts ~4 px below a hazard body's top, inside §7.3's 4 px; accepted, runner 26, de0b7d1). K10 proxy side done.
+- **`air_jumps`, `backdash`, `kick` modifiers (2026-12-03, Opus, equip-move session; Dana's equip/de-equip
+  question):** `hod.modifier` stats 11-13. air_jumps: a base-game player's air jumps from the native 1, held 0-3, by
+  the template's air-jump state counter (`charhost.h` `base_template`; host seats left alone). backdash: body+400, the
+  backdash's own percent field (scan: read only by state 6's enter/update in all 12 modules), written around the
+  update like speed's +388. kick: state 22 (air mode 3) vx/vy times k on the entering update. `features.h`
+  `behaviour_move_*`; spec "Equipment moves". Offline: suite `rules`. **Owed (game, user's OK):** EM1-EM8 (spec
+  section). Then stats 14 `can_kick` (thunk `behaviour/can_kick` on base modules' ctrl vtable word 150, per-ctrl
+  answer; stock N 1 in ten, 0 Charlotte/Yoko) and 15 `air_backdash` (the ground backdash's vx/ax in the air on 0x200,
+  count per landing); spec "Equipment moves 2", owed EM9-EM15.
+- **Pure kinds: `stat_curve` live (2026-12-03, Opus, proxy writer; G1/P/C4 of 2026-12-02 in HISTORY):** HoD has no
+  levels, so `stat_curve` is `(stat, total 0-1023) -> f64`, baked, applied in the stat getters and the summary before
+  the modifiers (`ev_stat_chain`). `cell_height` built (WASM 17.1, above); `hit_filter` live (WASM 18.1/18.2, above);
+  **`shot_path` live (2026-12-03 later):** a shot line's `option path <pure id>` / `path_args`, two calls a frame after
+  the shot's update (`features.h` `behaviour_shot_path`, `ev_pure_path`): origin + offset, x mirrored, the shot's own
+  path on a native failure. Game 7d: trap PASS; the sine crashed the game, because the path was written to the wrapper's
+  +0x5C..+0x68 instead of the module object's. Fixed; the sine rerun is owed (WASM 16). **Census build (dev only, never ships):** `work/behaviour_dev/build_proxy_hitcensus.cmd`,
+  logs `hitcensus:` tuples; queued with runner 22. Facts and decisions: WASM_LOADTIME_COMPILE.md sections 15-16.
+  **Owed (game, runner):** boot check; the G1 checks (doubling / trapping
+  damage_formula, the AOT pool line); a `stat_curve` halving STR (the "STR total ... with modifiers" log line); whether
+  824519C8 calls the STR getter; the hit-flags census (runner 22 queue 7a/7b); a `shot_path` shot (a sine) and one
+  whose function traps (needs a test mod with a declared shot clone); `hodwasmprep.exe` `--pure` at the next release.
+- **Guest-code fingerprint check (2026-12-02, Opus, PLAYER_LOG_2026-12-02.md 1.7):** `gen_hubmasks.py` also writes
+  each function's guest size + FNV-1a 64 (`hubmasks.h` gsize/gfnv, TU2 image, 71 functions, 53,576 bytes); `hub.h`
+  boot: host-code differences are one info line; the first chain call (`entry<N>`, armed at boot's end) runs
+  `guest_check` once and warns per feature and function only on a real guest difference (PROXY_WARN_RE form, no
+  "differs from Wrexxial" so the loader's old note shows). Offline: suite `hubguest`, test_hubfeatures. **Owed (game,
+  user's OK):** boot check on `game_setup_v060` (expect "game code: all N ... (title update 2)", no warning).
+- **Lua sub-weapons (2026-12-02, Dana's request 9 third bullet, Opus):** new event `cast_fire` (player, kind, index, level, x, y, dir), queued from `behaviour_factory`'s skip of a handled cast (launcher +0x8C/+0x88/+0x94/+0x48/+0x58); `kDeferArgs` 5 -> 7; `hod.claim_skill` takes cast-kind names. Spec "Dana's request 9" (gap list: only `cast_fire` was missing). Example `examples/lua/thrown_subweapon/`. Offline: `test_bh_castfire` 24, run_all green. **Owed (game, user's OK):** boot check, R9-2..R9-6.
+- **Held attacks on remote copies (2026-12-02, Dana's request 7c, Opus):** `charhost.h` sends a held record while this
+  machine's host player holds a `held` rule's attack (kind 11 / sub 1, **r9 0**, r10 the mod tag; sub 2 would spawn:
+  RESEARCH_BEHAVIOUR_FACTS Q3), keep-alive 0.5 s, held 0 at the let-go, 6/s per player; a remote copy refuses the
+  release while a record is fresh (<= 1 s) and lets go otherwise. Generic (every host). Spec "Dana's requests 2 and
+  7" D. Offline: test_charhost `test_held_record`. **Owed (game, user's OK):** boot check, D7-4 on two machines online.
+
+- **Script art keeps loading for the whole stage (2026-12-02, Dana's request 8):** `behaviour/bh_art.h` `art_keep`
+  no longer stops looking about 4 s into a stage. After the 4th request it logs once, with `art_registry`'s read of
+  the game's preload registry, then looks every 5 s (`kArtLateLookMs`) and logs when the art is found. Facts:
+  `OBJECT_HEAP.md` §12. Offline: `work/behaviour_dev/test_bh_art.cpp` (suite `art` in `run_all.ps1`); release build
+  compiles. Owed in game: Chapter 6 with a script-art mod and 4 players, and a boot check of the next proxy build.
+- **Newest (2026-12-02, Opus, proxy writer for Dana's requests 2 + 7):** `attack` answer `cancel` (weapon-query shape
+  skipped by a new 823C4C40 row at order 5; whip hit marked, 0 damage at 8245F478 / refused at 8244BF10), `hurt`'s 6th
+  arg `by` (+0xA4 owner of a shot/hit), `hod.camera()` / WASM `camera` (camera [0x8291D9B8] +664/+736/+740, back
+  buffer ints). 7c (remote held attacks) designed only; request 2 not found statically. Spec "Dana's requests 2 and
+  7"; notes `side-session-notes\local_8ab32b44-...\dana_requests_2_7_proxy_2026-12-02.md`. **Owed (game, user's OK):**
+  boot check, D7-1..D7-5; 7c's build.
+- **Six more host templates in the proxy (2026-12-02, julius-proxy session):** jonathan, richter, alucard,
+  axearmor, fuma, yoko in `gen_charhost.py` (TEMPLATES + EXTRA as their template sessions gave them; no slotaccept, each
+  slot vtable's accept is `li r3,0`); `charhost_templates.h` regenerated (12 templates). Checked in the module images
+  (jonathan/alucard/axearmor: the plain images; `generated/` holds TU2 code): ctor/tryhurt/nofloor are Simon's code
+  but the addresses, every startmotion stores Simon's set (31-word ones: other registers), each is vt[5] of 3 state
+  vtables. run_all green, test_charhost green, Sonnet review clean. Dev DLL `work\behaviour_dev\out\hosts12_proxy`
+  (md5 a97bd1b8; HEAD + this change only). **Owed (game, user's OK):** boot check, then per host (RE doc §10): Jonathan N1,
+  N6-N13; Richter RC1, RC6-RC12; Alucard A1-A4, A6-A13; Yoko Y1, Y6-Y12; Axe Armor AX1, AX6-AX12; Getsu GF1, GF6-GF13.
+- **Julius host template in the proxy (2026-12-02, julius-proxy session):** `gen_charhost.py` TEMPLATES +=
+  `julius`, EXTRA ctor 0x1E5E8/26, tryhurt 0x1E650/84, nofloor 0x1E7A0/30, startmotion 0x1DDE8/29 (each matches
+  Simon's code word for word but the addresses, in `generated/dlljulius`; startmotion = vt[5] of the state vtables at
+  0x32C0/0x32D8/0x32F0; no slotaccept: state 10's accept is `li r3,0`). `charhost_templates.h` regenerated (6
+  templates). run_all green, test_charhost 124, Sonnet review clean. Dev DLL `work\behaviour_dev\out\julius_proxy`
+  (md5 2860dd74). **Owed (game, needs the user's OK):** boot check, then J1, J6-J12 (`JULIUS_TEMPLATE_RE.md` §10).
+- **Newest (2026-12-02, Opus, proxy writer for Dana's request 1):** solid cells `hod.solid_box` / `solid_clear` /
+  `cell` (Lua + WASM, `bh_solid.h`, `features.h` `behaviour_game_cell`): the game's overlay layer (stage +24), not a
+  hook on 823C31D8 (the fallback). Spec "Solid cells"; proof `proof-solid-cells`. Offline suites pass; dev DLL
+  `work\behaviour_dev\out\proxy` (md5 dc02d7b5), release check PASS (2c5638e6). **Next:** boot check + the proof's
+  standing test in game (needs the user's OK).
 - **Before (2026-12-01, Opus, proxy writer body_override palette_of):** `hod.body_override` `palette_of` (Lua) /
   WASM `body_override_palette`: frames its frame_map names draw with another loaded resource's palette (row
   `palette`, else 0; nathan.h E3 effect_palette on the body; the game's frame + palette until loaded). dss.lua uses it

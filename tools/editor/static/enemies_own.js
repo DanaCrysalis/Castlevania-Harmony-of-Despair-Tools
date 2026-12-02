@@ -677,7 +677,7 @@ $('of-msgs').addEventListener('click', (ev) => {
 
 // ---------------------------------------------------------------- the Animations tab
 // Where an animation is `ms` into it at game speed (60 ticks a second): its key, frame and tick, and whether a
-// non-looping one has ended (it then holds its last frame and the AI's anim_done is true). animFrameAt: enemies.js.
+// non-looping one has ended (it then holds its last frame and the AI's anim_done is true). animFrameAt: spriteanim.js.
 function ownAnimState(a, ms) {
   const lens = a.keys.map((k) => k[1]), total = lens.reduce((x, y) => x + y, 0);
   const tick = Math.floor(Math.max(0, ms) * 60 / 1000 + 1e-9);

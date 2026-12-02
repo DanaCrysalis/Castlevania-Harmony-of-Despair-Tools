@@ -668,9 +668,15 @@ static void kinds_model(Mem& m) {
 
 // The shared vector file (kinds.py's tables; test_collshapes.py writes it as lines "<kind> <water> <mask> mode=.. top=..
 // bottom=.. left=.. right=.. standin=..", 512 hex digits each)
-static void vectors(const char* path) {
+// (v2: collision_shape_vectors_v2.json, sample free-height bodies, COLLISION_SHAPES.md §7)
+static void vectors(const char* path, bool v2 = false) {
   std::string s = read_text(path);
-  if (s.empty()) return check("the shared vector file (collision_shape_vectors.json) was given", false, path ? path : "(none)");
+  const char* file = v2 ? "collision_shape_vectors_v2.json" : "collision_shape_vectors.json";
+  if (s.empty()) {
+    char d[200];
+    snprintf(d, sizeof d, "the shared vector file (%s) was given", file);
+    return check(d, false, path ? path : "(none)");
+  }
   int n = 0, bad = 0;
   char first[300] = "";
   size_t pos = 0;
@@ -706,7 +712,9 @@ static void vectors(const char* path) {
   }
   char d[400];
   snprintf(d, sizeof d, "%d vectors%s%s", n, bad ? "; first: " : "", first);
-  check("the proxy's shape tables equal kinds.py's byte for byte (shared vector file)", bad == 0 && n >= 40, d);
+  char what[200];
+  snprintf(what, sizeof what, "the proxy's shape tables equal kinds.py's byte for byte (%s)", file);
+  check(what, bad == 0 && n >= (v2 ? 200 : 40), d);
 }
 
 // The proxy's body rules and the file parser's refusals
@@ -727,7 +735,41 @@ static void parser(const char* loader_file) {
   std::string crlf;
   for (char ch : good) crlf += ch == '\n' ? std::string("\r\n") : std::string(1, ch);
   check("CRLF lines parse too", parse_kinds(crlf.data(), crlf.size(), s, why, sizeof why), why);
-  refuses("kinds 2\n", "kinds 1", "refused: another version");
+  refuses("kinds 4\n", "kinds 3", "refused: another version");
+  refuses("kinds 2\nshape 1 m a solid 0 pure:fn\n", "needs \"kinds 3\"", "refused: a pure: shape in a kinds 2 file");
+  {   // kinds 3 (cell_height, WASM_LOADTIME_COMPILE.md §17): a pure: shape stays unbuilt until fill_pure
+    const char* k3 = "kinds 3\nshape 1 m a solid 0 pure:fn\nstage S\nrow 1 11=1\ndefault_row 1\nend\n";
+    bool ok = parse_kinds(k3, strlen(k3), s, why, sizeof why);
+    check("kinds 3: a pure: shape parses, recorded for fill_pure",
+          ok && s.pure.size() == 1 && s.pure[0].shape == 0 && s.pure[0].pure == "fn" && s.pure[0].id == "a", why);
+    int n = fill_pure(s, [](const char*, const char*, int* t) -> const char* {
+      for (int x = 0; x < 16; x++) t[x] = 8;
+      return nullptr;
+    }, [](const char*) {});
+    const Shape* b = shape_at(s.find("S"), 0x11, 0);
+    check("kinds 3: fill_pure builds the body (rows 8-15)", n == 1 && b && b->mode[8 * 16] && !b->mode[7 * 16], "");
+  }
+  // v2 (free heights, COLLISION_SHAPES.md §7.2): "kinds 2" parses; a floor from row 5 is seen as B, one from row 3 as F
+  uint16_t f5[16], f3[16], far6[16], two[16], mix[16];
+  for (int y = 0; y < 16; y++)
+    f5[y] = y >= 5 ? 0xFFFF : 0, f3[y] = y >= 3 ? 0xFFFF : 0, far6[y] = y >= 6 && y < 10 ? 0xFFFF : 0,
+    two[y] = y < 4 || y >= 12 ? 0xFFFF : 0, mix[y] = (y >= 4 ? 0xFF00 : 0) | (y >= 5 ? 0x00FF : 0);
+  std::string v2 = "kinds 2\nshape 1 m f5 solid 0 " + mask_hex(f5) + "\nshape 2 m f3 platform 1 " + mask_hex(f3) + "\n" + st +
+                   "row 1 11=1 12=2\n" + tail;
+  why[0] = 0;
+  ok = parse_kinds(v2.data(), v2.size(), s, why, sizeof why);
+  const Table* tv = ok ? s.find("stage01_00") : nullptr;
+  // (K10-G2: the stand-in is air above the body's top and ground-capable from it: row 5 floor 0x00 to row 4, 0x33
+  // from row 5; row 3 water platform 0x08 to row 2, 0x09 from row 3)
+  check("kinds 2 with v2 bodies parses (row 5 floor seen B, row 3 floor seen F; stand-ins follow the top)",
+        tv && tv->nshapes == 2 && s.shapes[0].standin[at(3, 4)] == 0x00 && s.shapes[0].standin[at(3, 5)] == 0x33 &&
+        s.shapes[0].standin[at(3, 7)] == 0x33 && s.shapes[0].standin[at(3, 8)] == 0x33 && s.shapes[0].top[at(3, 9)] == 5 &&
+        s.shapes[1].standin[at(3, 2)] == 0x08 && s.shapes[1].standin[at(3, 3)] == 0x09 && s.shapes[1].top[at(0, 15)] == 3, why);
+  std::string v2b = "kinds 2\nshape 1 m two solid 0 " + mask_hex(two) + "\nshape 2 m mix solid 0 " + mask_hex(mix) + "\n" + st +
+                    "row 1 11=1 12=2\n" + tail;
+  check("v2: two runs in one column and different free tops either side of column 8 parse",
+        parse_kinds(v2b.data(), v2b.size(), s, why, sizeof why), why);
+  refuses("kinds 2\nshape 1 m a solid 0 " + mask_hex(far6) + "\n", "more than 4 rows", "refused: a v2 column seen empty by halves (rows 6-9)");
   refuses(six + st + "row 1 11=1\n" + tail + "shape 7 m x solid 0 " + mask_hex(legacy_mask(0)) + "\n", "before the stages", "refused: a shape after a stage");
   refuses("kinds 1\nshape 2 m a solid 0 " + mask_hex(legacy_mask(0)) + "\n", "1, 2", "refused: shape numbers not in order");
   refuses("kinds 1\nshape 1 m a slope 0 " + mask_hex(legacy_mask(0)) + "\n", "unknown kind", "refused: an unknown kind");
@@ -823,7 +865,7 @@ static void jump() {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    printf("usage: test_collshapes <default_image.bin> [vectors.txt] [collision_shapes.txt]\n");
+    printf("usage: test_collshapes <default_image.bin> [vectors.txt] [collision_shapes.txt] [vectors_v2.txt]\n");
     return 2;
   }
   g_call.findobj = sub_823C3F30;
@@ -875,6 +917,7 @@ int main(int argc, char** argv) {
   }
   g_table = nullptr;
   vectors(argc > 2 ? argv[2] : nullptr);
+  vectors(argc > 4 ? argv[4] : nullptr, true);
   parser(argc > 3 ? argv[3] : nullptr);
   jump();
   printf("%d passed, %d failed\n", g_pass, g_fail);

@@ -77,7 +77,7 @@ def test_block():
     d = parse({"ninja": host()})["characters"]["ninja"]
     check(d["motions"] is None and d["voice_bank"] is None and d["states"] == [] and d["native_off"] == [] and
           d["move"] == {}, "defaults filled (%s)" % d)
-    raises(lambda: parse({"ninja": host(host="alucard")}), "a template the tools don't have", "no character host")
+    raises(lambda: parse({"ninja": host(host="nohost")}), "a template the tools don't have", "no character host")
     raises(lambda: parse({"ninja": host(host="Simon")}), "a bad template name", "not a character host template")
     raises(lambda: parse({"ninja": host(scripts=["nope"])}), "a script that isn't the block's", "script ids")
     raises(lambda: parse({"ninja": host(scripts=[])}), "no scripts", "script ids")
@@ -338,19 +338,19 @@ def test_take():
 def test_nathan_hodmod():
     print("-- nathan.hodmod: the host-only Nathan (H6; NATHAN_HOST_IN_MOD, the release after 0.5.5)")
     import make_hodmods
-    shipped = hodmod.Patch(open(os.path.join(TOOLS, "modloader", "mods", "nathan.hodmod"), "rb").read())
+    shipped = hodmod.Patch(open(os.path.join(TOOLS, "dana_mods", "nathan.hodmod"), "rb").read())
     check(not make_hodmods.NATHAN_HOST_IN_MOD or (
-        shipped.m["version"] == 7 and len(shipped.m["characters"]) == 1 and "behaviour" in shipped.m["needs"] and
+        shipped.m["version"] == 9 and len(shipped.m["characters"]) == 1 and "behaviour" in shipped.m["needs"] and
         not any(s.get("player_module") for s in shipped.m["packages"])),
-          "the shipped nathan.hodmod: the host Nathan only (v7), no player module (NATHAN_HOST_IN_MOD)")
+          "the shipped nathan.hodmod: the host Nathan only (v9: Card Swap row), no player module (NATHAN_HOST_IN_MOD)")
     exe = os.path.join(os.path.dirname(TOOLS), "recomps", "wrexxial", "game", "harmonyrecomp.exe")
     if not (os.path.isfile(exe) and os.path.isfile(make_hodmods.COTM_ZIP)):
         print("skip the host build (no dev game or CotM ROM here)")
         return
     m, files = make_hodmods.nathan(exe, None, make_hodmods.COTM_ZIP, host=True)
     p = hodmod.Patch(hodmod.build_patch(make_hodmods.stamp_uuids(m), files))
-    check(p.m["version"] == 7 and "behaviour" in p.m["needs"] and not {"nathan-dss", "card-icon"} & set(p.m["needs"]),
-          "the host-only build: version 7, needs behaviour, no nathan-dss or card-icon")
+    check(p.m["version"] == 9 and "behaviour" in p.m["needs"] and not {"nathan-dss", "card-icon"} & set(p.m["needs"]),
+          "the host-only build: version 9, needs behaviour, no nathan-dss or card-icon")
     hu = make_hodmods.nathan_host_uuid()
     chars = {c["uuid"]: c for c in p.m["characters"]}
     check(list(chars) == [hu], "one character: the host one (%s)" % sorted(chars))

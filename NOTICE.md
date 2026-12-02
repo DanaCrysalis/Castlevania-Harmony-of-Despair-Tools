@@ -65,8 +65,8 @@ under any terms you like. The GPLv3 covers only what copies or builds on this pr
 The parts ported from Dana's (danacrysalis) CVHDmods (<https://github.com/DanaCrysalis/CVHDmods>) are **not** covered
 by this project's GPLv3 license. These are Nathan Graves, the CotM enemies, Glyphs, Shield Rod and Familiars: their
 mod recipes and the code ported from Dana's mods. Dana released CVHDmods under the MIT License on 2026-11-25, so the
-ported parts are under that license, copied below; keep it with any copy of them. The GitHub release leaves those five
-mods out.
+ported parts are under that license, copied below; keep it with any copy of them. Since 2026-12-02 no release of the
+tools carries those five mods: Dana releases them herself, and the tools only load the copies players add.
 
 Dana's own `docs/LEGAL.md` adds a note. Some of the Shield Rod and Familiars sources follow the public sotn-decomp
 project's C as a behaviour reference. Review those sources before you publish them, if that matters where you

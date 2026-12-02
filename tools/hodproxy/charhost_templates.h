@@ -164,6 +164,232 @@ static const NativeOffGroup kOff_shanoa[] = {
     {"weapon_x", 1, 0x20, 0, 0, 0, 53, 0},
     {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
 };
+static const uint16_t kFreeMotions_julius[] = {197, 198, 205, 206, 207, 208, 209, 210, 211, 212, 213, 216, 217, 218, 219, 221, 223, 224, 225, 226, 227, 228, 229, 230, 231, 234, 235, 241, 242, 243, 245, 246, 247, 248, 250, 253, 254, 257, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_julius[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+    {"attack_param", 1, 312, 0, 0, 0.0, 0.0, 0.0},
+    {"capabilities", 1, 528, 1, 0, 0.0, 0.0, 0.0},
+    {"whip_hold", 1, 840, 2, 0, 0.0, 0.0, 0.0},
+};
+static const NativeOffGroup kOff_julius[] = {
+    {"subweapon", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"whip", 1, 0x20, 0, 0, 0, 53, 0},
+    {"whip_alt", 1, 0x100, 0, 0, 0, 0, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
+static const uint16_t kFreeMotions_jonathan[] = {197, 198, 199, 200, 201, 203, 214, 215, 216, 228, 229, 230, 231, 232, 233, 242, 245, 247, 249, 250, 258, 260, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_jonathan[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+    {"attack_param", 1, 312, 0, 0, 0.0, 0.0, 0.0},
+    {"capabilities", 1, 528, 1, 0, 0.0, 0.0, 0.0},
+    {"whip_hold", 1, 840, 2, 0, 0.0, 0.0, 0.0},
+    {"skill_mp", 1, 764, 0, 0, 0.0, 0.0, 0.0},
+};
+static const NativeOffGroup kOff_jonathan[] = {
+    {"subweapon", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"whip", 1, 0x20, 0, 0, 0, 53, 0},
+    {"mp_skill", 1, 0x100, 0, 0, 0, 0, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
+static const uint16_t kFreeMotions_richter[] = {197, 198, 199, 200, 201, 203, 214, 215, 216, 228, 229, 230, 231, 232, 233, 242, 245, 246, 247, 248, 249, 250, 257, 258, 260, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_richter[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+    {"attack_param", 1, 312, 0, 0, 0.0, 0.0, 0.0},
+    {"capabilities", 1, 528, 1, 0, 0.0, 0.0, 0.0},
+    {"whip_hold", 1, 840, 2, 0, 0.0, 0.0, 0.0},
+    {"command_air_used", 1, 841, 2, 0, 0.0, 0.0, 0.0},
+    {"item_crash_used", 1, 842, 2, 0, 0.0, 0.0, 0.0},
+    {"air_flip_used", 1, 843, 2, 0, 0.0, 0.0, 0.0},
+};
+static const NativeOffGroup kOff_richter[] = {
+    {"subweapon", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"whip", 1, 0x20, 0, 0, 0, 53, 0},
+    {"item_crash", 1, 0x100, 0, 0, 0, 0, 0},
+    {"backdash", 1, 0x200, 0, 0, 0, 0, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
+static const uint16_t kFreeMotions_alucard[] = {197, 198, 199, 200, 201, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 217, 218, 219, 221, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 250, 253, 254, 257, 260, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_alucard[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+    {"attack_param", 1, 312, 0, 0, 0.0, 0.0, 0.0},
+    {"capabilities", 1, 528, 1, 0, 0.0, 0.0, 0.0},
+    {"hurt_lock", 1, 696, 2, 0, 0.0, 0.0, 0.0},
+    {"command_move", 1, 364, 0, 0, 0.0, 0.0, 0.0},
+};
+static const NativeOffGroup kOff_alucard[] = {
+    {"spells", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"weapon_x", 1, 0x20, 0, 0, 0, 53, 0},
+    {"mist", 1, 0x100, 0, 0, 0, 0, 0},
+    {"shield_guard", 3, 0x100, 528, 0, 0, 0, 0},
+    {"command_moves", 2, 0x0, 0, 39, 1, 0, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
+static const uint16_t kFreeMotions_axearmor[] = {197, 198, 199, 200, 201, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 241, 242, 243, 245, 246, 247, 248, 249, 250, 254, 257, 258, 260, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_axearmor[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+};
+static const NativeOffGroup kOff_axearmor[] = {
+    {"subweapon", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"weapon_x", 1, 0x20, 0, 0, 0, 53, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
+static const uint16_t kFreeMotions_fuma[] = {197, 198, 199, 200, 201, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 221, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 241, 242, 243, 245, 246, 247, 248, 249, 250, 254, 257, 258, 260, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_fuma[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+    {"attack_param", 1, 312, 0, 0, 0.0, 0.0, 0.0},
+    {"capabilities", 1, 528, 1, 0, 0.0, 0.0, 0.0},
+    {"sword_wave_timer", 1, 840, 3, 0, 0.0, 0.0, 0.0},
+    {"sword_wave_fired", 1, 844, 2, 0, 0.0, 0.0, 0.0},
+};
+static const NativeOffGroup kOff_fuma[] = {
+    {"subweapon", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"weapon_x", 1, 0x20, 0, 0, 0, 53, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
+static const uint16_t kFreeMotions_yoko[] = {197, 198, 199, 200, 201, 203, 214, 215, 216, 228, 229, 230, 231, 233, 248, 250, 258, 260, 261, 262, 263, 264, 265, 266, 267};
+static const Field kFields_yoko[] = {
+    {"state", 1, 572, 0, 0, 0.0, 0.0, 0.0},
+    {"previous_state", 1, 576, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state", 1, 580, 0, 0, 0.0, 0.0, 0.0},
+    {"next_state_arg", 1, 588, 0, 0, 0.0, 0.0, 0.0},
+    {"motion", 1, 584, 1, 0, 0.0, 0.0, 0.0},
+    {"time_in_state", 1, 568, 3, 0, 0.0, 0.0, 0.0},
+    {"local", 1, 556, 1, 0, 0.0, 0.0, 0.0},
+    {"facing", 1, 592, 1, 0, 0.0, 0.0, 0.0},
+    {"air_mode", 1, 308, 1, 0, 0.0, 0.0, 0.0},
+    {"air_jumps_used", 1, 598, 2, 0, 0.0, 0.0, 0.0},
+    {"in_water", 1, 724, 2, 0, 0.0, 0.0, 0.0},
+    {"hurt_kind", 1, 692, 0, 0, 0.0, 0.0, 0.0},
+    {"hurt_ticks", 1, 700, 3, 0, 0.0, 0.0, 0.0},
+    {"attack_request", 1, 604, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_kind", 1, 608, 0, 0, 0.0, 0.0, 0.0},
+    {"attack_phase", 1, 612, 0, 0, 0.0, 0.0, 0.0},
+    {"walk_base", 2, 316, 3, 1, 22.5, 270.0, 90.0},
+    {"jump_vy", 3, 28, 3, 1, -870.0, -72.5, -290.0},
+    {"jump_g", 1, 708, 3, 1, 145.0, 1740.0, 580.0},
+    {"attack_param", 1, 312, 0, 0, 0.0, 0.0, 0.0},
+    {"capabilities", 1, 528, 1, 0, 0.0, 0.0, 0.0},
+};
+static const NativeOffGroup kOff_yoko[] = {
+    {"spell", 1, 0x80, 0, 0, 0, 0, 0},
+    {"weapon_y", 1, 0x40, 0, 0, 0, 53, 0},
+    {"weapon_x", 1, 0x20, 0, 0, 0, 53, 0},
+    {"action_53", 2, 0x0, 0, 53, 1, 0, 0},
+};
 static const Template kTemplates[] = {
   {"simon", "host:simon", 0x28E8, 288,
    16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
@@ -245,7 +471,134 @@ static const Template kTemplates[] = {
    276, 0x11368, {0x1CC48, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x19E88, 31, 0x908C24228FB37681ULL}, // startmotion: an attack state's vt[5] (0: none)
    {0x1CC48, 2, 0x70C5385F517C34D3ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"julius", "host:julius", 0x2E40, 288,
+   11, {42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
+   11, {42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x331C, 40, 0x31498, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1E5E8, 26, 0x987D38400545EA44ULL}, // ctor
+   {0x1E650, 84, 0xEEF5C82E4C5AC7E1ULL}, // tryhurt
+   {0x1E7A0, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x16690, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 4, {26, 27, 28, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   22, kFields_julius, 5, kOff_julius,
+   268, 45, kFreeMotions_julius, // motions: count, free ids (named motions take them in order)
+   276, 0x116A8, {0x1AE90, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1DDE8, 29, 0xE9D5DE9B576E15AAULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"jonathan", "host:jonathan", 0x2E18, 288,
+   9, {44, 45, 46, 47, 48, 49, 50, 51, 52},
+   9, {44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x3484, 40, 0x31330, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1BC68, 26, 0x5C3498725A29BC08ULL}, // ctor
+   {0x1BCD0, 84, 0x0053BC50E5F6C55FULL}, // tryhurt
+   {0x1BE20, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x16860, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 4, {26, 27, 28, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   23, kFields_jonathan, 5, kOff_jonathan,
+   268, 29, kFreeMotions_jonathan, // motions: count, free ids (named motions take them in order)
+   276, 0x11710, {0x16A88, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1B468, 29, 0xA2DA5960CB041E06ULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"richter", "host:richter", 0x2DA8, 288,
+   10, {43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
+   10, {43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x3400, 40, 0x31330, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1B998, 26, 0x23F5431C97DDB189ULL}, // ctor
+   {0x1BA00, 84, 0x7447786C0FBC0008ULL}, // tryhurt
+   {0x1BB50, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x16C10, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 4, {26, 27, 28, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   25, kFields_richter, 6, kOff_richter,
+   268, 32, kFreeMotions_richter, // motions: count, free ids (named motions take them in order)
+   276, 0x11680, {0x16E38, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1B130, 31, 0x38C677216E5B22F7ULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"alucard", "host:alucard", 0x2DA0, 288,
+   13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
+   13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x32B8, 40, 0x41350, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1C468, 26, 0x01D8F801B8D478F1ULL}, // ctor
+   {0x1C4D0, 84, 0x8FDCD96EEE1F716FULL}, // tryhurt
+   {0x1C620, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x18828, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 4, {26, 27, 28, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   23, kFields_alucard, 7, kOff_alucard,
+   268, 43, kFreeMotions_alucard, // motions: count, free ids (named motions take them in order)
+   276, 0x114E8, {0x18A50, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1BD18, 31, 0xF35D11B24AD4467AULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"axearmor", "host:axearmor", 0x26C0, 288,
+   16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
+   15, {38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x2B88, 20, 0x31330, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1C638, 26, 0x33E564E646E7E029ULL}, // ctor
+   {0x1C6A0, 84, 0x33C322A93D1A4A6BULL}, // tryhurt
+   {0x1C7F0, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x14370, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 5, {26, 27, 28, 29, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   19, kFields_axearmor, 4, kOff_axearmor,
+   268, 56, kFreeMotions_axearmor, // motions: count, free ids (named motions take them in order)
+   276, 0x19BF0, {0x19BF0, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1BDD0, 31, 0xB9A662AD2F63367DULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"fuma", "host:fuma", 0x2890, 288,
+   16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
+   16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x3378, 32, 0x31330, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1C6F8, 26, 0xE750E6EE0CC23A6BULL}, // ctor
+   {0x1C760, 84, 0x7FA797819C11AF1AULL}, // tryhurt
+   {0x1C8B0, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x14638, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 5, {26, 27, 28, 29, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   23, kFields_fuma, 4, kOff_fuma,
+   268, 54, kFreeMotions_fuma, // motions: count, free ids (named motions take them in order)
+   276, 0x11328, {0x19DA8, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1BEF8, 29, 0xF1925B906B3DDE53ULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+  {"yoko", "host:yoko", 0x2CB0, 288,
+   16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
+   16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
+   0x3178, 40, 0x31330, // the slot vtable (words 3-4 copied), the slot object's size, the allocator word
+   {0x1C800, 26, 0xB1955F052A65918FULL}, // ctor
+   {0x1C868, 84, 0x0475A2A74CD88EDBULL}, // tryhurt
+   {0x1C9B8, 30, 0x733FAF42A8F794C5ULL}, // nofloor
+   268, {0x145B8, 11, 0xE3590A04209382A5ULL}, // martial_query: ctrl vtable entry, its stock function
+   54, 1, 15, 31, {17, 18}, 5, {26, 27, 28, 29, 30}, // states: count, idle, fall, death, landing, hurt
+   2, {0, 1}, 2, {7, 24}, // grounded (air_mode in), crouching (state in)
+   0.25, 3.0, 1, 3, 12, {11, 15}, {17, 18}, // move scales; air jumps: native, max, the air-jump state, take-offs, resets
+   21, kFields_yoko, 4, kOff_yoko,
+   268, 25, kFreeMotions_yoko, // motions: count, free ids (named motions take them in order)
+   276, 0x11250, {0x1CC28, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
+   {0x1BFA8, 31, 0x5490C55C86F2A7A4ULL}, // startmotion: an attack state's vt[5] (0: none)
+   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
 };
-static const int kNumTemplates = 5;
+static const int kNumTemplates = 12;
+// The TU2 starts of a base player's state-object constructor and TryHurt in the modules the title update
+// patches (base_template accepts these or the template's own plain ones; gen_charhost.TU2)
+struct BaseTu2 {
+  int tmpl;   // kTemplates index
+  Sig ctor, tryhurt;
+};
+static const BaseTu2 kBaseTu2[] = {
+    {1, {0x1B148, 26, 0xA8964A3CEC390C3AULL}, {0x1B1B0, 84, 0x6FD6A67FFE1429ABULL}},   // soma
+    {3, {0x1A9D8, 26, 0xB7E95CB12D5E5D3BULL}, {0x1AA40, 84, 0xA27898CCAB462E8DULL}},   // charlotte
+    {4, {0x1A788, 26, 0xE42BA7A95C10A186ULL}, {0x1A7F0, 84, 0x7CC04AE70F68DB77ULL}},   // shanoa
+    {6, {0x1BCA0, 26, 0x5C3498725A29BC08ULL}, {0x1BD08, 84, 0x5B45B48015DB6C27ULL}},   // jonathan
+    {8, {0x1C610, 26, 0x01D8F801B8D478F1ULL}, {0x1C678, 84, 0x766305B1EFCDA3EDULL}},   // alucard
+    {9, {0x1C5F8, 26, 0x33E564E646E7E029ULL}, {0x1C660, 84, 0x6CE66DCB13116D2BULL}},   // axearmor
+};
+static const int kNumBaseTu2 = 6;
 
 }  // namespace charhost

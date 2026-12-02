@@ -1,40 +1,12 @@
 # Enemy Maker: start here
 
-**Status 2026-12-01 (own sounds for enemies made from scratch, offline):** Sounds list + `sound "NAME"` / `sound N` +
-picks for hurt / death / each shot; the exe loads the bank through s103 (once a stage, deduped) and plays through the
-s94/s95 queues (`hodlib/scratch/soundlib.py`; design: FROM_SCRATCH_ENEMY_DESIGN.md "Own sounds"). Game check owed:
-side-session-notes\local_876cf27e-...\own-sounds-game-check.md.
-
-**Status 2026-11-30 (M5 game test):** the separate attack box works (flags 0x40000001, mirrored, hurts; check 3 had
-failed on geometry: the player's hurt box is 8 px wide, so a box only starting at the body's edge misses; the Frames
-tab now warns). Own shots: a boot crash fixed (the boot scan loads every package file named "dllshot…": the staged
-XEX is `shot<5>.xex` now, `ownkind.staged_name`); shots fly, draw, hurt and end by life; **"hits end" didn't end
-them: a player hit is s17, not s14 (s14 = terrain); fixed in shotlib `CONTACT_ENDS`; s17 also fired on the shooter's own body (spit ended at spawn), so the factory turns
-on the exe's owner filter (+0x2D5/+0x2D7, `CONTACT_FILTER_U8`); game-checked 18:48: hits end, walls end, pass and
-the 600 px/s cap all pass; the spawn death was a wall at the mouth, and own-body s17 never happens (the filter is not
-needed; kept as a safeguard, user 2026-11-30; attack-box hit check 5 still owed)**. Details: FROM_SCRATCH_ENEMY_DESIGN.md "Game test 2026-11-30"; scripts
-enemy_maker_scripts/m5_*.py.
-
-**Status 2026-11-29 (own sounds, attack own):** custom enemies' own sounds: Sounds list (import via ffmpeg),
-`sound "NAME"` (EXT own_sound 43), a VX_ENEMY_<tag> bank per enemy built at install (`hodlib/enemysounds.py`), loaded
-once a stage by the DLC module (HAIS record) or the HoD proxy ("sound" line), `tools/enemyai/hodai_sound.h` (runtime
-facts: `docs/research/ENEMY_SOUNDS_RUNTIME.md`). `attack own` entries for 18 more classes (decoding:
-`docs/research/ai_copies/attack_own/`; AttackOwn need_* / no_sprite). Game-tested 2026-11-29 (own sounds on a base-game
-copy and a DLC clone, heard via the audio meter; all 18 classes' code words; most attacks: enemy_maker_scripts/
-game-test-results.md, run_snd.py / run_atk.py). Astarte / Dracula own-AI files written (asyu, x1dr00). Skeleton Bomber's thrown bomb no longer 8 px low (`kFeet` dropped in
-`tools/cotmmodule/src/sbomb_module.cpp`, 2026-11-29; game check owed).
-
-**Status 2026-11-29 (Imp AI copy):** AI bytecode format 2 (engine 3: velocity, room, picture, sound, effect...;
-`docs/research/AI_COPY_FIDELITY.md`), every "its own AI" file rewritten from new decoding (`docs/research/ai_copies/`),
-the Imp with "only my AI" and its own three attacks (game-tested).
-
-**Status 2026-11-29 (boss settings):** every clone and base-game copy can be the stage's boss or not; base-game copies
-of Gergoth (can keep the floor), Puppet Master, Menace, Brauner and Death; HoD proxy `poke` lines; level check for the
-boss chest. Game-tested (not yet Menace, Brauner or Death copies). Astarte and Dracula copies too (2026-11-29,
-game-tested): Astarte's record from the Pyramid Map Pack (customenemies.BASE_GAME_DLC); Dracula's copies keep base
-stats (BASE_GAME_BASE_STATS) and get their forms' net ids from the proxy; Astarte wakes only for a player in the room
-of her floor cell (level check). Notes: side-session-notes\local_e4aa0fe9-...\astarte-wake.md. What each boss needs:
-`docs/research/BOSS_STAGE_DEPENDENCIES.md`.
+**Status 2026-12-02:** enemies made from scratch are feature-complete offline: M1-M5 (own art, AI, attack box, own
+shots), own sounds (incl. a sound per shot, 028dfdb) and now the **boss setting** (`own.boss`: +61, boss music/defeat
+events from the getters s13/s14/s35; FROM_SCRATCH_ENEMY_DESIGN.md "Boss setting (2026-12-02)"). Nothing open offline.
+Owed in game: `enemy_maker_scripts/owed-game-tests.md` items 233-237 (boss, own sounds, attack-box hit) and 207, 226/230/231.
+**2026-12-03:** custom enemies may go in packages 9, 10 and 17-99 (`SAFE_PACKAGES`; the old six are `PREFERRED_PACKAGES`, tried first;
+`packages_for` says which a level's names fit); above 20 no kill count (ENEMY_DLLS.md "Kill counts"). Owed in game: item 238.
+Older status blocks: `ENEMY_MAKER_HISTORY.md`.
 
 Hand-over from the "Make-new-enemy tool for both recomps" session, 2026-11-22. Read this first, then the files it
 points to. Everything targets **Wrexxial v0.6.0** (`recomps\wrexxial\game`); Dojutsu is dropped.
@@ -58,19 +30,9 @@ points to. Everything targets **Wrexxial v0.6.0** (`recomps\wrexxial\game`); Doj
 
 ## 2. Current state
 
-**My recent commits (all local, none pushed):**
-- `99812ac`: proxy Extended collision. Now proxy-owner territory.
-- `8e65d6c` / `df0c66a`: per-copy sprite names (base-game copies keep their colours beside stock ones).
-- `29008a1`: M4, enemies made from scratch in the editor.
-- `d961a8c`: the DLC clone Gravity fix, the handle-table lookup. Engine version 1b48d0cdce10.
-- `6dc4326`: Play/tools close only their own install's game. Its shared-file parts are in `9932b7a`.
-- `b2c6061`: the Axe Knight thrown-axe note.
-
-**Releases:**
-- 0.3.0-ALPHA (`fc20efc`) shipped M4.
-- 0.4.0-ALPHA (`268ccfd`, rebuilt after) carries the gravity and Play fixes. Every enemy module is flagged "built with another version of the AI engine" until rebuilt.
-
-**Uncommitted:** nothing of mine. Throwaway test levels and the built test stores live in projects/ (git-ignored or untracked), see section 7.
+Every kind is built: variants, clones, base-game copies, enemies made from scratch (M1-M5, own sounds, boss setting).
+Releases and older commit notes: `ENEMY_MAKER_HISTORY.md`. Throwaway test levels and built test stores live in
+projects/ (git-ignored or untracked), see section 7.
 
 ## 3. How it works (pointers)
 
@@ -91,26 +53,28 @@ points to. Everything targets **Wrexxial v0.6.0** (`recomps\wrexxial\game`); Doj
 ## 4. Build, test, run
 
 - **Offline suites** (from `tools/`):
-  - `python -m hodlib.scratch.selftest`: all from-scratch tests, 40.
+  - `python -m hodlib.scratch.selftest`: all from-scratch tests, 50 (2026-12-02: 49 pass; `opd` counts the game's
+    sprite files and finds 325 of 395 on this PC's install, unrelated to the code).
   - `python -m hodlib.test_copy_sprites`.
   - `python -m unittest hodlib.test_procs_paths`.
   - `python tools/enemyai/vm_test.py`.
-- **Browser suites:** `tools/editor/static/tests/*.js` (enemymaker, enemylib, customenemies, ownai, ownmaker, ownedit, ownflow, gravity, cereopen, previewgame, clonekit). Run them with `.venv/Scripts/python.exe -I tools/run_suites.py [name words]` (starts its own editor server and headless Edge on free ports, stops them by PID; `--list`, `--timeout S`). The older `docs/start_here/enemy_maker_scripts/runsuites.py` needs PORT edited by hand.
+- **Browser suites:** `tools/editor/static/tests/*.js` (enemymaker, enemylib, customenemies, ownai, ownmaker, ownedit, ownflow, ownshots, ownshotslevel, ownsounds, ownboss, gravity, cereopen, previewgame, clonekit). Run them with `.venv/Scripts/python.exe -I tools/run_suites.py [name words]` (starts its own editor server and headless Edge on free ports, stops them by PID; `--list`, `--timeout S`). The older `docs/start_here/enemy_maker_scripts/runsuites.py` needs PORT edited by hand.
 - **DLC module engine harness:** it lived in the scratchpad (fix168/harness, run_dlc.py, 1408 tests). It's not kept; rebuild one from enemyai/vm_test.* if needed.
 - **Building modules:** the Enemy Maker's "Build modules". On Wrexxial it needs clone building set up first ("Set up clone building…": downloads Wrexxial's release package + toolchain after asking; MSVC needed). Dojutsu's release can't build.
 - **In-game tests:** only with the user's go-ahead, through `C:\Users\<you>\Desktop\COMPUTER_TEST_LOCK.md`. Take it with a Log line, release with one, message the next session, close the game after every run, kill only your own PIDs.
   - Start Wrexxial through the editor's Play or `play_chapter.py --launch` with `gamepaths.launch_command`. NEVER through run-game.ps1, which refuses Wrexxial now.
   - Runner scripts: `docs/start_here/enemy_maker_scripts/` (gt.py: export + Play + per-frame memory reads; slot1.py: backup/restore of the game folder; run_coll.py, run168.py, run_slot9.py, run_m4.py). They have scratchpad paths inside, so adjust before use.
 - **Owed tests and past results:** `docs/start_here/enemy_maker_scripts/owed-game-tests.md` and `game-test-results.md`, copies of the group notes.
-- **Reviews:** 3 reviewers (medium/high/max), ~5 minutes each. Repeat until two rounds in a row have no MAJOR; minor-only counts as clean. Example brief: `docs/start_here/enemy_maker_scripts/review_brief_example.md`.
+- **Reviews:** one Sonnet high reviewer per change, ~5 minutes; repeat until two rounds in a row have no MAJOR, at most 3 (global rules 2026-11-28); minor-only counts as clean. Opus max only for a release. Example brief: `docs/start_here/enemy_maker_scripts/review_brief_example.md`.
 
 ## 5. Open items, known issues, decisions
 
 **Open:**
 - M5 for from-scratch enemies: own projectiles and a separate attack box built 2026-11-30, offline only
   (FROM_SCRATCH_ENEMY_DESIGN.md "M5"; shotlib.py; contract SHOT_MODULE_CONTRACT.md). The proxy's
-  `dll/shot/dllshot<5>.dll` modules.txt line is committed (07c6b60; boot passed, b1ba9af). Owed: the game checks listed there. Still open:
-  own sounds (`sound` is refused for them) and boss flags for these enemies.
+  `dll/shot/dllshot<5>.dll` modules.txt line is committed (07c6b60; boot passed, b1ba9af); game-checked 2026-11-30
+  but for the attack-box hit check (owed 237). Own sounds (shots too) built 2026-12-01 (028dfdb); the boss setting
+  built 2026-12-02. Both owed in game (233-236).
 - ~~The Mod Loader's game folder isn't passed to the from-scratch art lookup.~~ Done 2026-11-30 (game_data through ownedit.art_folder ... ownkind.finalize_one).
 - ~~The level check doesn't warn ahead of time that a base game/DLC is needed.~~ Done 2026-11-30 (ceCheck; tests/levelneeds.js).
 - Owed in-game: 207 (compendium after a stage clear), 226/230/231 (collision: Ch1, online, setup copy).

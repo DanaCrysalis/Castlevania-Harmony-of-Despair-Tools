@@ -137,9 +137,13 @@ function firstFreeChapter(prefer, except) {
   for (let c = L.state.reserved + 1; c <= L.state.max_stages; c++) if (freeChapter(c, except)) return c;
   return null;
 }
+function ceFits(m) {   // the packages a level's custom enemies fit (their names), in the order to try them
+  const all = L.state.custom_enemy_packages || [];
+  return Array.isArray(m.custom_enemy_packages) ? all.filter((n) => m.custom_enemy_packages.includes(n)) : (L.state.custom_enemy_preferred || all);
+}
 function nextFreePackage(except, customEnemies) {   // numbers online play sees first (17-31, then 1-16), then 32-63 (named), then 64-99
-  const safe = L.state.custom_enemy_packages || [];
-  if (customEnemies) return safe.find((n) => freeNumber(n, except)) || null;   // (only these hold enemy records)
+  const safe = L.state.custom_enemy_preferred || L.state.custom_enemy_packages || [];   // (custom enemies take these first)
+  if (customEnemies) return customEnemies.find((n) => freeNumber(n, except)) || null;   // (only these hold enemy records)
   const online = L.state.online_packages || 31, order = [];
   for (let n = 17; n <= online; n++) if (!safe.includes(n)) order.push(n);
   for (let n = 1; n < 17; n++) if (!safe.includes(n)) order.push(n);
@@ -168,7 +172,9 @@ function problems() {
     if (ch && keptWhy(n)) add(x.id, `${t}: package ${n} is ${keptWhy(n)}`);
     if (ch && !(m.ok && m.exists)) add(x.id, `${t}: its file cannot be read, so it cannot be installed or moved`);
     if (ch && m.custom_enemies > 0 && !(st.custom_enemy_packages || []).includes(n)) {
-      add(x.id, `${t} has custom enemies, which only packages ${(st.custom_enemy_packages || []).slice().sort((a, b) => a - b).join(', ')} can hold`);
+      add(x.id, `${t} has custom enemies, which only packages ${st.custom_enemy_packages_text || ''} can hold`);
+    } else if (ch && m.custom_enemies > 0 && !ceFits(m).includes(n)) {
+      add(x.id, `${t}: its custom enemies' names have too few letters for package ${n}`);
     }
     // (music and sound banks are found by name: two mods cannot bring the same one; the others are checked on Install)
     for (const y of L.plan) {
@@ -1206,10 +1212,10 @@ function putInPlan(mod, n) {
       'They run as native code in the game, through the HoD proxy (dxgi.dll) the loader puts next to it. Install it only if you trust its author. Go on?')) return;
   const b = L.base[mod.id];   // (taken out earlier in this plan: back where it was, when that is still free)
   if (!b && !(mod.ok && mod.exists)) { status(`${mod.title}: its file cannot be read`, true); return; }
-  const ce = mod.custom_enemies > 0, fits = (x) => !ce || (L.state.custom_enemy_packages || []).includes(x);
-  const pkg = n && fits(n) && freeNumber(n, mod.id) ? n : b && fits(b[0]) && freeNumber(b[0], mod.id) ? b[0] : nextFreePackage(mod.id, ce);
+  const ce = mod.custom_enemies > 0, ceOk = ce ? ceFits(mod) : null, fits = (x) => !ce || ceOk.includes(x);
+  const pkg = n && fits(n) && freeNumber(n, mod.id) ? n : b && fits(b[0]) && freeNumber(b[0], mod.id) ? b[0] : nextFreePackage(mod.id, ceOk);
   if (!pkg) {
-    status(ce ? `${mod.title} has custom enemies, which only packages ${(L.state.custom_enemy_packages || []).slice().sort((a, b) => a - b).join(', ')} can hold, and none is free`
+    status(ce ? `${mod.title} has custom enemies, which only packages ${L.state.custom_enemy_packages_text || ''} can hold, and none is free`
       : `No free package number is left (1-${L.state.max_packages})`, true);
     return;
   }
@@ -1494,8 +1500,8 @@ function hmMenu(e, id, inPkgs) {
   if (on) items.push(['hm-off', 'Turn off (on Install)']);
   else if (!g.broken) items.push(['hm-on', 'Turn on (on Install)']);
   if (on && hmOnIds().length > 1) items.push(['hm-up', 'Move up'], ['hm-down', 'Move down']);
-  if (!inPkgs && !g.builtin) items.push(['hm-delete', 'Delete…', 'danger']);
-  if (!inPkgs && g.builtin && g.update && g.update.added) items.push(['hm-unupdate', `Remove the update (back to version ${g.update.shipped})…`, 'danger']);
+  if (!inPkgs && hmDeletable(g)) items.push(['hm-delete', 'Delete…', 'danger']);
+  if (!inPkgs && g.builtin && g.update && g.update.added && !g.update.former) items.push(['hm-unupdate', `Remove the update (back to version ${g.update.shipped})…`, 'danger']);
   openMenu(e, items);
 }
 $('mods').addEventListener('contextmenu', (e) => {
@@ -1572,6 +1578,8 @@ It was installed from the level editor. Its level file in the editor is not touc
   if (b.dataset.a === 'delete' && mod) askRemove(mod);
 });
 function hmUpdateText(u) {   // (a mod that comes with the tools, with an update: hodmods.Mods.layout)
+  if (u.former) return u.added ? `Dana's mod v${u.version}, added (no longer comes with the tools)`
+    : `Dana's mod v${u.version}, left in the tools folder by an older version (no longer comes with the tools)`;
   const who = u.added ? 'added' : 'copied into the tools folder';
   return u.used ? `built-in v${u.shipped}, update v${u.version} ${who}`
     : `comes with the tools (v${u.shipped}); update v${u.version} ${who} is not used: ${esc(u.reason)}`;
@@ -1589,9 +1597,12 @@ The version that comes with the tools (version ${g.update.shipped}) is used agai
   L.stateText = null;
   await refresh();
 }
+function hmDeletable(g) {   // (an added mod, or an added copy of one of Dana's mods the tools no longer ship)
+  return !g.builtin || !!(g.update && g.update.former && g.update.added);
+}
 async function askRemoveHm(id) {
   const g = hmList().find((x) => x.id === id);
-  if (!g || g.builtin) return;
+  if (!g || !hmDeletable(g)) return;
   if (!confirm(`Delete the game mod “${g.title}”?
 
 Its file is deleted from the Mod Loader.${g.enabled && g.files && g.files.length ? ' The game files it changed get the game\'s own back.' : ''}`)) return;

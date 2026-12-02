@@ -327,7 +327,7 @@ def test_scan():
 
 def test_built():
     print("-- the built nathan.hodmod")
-    path = os.path.join(HERE, "mods", "nathan.hodmod")
+    path = os.path.join(os.path.dirname(HERE), "dana_mods", "nathan.hodmod")
     p = hodmod.Patch(path)
     c = (p.m.get("characters") or [{}])[0]   # (the host-only Nathan since the release after 0.5.5: seated per start)
     check(len(p.m.get("characters") or []) == 1 and c["uuid"] == "a7d99a26-f2e1-4c2b-b4da-0ab2b0cb0676" and

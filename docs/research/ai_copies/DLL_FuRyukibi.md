@@ -19,6 +19,10 @@ dt is the think's f1. Common: its room +545, its target's room +544, its home ro
 Now waits for a player in its room (`room(player) == room`) and uses Hard's speed and delay. Its measured heights,
 spots, partners and shots are not in the language.
 
+**Full behaviour (2026-12-03):** a clone with "Its base's own AI" (or "plus mine") runs all of its own code. The clone
+engine links its partners anywhere in the level, or lets it fight alone: `FUMA_TRIO_LINK.md`. The AI copy (the script) is
+only for "Only my AI".
+
 ## New shots
 
 - Type 0, id 89 (its stream, its charge drops, the partner bursts), from the Fuma DLC's shot DLLs (file not yet

@@ -34,7 +34,7 @@ def main():
     with open(os.path.join(HERE, "k7_golden.json"), encoding="utf-8") as f:
         golden = json.load(f)
     for mid, g in sorted(golden.items()):
-        path = os.path.join(HERE, "mods", mid + ".hodmod")
+        path = os.path.join(os.path.dirname(HERE), "dana_mods", mid + ".hodmod")
         with zipfile.ZipFile(path) as z:
             m = json.loads(z.read("hodmod.json").decode("utf-8"))
             names = set(z.namelist())
@@ -55,10 +55,10 @@ def main():
                                                                   {x["name"] for x in b["items"]}),
               "%s: every item is in the script's items file" % mid)
         check("behaviour" in [f["id"] for f in p.m["features"]], "%s: the loader runs it as the behaviour engine's mod" % mid)
-    rod = hodmod.Patch(os.path.join(HERE, "mods", "shield-rod.hodmod")).m["behaviour"]
+    rod = hodmod.Patch(os.path.join(os.path.dirname(HERE), "dana_mods", "shield-rod.hodmod")).m["behaviour"]
     check([x["name"] for x in rod["bins"]] == ["spells"] and rod["rows"] == [(1, 160, True)],
           "shield-rod: the spell data is a bin made at each start, the rod's cast row (weapon 0xA0) stays native")
-    fam = hodmod.Patch(os.path.join(HERE, "mods", "familiars.hodmod")).m["behaviour"]
+    fam = hodmod.Patch(os.path.join(os.path.dirname(HERE), "dana_mods", "familiars.hodmod")).m["behaviour"]
     check(fam["kinds"]["menu_icons"][0]["frame"] == "card-icon/card_frame",
           "familiars: its card icon is a menu_icons row naming the card-icon-art frames")
     # phase 2: the loader no longer knows the four retired compiled features

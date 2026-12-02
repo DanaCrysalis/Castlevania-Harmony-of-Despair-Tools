@@ -94,5 +94,16 @@ for f in sorted(os.listdir(mods)):
         seen.add(m["id"])
         check(rec and rec.get(m["id"]) == shippedmods.entry(m), "shipped.json matches %s (v%d)" % (f, m["version"]))
 check(rec is not None and set(rec) == seen, "shipped.json names exactly the shipped files")
+# a built-in with code-patch (glyphs v9's weapon gate): an update may make only the shipped version's code writes
+if rec and "glyphs" in rec:
+    import copy
+    g = hodmod.Patch(open(os.path.join(mods, "glyphs" + hodmod.EXT), "rb").read()).m
+    u = dict(copy.deepcopy(g), version=g["version"] + 1)
+    check(shippedmods.update_problem(u, rec["glyphs"]) is None, "glyphs update with the shipped writes: accepted")
+    w = u["groups"][0]["writes"][0]
+    w["target"] = dict(w["target"], offset=w["target"]["offset"] + 1)
+    check("code-write:" in (shippedmods.update_problem(u, rec["glyphs"]) or ""), "glyphs update with another write: refused")
+    u = dict(copy.deepcopy(g), version=g["version"] + 1, groups=[], needs=[n for n in g["needs"] if n != "code-patch"])
+    check(shippedmods.update_problem(u, rec["glyphs"]) is None, "glyphs update without the gate: accepted")
 print("%d failed" % len(fails))
 sys.exit(1 if fails else 0)

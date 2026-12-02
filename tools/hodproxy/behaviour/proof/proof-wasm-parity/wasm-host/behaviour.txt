@@ -1,0 +1,3 @@
+api 1
+wasm main
+character whost 13 simon

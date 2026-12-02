@@ -4,7 +4,7 @@ Builds test_collshapes.cpp together with the game's own recompiled functions, ta
 checkout (recomps/wrexxial/HarmonyRecomp/generated/default: the five functions the proxy replaces and every function
 they call, 35 in all), with the SDK's headers and the game's compile flags, and runs it with the game's image
 (work/re/default_image.bin). The engine kind collision_shapes (K2, spec v0.28): the harness also gets the shared
-vector file tools/hodlib/tests/collision_shape_vectors.json (kinds.py's tables, as text lines) and a
+vector files tools/hodlib/tests/collision_shape_vectors.json and _v2.json (kinds.py's tables, as text lines) and a
 collision_shapes.txt written by kinds.files_text, so the proxy's tables and parser match the loader's. Also prints the
 build check values (size and FNV-1a 64 of each host function) read from
 the installed exe and map, which hodproxy.cpp's kCsFuncs must hold.
@@ -118,13 +118,17 @@ def kind_files(out):
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from hodlib import kinds
     import json
-    vec = os.path.join(out, "vectors.txt")
-    data = json.load(open(kinds.VECTORS, encoding="ascii"))
-    with open(vec, "w", encoding="ascii", newline="\n") as f:
-        for v in data["vectors"]:
-            t = v["tables"]
-            f.write("%s %d %s %s\n" % (v["kind"], int(v["water"]), v["mask"],
-                                       " ".join("%s=%s" % (k, t[k]) for k in ("mode", "top", "bottom", "left", "right", "standin"))))
+    def vector_lines(src, name):
+        path = os.path.join(out, name)
+        data = json.load(open(src, encoding="ascii"))
+        with open(path, "w", encoding="ascii", newline="\n") as f:
+            for v in data["vectors"]:
+                t = v["tables"]
+                f.write("%s %d %s %s\n" % (v["kind"], int(v["water"]), v["mask"],
+                                           " ".join("%s=%s" % (k, t[k]) for k in ("mode", "top", "bottom", "left", "right", "standin"))))
+        return path
+    vec = vector_lines(kinds.VECTORS, "vectors.txt")
+    vec2 = vector_lines(kinds.VECTORS_V2, "vectors_v2.txt")   # (v2, free heights: COLLISION_SHAPES.md §7)
     mod = "0f5e2c1a-1b2c-4d3e-8f9a-0123456789ab"
     shapes = {}
     for e in kinds.ELEF_SHAPES:
@@ -141,7 +145,7 @@ def kind_files(out):
     cs = os.path.join(out, "collision_shapes.txt")
     with open(cs, "w", encoding="ascii", newline="\n") as f:
         f.write(texts["collision_shapes.txt"])
-    return vec, cs
+    return vec, cs, vec2
 
 
 def main():
@@ -177,8 +181,8 @@ def main():
         print(r.stdout[-4000:], r.stderr[-4000:])
         print("FAIL: the harness did not build")
         return 1
-    vec, cs = kind_files(out)
-    r = subprocess.run([exe, IMAGE, vec, cs], capture_output=True, text=True, timeout=600, encoding="latin-1")
+    vec, cs, vec2 = kind_files(out)
+    r = subprocess.run([exe, IMAGE, vec, cs, vec2], capture_output=True, text=True, timeout=600, encoding="latin-1")
     print(r.stdout, r.stderr)
     print("build check values (hodproxy.cpp kCsFuncs):")
     build_check()

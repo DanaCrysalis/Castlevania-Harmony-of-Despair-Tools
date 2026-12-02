@@ -1,0 +1,45 @@
+:root { --bg:#16181d; --panel:#1d2026; --border:#2e333c; --fg:#d7dae0; --muted:#8b93a1; --sel:#2a3342; --acc:#6aa9ff;
+  --hurt:#4fc3f7; --attack:#ef5350; --other:#ffca28; --script:#e040fb; --stage:#0f1115; }
+@media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#fff; --border:#d5d9e0; --fg:#1d2026; --muted:#5d6675;
+  --sel:#e3ecfa; --acc:#1a5fd0; --hurt:#0277bd; --attack:#c62828; --other:#b28700; --script:#9c27b0; --stage:#dfe3ea; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body.cv { background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); } .small { font-size: 12px; } .grow { flex: 1; }
+a { color: var(--acc); }
+select, input[type=search], button { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px; font: inherit; }
+button { cursor: pointer; } button:hover { background: var(--sel); }
+.cv-top { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
+.cv-title { font-size: 16px; }
+.cv-msg { padding: 6px 14px; background: #5a3a12; color: #ffe0b2; }
+.cv-main { flex: 1; display: flex; min-height: 0; }
+.cv-side { width: 300px; min-width: 200px; border-right: 1px solid var(--border); display: flex; flex-direction: column; background: var(--panel); }
+.cv-sidebar { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.cv-list { flex: 1; overflow: auto; padding: 0 4px 8px; font-size: 13px; }
+.cv-list .row { padding: 3px 8px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+.cv-list .row:hover { background: var(--sel); } .cv-list .row.sel { background: var(--sel); outline: 1px solid var(--acc); }
+.cv-list .id { color: var(--muted); min-width: 3.2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.cv-list .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-list .tg { font-size: 11px; color: var(--muted); }
+.cv-list .mots { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 8px 4px 4.6ch; }
+.chip { font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; background: var(--bg); }
+.chip.sel { border-color: var(--acc); color: var(--acc); } .chip.none { opacity: .55; cursor: default; }
+.cv-notes { padding: 6px 10px; border-top: 1px solid var(--border); max-height: 30%; overflow: auto; }
+.cv-view { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+.cv-bar { padding: 6px 12px; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sw.hurt { color: var(--hurt); } .sw.attack { color: var(--attack); } .sw.other { color: var(--other); } .sw.script { color: var(--script); }
+.cv-stage { padding: 12px; display: flex; justify-content: center; }
+#cv-canvas { background: var(--stage); border: 1px solid var(--border); image-rendering: pixelated; max-width: 100%; }
+.cv-keys { display: flex; height: 22px; margin: 0 12px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.cv-keys span { border-right: 1px solid var(--border); font-size: 10px; text-align: center; color: var(--muted); overflow: hidden; cursor: pointer; }
+.cv-keys span.cur { background: var(--acc); color: var(--bg); } .cv-keys span.skip { background: repeating-linear-gradient(45deg, #8884 0 4px, transparent 4px 8px); }
+.cv-keys span.hasbox { border-bottom: 3px solid var(--attack); }
+.cv-readout { padding: 6px 12px; font-variant-numeric: tabular-nums; }
+.cv-info { padding: 0 12px 12px; color: var(--muted); }
+.cv-sounds { width: 260px; border-left: 1px solid var(--border); background: var(--panel); padding: 8px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.cv-sounds input { width: 100%; margin: 4px 0; }
+.cv-board { max-height: 320px; overflow: auto; }
+.cv-board .snd, .snd { display: block; width: 100%; text-align: left; padding: 1px 6px; margin: 1px 0; border: 0; background: transparent; font-size: 12px; }
+.cv-board .snd:hover, .snd:hover { background: var(--sel); }
+@media (max-width: 900px) { .cv-main { flex-direction: column; } .cv-side, .cv-sounds { width: auto; max-height: 40vh; } }

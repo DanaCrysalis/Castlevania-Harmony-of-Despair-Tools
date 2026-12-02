@@ -212,7 +212,23 @@ struct GameBridge {
   // handle, +4): the object events' Kind from its flags (K_NONE for an object of none of their kinds), -1 gone
   uint32_t (*soul_orb)(void* ctx, uint8_t* base, uint32_t enemy, uint32_t player, double x, double y);
   int (*object_kind)(uint8_t* base, uint32_t object);
+  // Solid cells (bh_solid.h): one stage cell (cx, cy) of the stage map [0x8291D918] (+16 header w/h, +20 the u16
+  // grid, +24 the overlay byte layer), plain guest reads and writes. SOLID_READ: the cell read 823C31D8's answer (the
+  // overlay byte when non-zero, else the grid's low byte; 3 off the grid or without the grid). SOLID_FILL: on the grid,
+  // grid low byte 0 and overlay 0: overlay = 3 and *stamp = the overlay's address -> 1; else 0. SOLID_CLEAR: the
+  // overlay still at *stamp, on the grid and holding 3: overlay = 0 -> 1; else 0. SOLID_HELD: the same test as CLEAR,
+  // no write. -1: no stage map (or no overlay, for FILL / CLEAR / HELD).
+  int (*cell)(uint8_t* base, int op, int32_t cx, int32_t cy, uint32_t* stamp);
+  // Dana's request 7b: this machine's camera view in stage pixels (x0, y0, x1, y1; y down); false: no camera now
+  bool (*camera)(uint8_t* base, double* r);
+  // Music zones (bh_sound.h hod.music, 2026-12-02): this machine's music switched to a track by cue name (the game's
+  // own switch 82599F08): 1 switching or already playing it, 0 no track of that name, -1 not now; the cue playing (or
+  // being switched to) and the stage running, by name (false: none)
+  int (*music)(void* ctx, uint8_t* base, const char* cue);
+  bool (*music_now)(uint8_t* base, char* out, size_t n);
+  bool (*stage_name)(uint8_t* base, char* out, size_t n);
 };
+enum SolidOp { SOLID_READ, SOLID_FILL, SOLID_CLEAR, SOLID_HELD };
 static GameBridge g_game;   // (set once at boot, before any hook runs; tests set their own)
 static std::atomic<uint8_t*> g_game_base{nullptr};
 
@@ -294,6 +310,28 @@ static int game_players(uint32_t* out, int max) {
 static bool game_stage_size(double* w, double* h) {
   uint8_t* base = game_read_base();
   return base && g_game.stage_size && g_game.stage_size(base, w, h);
+}
+// hod.music (bh_sound.h): as game_sound, a game call on this worker's scope; -2 without one (no call made)
+static int game_music(const char* cue) {
+  ThreadState* t = ts();
+  if (!g_game.music || !t->game_ctx || !t->game_base || t->broken) return -2;
+  void* ctx = t->game_ctx;
+  t->game_ctx = nullptr;   // (as game_call)
+  int r = g_game.music(ctx, t->game_base, cue);
+  t->game_ctx = ctx;
+  return r;
+}
+static bool game_music_now(char* out, size_t n) {
+  uint8_t* base = game_read_base();
+  return base && g_game.music_now && g_game.music_now(base, out, n);
+}
+static bool game_stage_name(char* out, size_t n) {
+  uint8_t* base = game_read_base();
+  return base && g_game.stage_name && g_game.stage_name(base, out, n);
+}
+static bool game_camera(double* r) {
+  uint8_t* base = game_read_base();
+  return base && g_game.camera && g_game.camera(base, r);
 }
 
 // A declared enemy's stand-in: its declaration (-1: not one), fields and writes (no scope needed: plain reads/writes)

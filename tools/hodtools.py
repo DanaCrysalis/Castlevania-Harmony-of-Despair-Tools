@@ -5,6 +5,10 @@ tools/build_exe.py; in this checkout `python tools/hodtools.py <command>` does t
   hodtools loader [--no-browser]                   the Mod Loader
   hodtools play --stage stageNN_NN [...]            start the game straight into a stage (what the editor's Play runs)
   hodtools use-game <harmonyrecomp.exe> | --default which game the tools use
+  hodtools check <file.hodmod> [--option id=value]  a mod checked as the Mod Loader checks it: its Lua scripts, its
+                                                   status, every hash that differs from what its recipes make
+  hodtools build-hashes <file.hodmod> [--out f | --in-place]   the same, then the mod written again with the real
+                                                   hashes (hodlib/modcheck.py has the details)
 
 The editor and the loader also run these themselves: editor-server, loader-server, extract-library,
 extract-portraits, extract-sprites, extract-gimmick-sprites.
@@ -47,6 +51,9 @@ def main():
     if cmd == "extract-gimmick-sprites":
         import extract_gimmick_sprites
         return _run(extract_gimmick_sprites.main, "extract_gimmick_sprites", rest)
+    if cmd in ("check", "build-hashes"):   # (Dana's request 6: modders' real result hashes)
+        from hodlib import modcheck
+        return modcheck.main([cmd] + rest)
     if cmd == "use-game":
         import use_game
         return _run(lambda: use_game.main(sys.argv[1:]), "use_game", rest)   # (its main takes the arguments)

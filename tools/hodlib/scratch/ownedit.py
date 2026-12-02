@@ -20,6 +20,9 @@ An enemy's `own` section (version "v": 1) is everything its build needs besides 
                              (an invisible second part follows the body's animation; guestlib EnemySpec.ghost)
    "touch": false,           (M5, optional) the body (box 0) does not hurt on touch; players still hit it
    "shots": [...],           (M5, optional) its own projectiles: see SHOTS below (each may have "sound": REF)
+   "boss": true,             (optional, 2026-12-02) a boss to the game, as a DLC clone made a boss: the first one the
+                             stage creates is the stage's boss (intro, boss music, beating it clears the stage); others
+                             play their boss music (guestlib EnemySpec.boss)
    "sound_on": {"hurt": REF, "death": REF}}   (own sounds, optional) the sound on a hit that leaves it alive and on its
                              death. REF: the name of one of its own sounds (the library enemy's "sounds" list,
                              hodlib/enemysounds.py) or the number of a game sound (0-65535, as `sound N` plays)
@@ -258,6 +261,8 @@ def validate(own, label="it"):
         raise OwnEditError("%s: attack box: on or off" % label)
     if own.get("touch") is not None and not isinstance(own["touch"], bool):
         raise OwnEditError("%s: hurts on touch: on or off" % label)
+    if own.get("boss") is not None and not isinstance(own["boss"], bool):
+        raise OwnEditError("%s: counts as the stage's boss: on or off" % label)
     sh = own.get("shots")
     if sh is not None:
         if not isinstance(sh, list) or len(sh) > SHOTS:
@@ -303,6 +308,8 @@ def validate(own, label="it"):
         out["attack_box"] = True
     if own.get("touch") is False:
         out["touch"] = False
+    if own.get("boss"):   # (written only when on, so older enemies keep their description SHA)
+        out["boss"] = True
     so = own.get("sound_on")
     if so not in (None, {}):
         if not isinstance(so, dict) or any(k not in SOUND_EVENTS for k in so):
@@ -621,6 +628,8 @@ def spec(own, box, prog=None, sounds=None):
             parts.append((1, g, mode, 0))
             kw["ghost"] = (1, g)
             kw["part_flags"][1] = BOX_TOUCH
+    if own.get("boss"):
+        kw["boss"] = True
     snd = sound_spec(own, sounds)
     if snd or (prog is not None and (prog.game_sounds or prog.own_sounds)):
         kw["sounds"] = snd or {"tag": own_tag_of(own), "count": 0}
@@ -780,6 +789,8 @@ def build(e, profiles=("dojutsu", "wrexxial"), assets=None, content_dir=None, ro
         extra["rebuild"] = rebuild_record(own, bool(e.get("portrait")))
     if p["sounds"]:   # (own sounds: the names its XEX's cues are for; a level's entry must have the same, ownkind.stage)
         extra["sounds"] = p["sounds"]
+    if own.get("boss"):   # (a boss: built into its XEX; a level's entry must say the same, ownkind.stage)
+        extra["boss"] = True
     try:
         shot = (p["shot_spec"], int(own["shot_base"], 16)) if p["shot_spec"] else None
         d, xex, info = ownkind.build_enemy(own["name"], ib, p["spec"], p["files"], portrait, ai=p["ai"], extra=extra,

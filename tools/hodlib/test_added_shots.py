@@ -23,7 +23,7 @@ sys.path.insert(0, TOOLS)
 from hodlib import cotmkit, customenemies as ce, enemyclone, enemyproxy, hodmod  # noqa: E402
 
 FAILS = []
-BUILT = os.path.join(TOOLS, "modloader", "mods", "cotm-enemies.hodmod")
+BUILT = os.path.join(TOOLS, "dana_mods", "cotm-enemies.hodmod")
 UUID = "11111111-2222-5333-8444-555555555555"
 SHOT = {"kind": "module-clone", "params": {"template": "dllshotRegionHuman", "name": "dllshotAbcd", "slot": "0x86100000",
                                            "set": {"shot_id": 0x4051}}}

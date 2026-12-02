@@ -124,7 +124,7 @@ def run(xex, expect, frames=8, log=None, services=None):
     _need(ones == 128, "the 128 table bytes are not 1 (%d)" % ones)
     for v in guestlib.VECTORS + tuple(guestlib.LIST_OFF.values()):
         _need(m.u32(v + 4) == m.u32(v + 8) == m.u32(v + 12) == 0, "vector +%d not empty" % v)
-    _need(m.u8(64) == 0 and m.u8(61) == 0 and m.u8(553) == 0, "dead/boss/gravity not 0")
+    _need(m.u8(64) == 0 and m.u8(61) == int(bool(expect.get("boss"))) and m.u8(553) == 0, "dead/boss/gravity wrong")
     rep["steps"].append("factory + base state")
     say("factory: object %08X, %d bytes" % (obj, rep["object_size"]))
     # creation
@@ -139,7 +139,7 @@ def run(xex, expect, frames=8, log=None, services=None):
     m.call(30, 0x00010007)
     m.call(30, 0x00020009)
     _need(m.u32(17404) == 0x00010007, "s30 overwrote the random key")
-    _need(m.call(12) & 0xFF == 0, "s12 says boss")
+    _need(m.call(12) & 0xFF == int(bool(expect.get("boss"))), "s12's boss answer")
     m.call(4, 0)
     rep["steps"].append("creation: s1, services, s30, s12, s4")
     # init push (phase 9) and Init

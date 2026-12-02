@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Character Viewer</title>
+<link rel="stylesheet" href="/charviewer.css">
+</head>
+<body class="cv">
+<header class="cv-top">
+  <b class="cv-title">Character Viewer</b>
+  <span class="muted small">A player character's states, animations, boxes and sounds, read from your own game files</span>
+  <span class="grow"></span>
+  <select id="cv-pick" title="One of the 12 characters of the game, or a custom character from an installed game mod"></select>
+  <a href="/" class="small">Home</a>
+</header>
+<div id="cv-msg" class="cv-msg hidden"></div>
+<main class="cv-main">
+  <aside class="cv-side">
+    <div class="cv-sidebar">
+      <select id="cv-mode" title="What the list shows">
+        <option value="states">States</option>
+        <option value="motions">All motions with art</option>
+        <option value="anims">All animations</option>
+      </select>
+      <input id="cv-filter" type="search" placeholder="Filter…">
+    </div>
+    <div id="cv-list" class="cv-list" role="listbox" aria-label="States"></div>
+    <div id="cv-notes" class="cv-notes small muted"></div>
+  </aside>
+  <section class="cv-view">
+    <div class="cv-bar">
+      <button id="cv-play" type="button" title="Play / pause (Space)">Pause</button>
+      <button id="cv-back" type="button" title="One shown frame back (,)">◀ Step</button>
+      <button id="cv-fwd" type="button" title="One shown frame on (.)">Step ▶</button>
+      <button id="cv-restart" type="button" title="From the start">⟲</button>
+      <label title="The game's frame rate: how many pictures a second it shows (Wrexxial's F6 frame rate limit; key times are 1/60 s)">Game
+        <select id="cv-fps"></select> fps</label>
+      <label title="Playback speed">Speed <select id="cv-speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select>x</label>
+      <label title="Zoom">Zoom <select id="cv-zoom"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>x</label>
+      <label><input type="checkbox" id="cv-loop" checked> Loop</label>
+    </div>
+    <div class="cv-bar">
+      <label class="sw hurt"><input type="checkbox" id="cv-b-hurt" checked> Hurt box</label>
+      <label class="sw attack"><input type="checkbox" id="cv-b-attack" checked> Attack box</label>
+      <label class="sw other"><input type="checkbox" id="cv-b-other" checked> Other boxes</label>
+      <label class="sw script"><input type="checkbox" id="cv-b-script" checked> Script boxes</label>
+      <label><input type="checkbox" id="cv-pivot" checked> Pivot</label>
+      <label><input type="checkbox" id="cv-mute"> Mute</label>
+    </div>
+    <div class="cv-stage"><canvas id="cv-canvas" width="520" height="380"></canvas></div>
+    <div id="cv-keys" class="cv-keys" title="The animation's keys: width = time; grey = never drawn at this frame rate"></div>
+    <div id="cv-readout" class="cv-readout small"></div>
+    <div id="cv-info" class="cv-info small"></div>
+  </section>
+  <aside class="cv-sounds">
+    <b>Sounds</b>
+    <div id="cv-state-sounds" class="small"></div>
+    <details id="cv-board-voice" open><summary>Voice bank</summary><input id="cv-vfilter" type="search" placeholder="Filter…"><div id="cv-voice" class="cv-board small"></div></details>
+    <details id="cv-board-se"><summary>Player sound effects</summary><input id="cv-sfilter" type="search" placeholder="Filter…"><div id="cv-se" class="cv-board small"></div></details>
+  </aside>
+</main>
+<script src="/spriteanim.js"></script>
+<script src="/charviewer.js"></script>
+</body>
+</html>

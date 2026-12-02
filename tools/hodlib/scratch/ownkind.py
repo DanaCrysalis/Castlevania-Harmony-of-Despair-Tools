@@ -72,7 +72,7 @@ def own_shots(names, image_base):
 
 def clean(label, own):
     """The "own" part of a level's custom enemy, checked -> {"name", "image_base"} (+ "shots": its own projectiles'
-    names, M5, when it has any). Raises CustomEnemyError."""
+    names, M5, when it has any; + "boss": True when it is a boss). Raises CustomEnemyError."""
     from ..enemyclone import SLOT_FIRST, SLOT_LAST, SLOT_SIZE
     if not isinstance(own, dict):
         raise ce.CustomEnemyError("%s: damaged data of an enemy made from scratch" % label)
@@ -92,6 +92,10 @@ def clean(label, own):
                 not all(isinstance(n, str) and SHOT_NAME_RE.match(n) for n in names):
             raise ce.CustomEnemyError("%s: damaged projectiles of its own" % label)
         out["shots"] = names
+    if own.get("boss") is not None and not isinstance(own["boss"], bool):
+        raise ce.CustomEnemyError("%s: damaged boss setting" % label)
+    if own.get("boss"):
+        out["boss"] = True
     return out
 
 
@@ -563,6 +567,8 @@ def stage(dst, e, modules=None):
         raise ce.CustomEnemyError("%s: its AI differs from the one its build was made with: build it again" % e["name"])
     if [s.get("name") for s in e.get("sounds") or ()] != list(info.get("sounds") or ()):   # (own sounds: its XEX's cues)
         raise ce.CustomEnemyError("%s: its sounds differ from the ones its build was made with: build it again" % e["name"])
+    if bool(own.get("boss")) != bool(info.get("boss")):   # (the boss setting is in its XEX: guestlib EnemySpec.boss)
+        raise ce.CustomEnemyError("%s: its boss setting differs from the one its build was made with: build it again" % e["name"])
     game = game_art_of(info)
     if game:   # (M4 step 5: game pictures never go into a package; the install draws them from that PC's game)
         check_rebuild(src, info, e["name"])

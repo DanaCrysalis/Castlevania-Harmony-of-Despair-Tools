@@ -27,7 +27,8 @@
        S.index.custom_enemy_bases.some((b) => b.name === 'DLL_FCzombi' && b.installed && b.values.hp > 0), (S.index.custom_enemy_bases || []).length);
     ok('and the 50 base-game ones (7 bosses among them) (they need the HoD proxy)', S.index.custom_enemy_bases.filter((b) => b.basegame && b.proxy).length === 50 &&
        S.index.custom_enemy_bases.some((b) => b.name === 'zombi' && b.basegame && b.installed && b.values.hp > 0));
-    ok('limits: 10 per level, 5 per base, packages 9, 10, 17-20', lim.per_level === 10 && lim.per_base === 5 && lim.packages.slice().sort((a, b) => a - b).join() === '9,10,17,18,19,20');
+    ok('limits: 10 per level, 5 per base, packages 9, 10, 17-99', lim.per_level === 10 && lim.per_base === 5 && lim.packages.length === 85 &&
+       lim.packages.slice().sort((a, b) => a - b).slice(0, 7).join() === '9,10,17,18,19,20,21' && lim.packages_text === '9, 10 and 17-99' && lim.kill_count_packages === 20);
 
     // a new one from R. Zombie: the original's values
     ceOpen();

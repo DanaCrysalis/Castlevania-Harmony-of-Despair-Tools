@@ -100,7 +100,7 @@ def test_uuids():
           and rows["item/glyph/refectio"]["legacy_id"] == "glyphs/refectio" and
           rows["item/glyph/refectio"]["kind"] == "glyph", "identities(): kinds, owners, legacy ids")
     # packages (nathan, the cotm kit: built-in)
-    built = hodmod.Patch(os.path.join(TOOLS, "modloader", "mods", "nathan.hodmod"))
+    built = hodmod.Patch(os.path.join(TOOLS, "dana_mods", "nathan.hodmod"))
     check(built.m["packages"][0]["uuid"] == make_hodmods.BUILTIN_UUIDS["nathan"]["package/%s" % built.m["packages"][0][
         "id"]] and built.m["packages"][0]["uuid_from"] == "stored", "a package's stored uuid (nathan)")
     # frozen by the catalog

@@ -209,13 +209,42 @@ constexpr uint32_t kExeWallL = 0x8225B080, kExeWallR = 0x8225B0C8, kExeFloor = 0
                    kExeStageVar = 0x8291D918, kExeSlopeA = 0x82245998, kExeSlopeB = 0x82245A80;
 constexpr uint32_t kCellRead = 28;   // (the stage object bytes sub_823C31D8 reads: +16 header, +20 / +24 its layers)
 constexpr uint32_t kCellsMax = 1u << 22;   // (a map's cells believed: width * height from its header)
+// While a ReadScope is open (one think's long walk, e.g. the Fuma trio's handle-table search), readable() remembers
+// the last 8 readable regions it found and answers from them without a VirtualQuery: on the guest's large committed
+// regions each query can take a millisecond, and thousands of them froze the game for seconds (game test 2026-12-03,
+// FT1.1). Nothing is freed during one think on the game thread, so a region found readable stays readable until the
+// scope closes.
+struct ReadCache {
+  const uint8_t* lo[8] = {};
+  const uint8_t* hi[8] = {};
+  int open = 0, next = 0;
+};
+ReadCache g_read;
+struct ReadScope {
+  ReadScope() { g_read.open++; }
+  ~ReadScope() {
+    if (--g_read.open == 0) g_read = ReadCache();
+  }
+  ReadScope(const ReadScope&) = delete;
+  ReadScope& operator=(const ReadScope&) = delete;
+};
 inline bool readable(uint8_t* base, uint32_t a, uint32_t n) {   // (committed, not guarded, one region)
   if (!a || uint64_t(a) + n > 0x100000000ull) return false;
   const uint8_t* p = base + a;
+  if (g_read.open)
+    for (int i = 0; i < 8; i++)
+      if (g_read.lo[i] && p >= g_read.lo[i] && p + n <= g_read.hi[i]) return true;
   HodaiMbi m;
   if (!VirtualQuery(p, &m, sizeof m) || m.State != 0x1000 /* MEM_COMMIT */) return false;
   if (m.Protect & (0x01 /* PAGE_NOACCESS */ | 0x100 /* PAGE_GUARD */)) return false;
-  return p + n <= (const uint8_t*)m.BaseAddress + m.RegionSize;
+  const uint8_t* lo = (const uint8_t*)m.BaseAddress;
+  const uint8_t* hi = lo + m.RegionSize;
+  if (g_read.open) {
+    g_read.lo[g_read.next] = lo;
+    g_read.hi[g_read.next] = hi;
+    g_read.next = (g_read.next + 1) % 8;
+  }
+  return p + n <= hi;
 }
 constexpr uint32_t bl_word(uint32_t pc, uint32_t target) { return 0x48000001u | ((target - pc) & 0x03FFFFFCu); }
 int g_exe_queries = -1;   // -1 not checked yet; 0 none (the mailbox probes); 1 the probe services; 2 and the cell query
@@ -515,7 +544,7 @@ struct LibSlot {
   uint8_t n;      // words of its body
   uint32_t w[11];
 };
-enum { L_OFF689, L_POS, L_VEL, L_GRAV, L_FLIP, L_VIS, L_SCALE, L_ANIM, L_CELL, L_S178, L_S228, L_S212, L_N };
+enum { L_OFF689, L_POS, L_VEL, L_GRAV, L_FLIP, L_VIS, L_SCALE, L_ANIM, L_CELL, L_S178, L_S228, L_S212, L_LINK, L_N };
 constexpr LibSlot kLibSlots[L_N] = {
     {300, 2, {0x988302B1u, 0x4E800020u}},                                         // s75  stb r4,689(r3): all collision off
     {488, 5, {0xC0040000u, 0xD00300A4u, 0xC0050000u, 0xD00300A8u, 0x4E800020u}},  // s122 position (*r4, *r5) -> +164/+168
@@ -530,6 +559,7 @@ constexpr LibSlot kLibSlots[L_N] = {
     {712, 6, {0x814302B8u, 0x1D640084u, 0x7D6A5A14u, 0x3940FFFFu, 0xB14B0068u, 0x4E800020u}},   // s178 part r4 +104 = -1
     {912, 4, {0x816302B8u, 0x1D440084u, 0x7C6B502Eu, 0x4E800020u}},              // s228 -> part r4's animation +0
     {848, 5, {0x814302C8u, 0x1D640084u, 0x7D6A5A14u, 0x90AB0030u, 0x4E800020u}},  // s212 second list's part r4 +48 = r5
+    {1172, 2, {0x9083447Cu, 0x4E800020u}},                                        // s293 stw r4,17532(r3): link request
 };
 constexpr uint32_t kVtableBytes = 309 * 4;
 inline bool in_image(uint32_t a, uint32_t n) {   // (the module's own image / code, where the build says it is)
@@ -774,6 +804,12 @@ struct Lib {
   void flip2(int part, uint32_t flags) {
     if (uint32_t fn = slot(L_S212)) return call(fn, uint64_t(part), flags);
     REX_STORE_U32(REX_LOAD_U32(obj + 712) + part * 132 + 48, flags);
+  }
+  // s293 (vt+1172, stw r4,17532(r3)): asks the game to link the object of handle r4 (the exe answers it before the next
+  // think: s294 +17536 then holds that object), as the Fuma trio's setup calls it after its partner lookup
+  void link(uint32_t handle) {
+    if (uint32_t fn = slot(L_LINK)) return call(fn, handle);
+    REX_STORE_U32(obj + 17532, handle);
   }
   void part_unlink(int part) {   // s178 (vt+712): part +104 (u16) = -1, as the Warg's and Ryukotsu's turns call it
     if (uint32_t fn = slot(L_S178)) return call(fn, uint64_t(part));
@@ -1722,6 +1758,122 @@ uint32_t find_standin(uint8_t* base, uint32_t obj, uint32_t handle) {
   uint32_t st = table_obj(base, handle);
   return standin_ok(base, st, obj, handle) ? st : 0;
 }
+#ifdef HODAI_FUMA
+// The Fuma trio's partner link (HODAI_FUMA = enemyclone.FUMA_TRIO: 0 Oxocutioner DLL_FuKyokotsu, 1 Chimyriad
+// DLL_FuRyukibi, 2 Decapiclops DLL_FuDokugan; docs/research/ai_copies/FUMA_TRIO_LINK.md). Their own setup (state +17600
+// = 0, sub-state +17604) looks for its two partner bosses with the exe's findNamedAt (+17524) at fixed points of the
+// Fuma stage: sub-state 2 partner A, 4 partner B; found, it asks for the link (s293) and goes to 3 / 5, which take the
+// linked object into slot A / B (10 tries, then 0) and go on to 4 / 6; 6 ends the setup. Not found, it asks again the
+// next frame without end: anywhere else it never leaves its setup (game-tested 2026-12-03). After its own think the
+// engine looks for that partner itself, anywhere in the level, and goes on as its own code does when it finds one
+// (s293, then the next sub-state, read by its own code in the next think); with none after kFumaGiveUp thinks it goes
+// on as its own code does after its 10 tries (slot 0, the sub-state after): it fights alone (no heads to absorb).
+// Its own code does everything else (souls, pillars, heads, sweep, flip, its shots). A partner is a live stand-in of
+// the handle table whose DLL object's image (its name pointer +56 rounded down to 64 KB: the stock image or a clone
+// slot) holds that kind's two partner names where its kind's image holds them; the same room first, then the nearest.
+struct FumaKind {
+  uint32_t image;      // the stock image's base
+  uint16_t rva[2];     // where that image holds its two partners' names (the strings its setup passes findNamedAt)
+  const char* name[2];
+  uint8_t want[2];     // the kinds of partners A and B
+  uint16_t slot[2];    // the fields its sub-states 3 / 5 store them in
+};
+constexpr FumaKind kFuma[3] = {
+    {0x89200000u, {0x2080, 0x2090}, {"DLL_FuDokugan", "DLL_FuRyukibi"}, {2, 1}, {17720, 17724}},
+    {0x89280000u, {0x1EBC, 0x1ECC}, {"DLL_FuKyokotsu", "DLL_FuDokugan"}, {0, 2}, {17772, 17776}},
+    {0x89180000u, {0x1E44, 0x1E54}, {"DLL_FuKyokotsu", "DLL_FuRyukibi"}, {0, 1}, {17800, 17804}},
+};
+constexpr uint32_t kFumaState = 17600, kFumaSub = 17604, kFumaObj = 17808;   // (the fields read; +17804 the last slot)
+constexpr uint32_t kCloneFirst = 0x86000000u, kCloneLast = 0x87F00000u, kCloneSlot = 0x100000u;   // (enemyclone.SLOT_*)
+constexpr uint16_t kFumaEvery = 15, kFumaGiveUp = 180;   // (a search 4 times a second; alone after 3 s)
+int fuma_kind(uint8_t* base, uint32_t name_ptr) {   // the kind of the image a DLL name pointer is in, -1: none
+  uint32_t s = name_ptr & 0xFFFF0000u;
+  for (int k = 0; k < 3; k++) {
+    const FumaKind& f = kFuma[k];
+    if (s != f.image && !(s >= kCloneFirst && s <= kCloneLast && (s - kCloneFirst) % kCloneSlot == 0)) continue;
+    bool ok = true;
+    for (int i = 0; i < 2 && ok; i++) {
+      size_t n = strlen(f.name[i]) + 1;
+      ok = readable(base, s + f.rva[i], uint32_t(n)) && !memcmp(base + s + f.rva[i], f.name[i], n);
+    }
+    if (ok) return k;
+  }
+  return -1;
+}
+// a live partner of kind want's handle, 0: none
+uint32_t fuma_find(uint8_t* base, uint32_t obj, int want) {
+  ReadScope rs;   // (the walk checks thousands of addresses: one VirtualQuery per region, not per check)
+  if (!handle_fn_ok(base) || !readable(base, kExeHandleTable, 4)) return 0;
+  uint32_t mgr = REX_LOAD_U32(kExeHandleTable);
+  if (!mgr || !readable(base, mgr + kHandleTableAt, 8)) return 0;
+  uint32_t tab = REX_LOAD_U32(mgr + kHandleTableAt), end = REX_LOAD_U32(mgr + kHandleTableAt + 4);
+  if (!tab || end <= tab) return 0;
+  uint32_t n = (end - tab) / 16;
+  if (n > kHandleEntries) n = kHandleEntries;
+  if (!readable(base, tab, n * 16)) return 0;
+  uint32_t me = REX_LOAD_U32(obj + kDllHandle), best = 0;
+  uint8_t room = REX_LOAD_U8(obj + 545);
+  float x = ld_f32(base, obj + 164), y = ld_f32(base, obj + 168);
+  double best_d = 0;
+  bool best_room = false;
+  for (uint32_t i = 0; i < n; i++) {
+    uint32_t h = REX_LOAD_U32(tab + i * 16);
+    if (!h || h == 0xFFFFFFFFu || h == me || (h & 0xFFFFu) != i) continue;
+    uint32_t st = table_obj(base, h);   // (live, as getObjectPos takes it)
+    if (!st || !readable(base, st, 8) || REX_LOAD_U32(st) != kStandInVt || REX_LOAD_U32(st + 4) != h ||
+        !readable(base, st + kStandInDll, 4))
+      continue;
+    uint32_t d = REX_LOAD_U32(st + kStandInDll);
+    if (!d || !readable(base, d, kFumaObj) || REX_LOAD_U32(d + kDllHandle) != h || REX_LOAD_U8(d + 64)) continue;
+    uint32_t np = REX_LOAD_U32(d + 56);
+    int kind = fuma_kind(base, np);
+    if (kind != want) continue;
+    float px = ld_f32(base, d + 164), py = ld_f32(base, d + 168);
+    double dd = std::isfinite(px) && std::isfinite(py) ? double(px - x) * (px - x) + double(py - y) * (py - y) : 1e30;
+    bool same = REX_LOAD_U8(d + 545) == room;
+    if (!best || (same && !best_room) || (same == best_room && dd < best_d)) {
+      best = h;
+      best_d = dd;
+      best_room = same;
+    }
+  }
+  return best;
+}
+struct FumaTry {
+  uint32_t handle = 0, sub = 0;
+  uint16_t thinks = 0;
+};
+std::unordered_map<uint32_t, FumaTry> g_fuma;
+// after its own think: its setup still looking for a partner at the Fuma stage's point
+void fuma_link(PPCContext& ctx, uint8_t* base, uint32_t obj) {
+  if (!readable(base, obj, kFumaObj)) return;
+  uint32_t sub = REX_LOAD_U32(obj + kFumaSub), handle = REX_LOAD_U32(obj + kDllHandle);
+  if (REX_LOAD_U32(obj + kFumaState) != 0 || (sub != 2 && sub != 4)) {
+    if (!g_fuma.empty()) g_fuma.erase(obj);
+    return;
+  }
+  if (g_fuma.size() > 64 && !g_fuma.count(obj)) g_fuma.clear();
+  FumaTry& t = g_fuma[obj];
+  if (t.handle != handle || t.sub != sub) {   // (a new lookup)
+    t = FumaTry();
+    t.handle = handle;
+    t.sub = sub;
+  }
+  if (t.thinks++ % kFumaEvery) return;
+  const FumaKind& f = kFuma[HODAI_FUMA];
+  int which = sub == 4 ? 1 : 0;
+  if (uint32_t h = fuma_find(base, obj, f.want[which])) {
+    Lib lib(ctx, base, obj);
+    lib.link(h);
+    REX_STORE_U32(obj + kFumaSub, sub + 1);
+    g_fuma.erase(obj);
+  } else if (t.thinks > kFumaGiveUp) {
+    REX_STORE_U32(obj + f.slot[which], 0);
+    REX_STORE_U32(obj + kFumaSub, sub + 2);
+    g_fuma.erase(obj);
+  }
+}
+#endif
 inline bool k_ok(float k) { return std::isfinite(k) && k > 0 && k <= float(hodgame::kGravityKMax); }
 // an entry's enemy and stand-in as the entry knows them (the DLL object still holds the handle; the stand-in, when one
 // was found, is still that enemy's)
@@ -1736,6 +1888,7 @@ void forget_grav(uint8_t* base, uint32_t obj, const Grav& gv) {
   if (!memcmp(&cur, &gv.set, 4)) st_f32(base, gv.standin + kStandInK, gv.own);
 }
 void prune_grav(uint8_t* base) {   // (never grows without end: the dead entries first, all only if that is not enough)
+  ReadScope rs;   // (up to 4096 entries checked in one think: one VirtualQuery per region, not per check)
   for (auto it = g_grav.begin(); it != g_grav.end();) it = grav_live(base, it->first, it->second) ? std::next(it) : g_grav.erase(it);
   if (g_grav.size() > 4096) {
     for (auto& kv : g_grav) forget_grav(base, kv.first, kv.second);
@@ -1744,6 +1897,7 @@ void prune_grav(uint8_t* base) {   // (never grows without end: the dead entries
 }
 void apply_gravity(PPCContext& ctx, uint8_t* base, uint32_t obj) {   // (ctx: kept for the think's call; unused)
   (void)ctx;
+  ReadScope rs;   // (about 10 checks each think, all in a few regions; it reads and writes only, no game code runs)
   float g = area_gravity(base);
   if (g == 0 || !readable(base, obj + kDllHandle, 4)) return;
   uint32_t handle = REX_LOAD_U32(obj + kDllHandle);
@@ -1804,6 +1958,8 @@ extern "C" void HODAI_THINK(PPCContext& __restrict ctx, uint8_t* base) {
       // does: +63 (the boss music fades) and +65 (-> exe +467 on the next pull: the stage clear when it is the boss)
     uint32_t me = ctx.r3.u32;
     if (REX_LOAD_U8(me + 64)) {
+      // (several bosses, e.g. the Fuma trio's boss form: the level's "Must be beaten" placements and the proxy's
+      // boss_rules hold the stage clear until all of them are beaten, MULTI_BOSS.md)
       REX_STORE_U8(me + 63, 1);
       REX_STORE_U8(me + 65, 1);
     } else if (REX_LOAD_U8(me + 544) == REX_LOAD_U8(me + 545)) {
@@ -1811,7 +1967,18 @@ extern "C" void HODAI_THINK(PPCContext& __restrict ctx, uint8_t* base) {
     }
   }
 #endif
-  if (!g_program.ok) return HODAI_THINK_IMP(ctx, base);   // (no AI of its own: the enemy's own think)
+  if (!g_program.ok) {   // (no AI of its own: the enemy's own think)
+#ifdef HODAI_FUMA
+    PPCContext own = ctx;
+    HODAI_THINK_IMP(ctx, base);
+    restore(ctx, own);
+    fuma_link(ctx, base, own.r3.u32);   // (its partners, where its own lookup fails)
+    restore(ctx, own);
+    return;
+#else
+    return HODAI_THINK_IMP(ctx, base);
+#endif
+  }
   uint32_t obj = ctx.r3.u32;
   double dt = ctx.f1.f64;
   PPCContext saved = ctx;
@@ -1844,6 +2011,10 @@ extern "C" void HODAI_THINK(PPCContext& __restrict ctx, uint8_t* base) {
   if (g_program.mode == MODE_EXTEND) {
     HODAI_THINK_IMP(ctx, base);
     restore(ctx, saved);
+#ifdef HODAI_FUMA
+    fuma_link(ctx, base, obj);   // (its partners, where its own lookup fails)
+    restore(ctx, saved);
+#endif
     own_ran = true;
   }
   if (REX_LOAD_U8(obj + 64)) {   // dying: the AI rests
@@ -1890,7 +2061,13 @@ extern "C" void HODAI_THINK(PPCContext& __restrict ctx, uint8_t* base) {
   if (found == g_enemies.end() || !found->second.started || found->second.handle != handle) {
     refresh_program(base, true);   // (a new enemy: the level may have brought another AI)
     if (!g_program.ok) {
-      if (!own_ran) HODAI_THINK_IMP(ctx, base);   // (extend mode ran it above already)
+      if (!own_ran) {   // (extend mode ran it above already)
+        HODAI_THINK_IMP(ctx, base);
+        restore(ctx, saved);
+#ifdef HODAI_FUMA
+        fuma_link(ctx, base, obj);
+#endif
+      }
       restore(ctx, saved);
       return;
     }

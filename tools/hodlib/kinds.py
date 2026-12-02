@@ -1,7 +1,7 @@
 """Engine kinds (spec v0.28 "level and menu kinds", plan COMPILED_MODS_TO_LUA_PLAN.md §3, §8, §9): tables a mod's
 .hodmod markup fills and the HoD proxy applies natively. Three kinds, in a mod's "behaviour" block:
 
-  collision_shapes  [{id, name?, kind, rects | mask, water?, default_code?}]   your own cell shapes (§8)
+  collision_shapes  [{id, name?, kind, rects | mask | height, water?, default_code?}]   your own cell shapes (§8)
   gimmick_tags      [{gimmick, tag, draw?, activation?, prompt_text?}]        warpMirror options by params word 3
   menu_icons        [{slot, characters, frame, dim_frame}]                     the Enchanted slot's icon per character
 
@@ -20,7 +20,9 @@ Kind files (ASCII, LF, positional fields; the proxy's own reading of them is K2-
   collision_shapes.txt
     kinds 1
     shape <n> <mod id> <shape id> <kind> <water 0|1> <mask>      n = 1.., every shape some stage of the start uses;
-                                                                   mask = 16 rows x 4 hex digits, row 0 first, bit 15 = x 0
+                                                                   mask = 16 rows x 4 hex digits, row 0 first, bit 15 = x 0,
+                                                                   or pure:<pure id> (kinds 3: the mod's cell_height
+                                                                   function makes the body at the start)
     stage <stage name>                                             a stage of the start's chapters with a table
     row <r> <code>=<n> ...                                         r = 1.., code 2 hex digits; that room row's slots
     room <room> <r>                                                room 0-255 -> its row (rooms not listed: default_row)
@@ -33,20 +35,28 @@ Kind files (ASCII, LF, positional fields; the proxy's own reading of them is K2-
     kinds 1
     icon <slot> <character> <frame> <dim_frame> <mod id>
 
-A proxy build that reads them carries PROXY_MARK ("hodkinds 1"); without it a start with kinds is refused.
+A proxy build that reads them carries PROXY_MARK ("hodkinds 1"); without it a start with kinds is refused. A start whose
+shapes include a v2 body (free heights) writes "kinds 2" at the top of collision_shapes.txt and needs PROXY_MARK2
+("hodkinds 2"); a start with v1 bodies only still writes "kinds 1", so older proxies keep running it. A start with a
+shape made by a cell_height pure function ("height": "<pure id>", WASM_LOADTIME_COMPILE.md §17) writes "kinds 3" and
+needs PROXY_MARK3 ("hodkinds 3"): the proxy bakes the function after the mods load and builds the body then (a body
+the v2 rule refuses, or a failed function, makes that shape act like its stock code; the loader can't check it ahead).
 """
 import json
 import os
 import re
 
 PROXY_MARK = b"hodkinds 1"
+PROXY_MARK2 = b"hodkinds 2"         # (the proxy also builds v2 bodies: collision_shapes.txt "kinds 2")
+PROXY_MARK3 = b"hodkinds 3"         # (... and shapes made by a cell_height pure function: "kinds 3", "pure:<id>")
+PURE_KIND = "cell_height"
 FOLDER = "kinds"                     # HOD_FEATURE_DATA\kinds\ (a folder of its own: no mod id clashes with it)
 FILES = {"collision_shapes": "collision_shapes.txt", "gimmick_tags": "gimmick_tags.txt", "menu_icons": "menu_icons.txt"}
 KEYS = tuple(FILES)                  # (the behaviour block's kind keys)
 HUB_IDS = {"gimmick_tags": "gimmick-tags", "menu_icons": "menu-icons"}   # (hub rows the loader names in HOD_FEATURES)
 
 SHAPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
-SHAPE_KEYS = {"id", "name", "kind", "rects", "mask", "water", "default_code", "slopes"}
+SHAPE_KEYS = {"id", "name", "kind", "rects", "mask", "height", "water", "default_code", "slopes"}
 KINDS_V1 = ("solid", "platform", "hazard", "hazard-platform")
 KINDS_LATER = {"walls": "v1b", }     # (kinds known but not open yet: refused with the stage that opens them)
 MAX_SHAPES = 64                      # per mod
@@ -99,6 +109,7 @@ ELEF_TAGS = [
 ]
 
 VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "collision_shape_vectors.json")
+VECTORS_V2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "collision_shape_vectors_v2.json")
 
 
 class KindsError(ValueError):
@@ -163,6 +174,33 @@ def column_profile(mask, x):
     return {(0,) * 16: "E", (1,) * 16: "F", (1,) * 8 + (0,) * 8: "T", (0,) * 8 + (1,) * 8: "B"}.get(col)
 
 
+# v2, free heights (plan K10; COLLISION_SHAPES.md §7): the probes answer any body exactly; every other caller of the
+# cell read gets the stand-in of the column's QUANTISED profile: a half (rows 0-7, rows 8-15) counts as body when at
+# least HALF_MIN of its 8 rows are. A body is allowed when, in every column, each body row lies within V2_TOLERANCE rows
+# of a quantised row and the other way round (so the code readers' view is within 4 px of the probes'), and the
+# quantised profiles change only at column 8, as v1's do. For a v1 body the quantised profile is its exact profile.
+HALF_MIN = 4
+V2_TOLERANCE = 4
+PROFILE_ROWS = {"E": (), "F": tuple(range(16)), "T": tuple(range(8)), "B": tuple(range(8, 16))}
+
+
+def quantised_profile(mask, x):
+    """The column's profile as the stand-ins see it (v2): "E", "F", "T" or "B" by the HALF_MIN rule."""
+    top = sum(mask[y * 16 + x] for y in range(8)) >= HALF_MIN
+    bottom = sum(mask[y * 16 + x] for y in range(8, 16)) >= HALF_MIN
+    return "F" if top and bottom else "T" if top else "B" if bottom else "E"
+
+
+def column_offset(mask, x, prof):
+    """The largest distance in rows between a body row of column x and the nearest row of profile prof, or the other
+    way round (16 when one of them is empty and the other is not; 0 when both are)."""
+    body = [y for y in range(16) if mask[y * 16 + x]]
+    rows = PROFILE_ROWS[prof]
+    if not body or not rows:
+        return 16 if body or rows else 0
+    return max(max(min(abs(a - b) for b in rows) for a in body), max(min(abs(a - b) for a in body) for b in rows))
+
+
 # The stand-in table (§8.4; spec v0.28 B): (kind, water) -> profile -> (code at rows < 8, code at rows >= 8). The solid
 # column is today's cell_standin for the six blocks (tested in game 2026-11-22): T is 0x03 in all rows, B 0x33 below.
 STANDINS = {
@@ -175,23 +213,31 @@ STANDINS = {
 }
 
 
+def body_version(mask):
+    """1 when every column is a v1 profile (E/F/T/B), else 2 (free heights)."""
+    return 1 if all(column_profile(mask, x) for x in range(16)) else 2
+
+
 def check_body(mask, kind, water, what):
-    """The v1 body rules (spec v0.28 E, plan §9.3). Raises KindsError naming the shape and the rule."""
+    """The v1 and v2 body rules (spec v0.28 E, plan §9.3; v2: COLLISION_SHAPES.md §7). -> the 16 column profiles the
+    stand-ins use (exact for v1, quantised for v2). Raises KindsError naming the shape and the rule."""
     if not any(mask):
         raise KindsError("%s: the body is empty" % what)
     if all(mask):
         raise KindsError("%s: the body is the whole cell (use the game's own codes for a full cell)" % what)
     profiles = []
     for x in range(16):
-        p = column_profile(mask, x)
-        if p is None:
-            raise KindsError("%s: column %d is not empty, full, the top half or the bottom half (v1 bodies; free "
-                             "heights come with v2)" % (what, x))
+        p = quantised_profile(mask, x)
+        if column_offset(mask, x, p) > V2_TOLERANCE:
+            raise KindsError("%s: column %d is more than %d rows from the cell's halves (other game code sees each "
+                             "column by halves, a half counting as body when %d or more of its 8 rows are: every body "
+                             "row must be within %d rows of such a half and the other way round; free heights, v2)"
+                             % (what, x, V2_TOLERANCE, HALF_MIN, V2_TOLERANCE))
         profiles.append(p)
     for g in (0, 8):
         if len(set(profiles[g:g + 8])) != 1:
-            raise KindsError("%s: columns %d-%d differ (v1 bodies change only at column 8; 1-px columns come with "
-                             "v1b)" % (what, g, g + 7))
+            raise KindsError("%s: columns %d-%d differ by halves (bodies change halves only at column 8; 1-px "
+                             "columns come with v1b)" % (what, g, g + 7))
     if water and kind not in ("solid", "platform"):
         raise KindsError("%s: water only with solid or platform (water never hurts)" % what)
     if kind == "hazard-platform" and "B" in profiles:
@@ -203,16 +249,26 @@ def shape_tables(shape):
     """Per shape (§8.7): {"mode", "top", "bottom", "left", "right", "standin"}, each 256 ints indexed y * 16 + x.
     mode 1 on a body pixel, else 0; top / bottom: the vertical run through the pixel (first row, exclusive end);
     left / right: the horizontal run (first column, exclusive end); all four 0 on open pixels. standin: the stock code
-    every other caller sees at that point (§8.4)."""
+    every other caller sees at that point (§8.4): the column's quantised profile's code, except that open rows above
+    the column's first body row take the empty code and body rows whose half reads empty take the other half's code
+    (COLLISION_SHAPES.md §7.2, K10-G2: the ground-class check calls a full code ground whatever the floor probe says,
+    and the walk check samples the row above the surface). v1 bodies: unchanged."""
     mask, kind, water = shape["mask"], shape["kind"], bool(shape.get("water"))
     t = {k: [0] * 256 for k in ("mode", "top", "bottom", "left", "right", "standin")}
     table = STANDINS[(kind, water)]
+    empty = table["E"][0]
     for x in range(16):
-        prof = column_profile(mask, x)
+        prof = quantised_profile(mask, x)
         lo, hi = table[prof]
+        first = next((y for y in range(16) if mask[y * 16 + x]), 16)
         for y in range(16):
             i = y * 16 + x
-            t["standin"][i] = lo if y < 8 else hi
+            code = lo if y < 8 else hi
+            if not mask[i] and y < first:
+                code = empty
+            elif mask[i] and code == empty:
+                code = hi if y < 8 else lo
+            t["standin"][i] = code
             if not mask[i]:
                 continue
             t["mode"][i] = 1
@@ -233,9 +289,20 @@ def shape_tables(shape):
     return t
 
 
-def parse_shape(e, what):
+def pure_heights(pure):
+    """{pure id: kind} of a behaviour block's "pure" list as written (entries that aren't {id, kind} are skipped: the
+    behaviour parse refuses them)."""
+    out = {}
+    for p in pure if isinstance(pure, list) else ():
+        if isinstance(p, dict) and isinstance(p.get("id"), str) and isinstance(p.get("kind"), str):
+            out[p["id"]] = p["kind"]
+    return out
+
+
+def parse_shape(e, what, pure=None):
+    """pure: {pure id: kind} of the block (pure_heights), for "height"."""
     if not isinstance(e, dict):
-        raise KindsError("%s: {id, name, kind, rects or mask, water, default_code}" % what)
+        raise KindsError("%s: {id, name, kind, rects or mask or height, water, default_code}" % what)
     extra = sorted(set(e) - SHAPE_KEYS)
     if extra:
         raise KindsError("%s: unknown key %s" % (what, extra[0]))
@@ -253,28 +320,37 @@ def parse_shape(e, what):
         raise KindsError("%s: kind %s comes with %s" % (w, kind, KINDS_LATER[kind]))
     if kind not in KINDS_V1:
         raise KindsError("%s: kind is one of %s" % (w, ", ".join(KINDS_V1)))
-    if ("rects" in e) == ("mask" in e):
-        raise KindsError("%s: rects or mask (one of them)" % w)
-    mask = rects_mask(e["rects"], w + " rects") if "rects" in e else picture_mask(e["mask"], w + " mask")
+    if ("rects" in e) + ("mask" in e) + ("height" in e) != 1:
+        raise KindsError("%s: rects, mask or height (one of them)" % w)
     water = e.get("water", False)
     if not isinstance(water, bool):
         raise KindsError("%s: water is true or false" % w)
-    profiles = check_body(mask, kind, water, w)
+    hp = e.get("height")
+    if "height" in e:   # (made at the start by the mod's cell_height function: the proxy applies the body rules)
+        if not isinstance(hp, str) or (pure or {}).get(hp) != PURE_KIND:
+            raise KindsError("%s.height: the id of one of the block's pure functions of kind %s" % (w, PURE_KIND))
+        if water and kind not in ("solid", "platform"):
+            raise KindsError("%s: water only with solid or platform (water never hurts)" % w)
+        mask, profiles = None, []
+    else:
+        mask = rects_mask(e["rects"], w + " rects") if "rects" in e else picture_mask(e["mask"], w + " mask")
+        profiles = check_body(mask, kind, water, w)
     dc = e.get("default_code")
     if dc is not None and (isinstance(dc, bool) or dc not in DEFAULT_CODES):
         raise KindsError("%s: default_code is one of 0x11-0x1F (17-31; only for levels made before shapes had ids)" % w)
     return {"id": sid, "name": name or sid, "kind": kind, "water": water, "mask": mask, "profiles": "".join(profiles),
-            "default_code": dc}
+            "version": 3 if mask is None else body_version(mask), "default_code": dc, "pure": hp}
 
 
-def parse_collision_shapes(v):
-    """A block's collision_shapes -> [{id, name, kind, water, mask (256 ints 0/1, y * 16 + x), profiles, default_code}].
-    Raises KindsError."""
+def parse_collision_shapes(v, pure=None):
+    """A block's collision_shapes -> [{id, name, kind, water, mask (256 ints 0/1, y * 16 + x; None for a shape made by
+    a cell_height function), profiles, version (1, 2, or 3: made by a function), default_code, pure (its pure id or
+    None)}]. pure: {pure id: kind} of the block (pure_heights). Raises KindsError."""
     if not isinstance(v, list) or len(v) > MAX_SHAPES:
         raise KindsError("behaviour.collision_shapes: a list of up to %d shapes" % MAX_SHAPES)
     out, ids, codes = [], set(), {}
     for i, e in enumerate(v):
-        s = parse_shape(e, "behaviour.collision_shapes[%d]" % i)
+        s = parse_shape(e, "behaviour.collision_shapes[%d]" % i, pure)
         if s["id"] in ids:
             raise KindsError("collision shape %s: the id is used twice" % s["id"])
         ids.add(s["id"])
@@ -418,7 +494,7 @@ def parse_block(b, text_ok=None):
     """The kind keys of a behaviour block -> {key: parsed rows} for the keys it has ({} with none). Raises KindsError."""
     out = {}
     if "collision_shapes" in b:
-        out["collision_shapes"] = parse_collision_shapes(b["collision_shapes"])
+        out["collision_shapes"] = parse_collision_shapes(b["collision_shapes"], pure_heights(b.get("pure")))
     if "gimmick_tags" in b:
         out["gimmick_tags"] = parse_gimmick_tags(b["gimmick_tags"], text_ok)
     if "menu_icons" in b:
@@ -451,7 +527,7 @@ def catalogue(mods):
     out = []
     for mid, uuid, title, b in mods:
         try:
-            shapes = parse_collision_shapes((b or {}).get("collision_shapes") or [])
+            shapes = parse_collision_shapes((b or {}).get("collision_shapes") or [], pure_heights((b or {}).get("pure")))
         except KindsError:
             continue
         if shapes:
@@ -611,11 +687,12 @@ def files_text(merged, tables):
         raise KindsError("the start's chapters use %d collision shapes (at most %d)" % (len(used), MAX_FILE_SHAPES))
     if tables:
         num = {k: i + 1 for i, k in enumerate(used)}
-        lines = ["kinds 1"]
+        lines = ["kinds %d" % max([1] + [3 if merged["shapes"][k]["mask"] is None else
+                                          body_version(merged["shapes"][k]["mask"]) for k in used])]
         for k in used:
             s = merged["shapes"][k]
             lines.append("shape %d %s %s %s %d %s" % (num[k], s["mod_id"], s["id"], s["kind"], int(s["water"]),
-                                                      mask_hex(s["mask"])))
+                                                      "pure:" + s["pure"] if s["mask"] is None else mask_hex(s["mask"])))
         for st in sorted(tables):
             if not STAGE_NAME_RE.match(st):
                 raise KindsError("bad stage name %r" % st)
@@ -702,6 +779,51 @@ def vectors():
     return out
 
 
+def v2_bodies():
+    """Sample v2 bodies (free heights) for the proxy's v2 derivation: floors and ledges at every allowed top row,
+    hanging bodies at every allowed bottom row, two runs in one column, a free-height left part, and a cell_height-style
+    floor made of 4-px steps."""
+    out = []
+    for t in (1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12):
+        out.append(rects_mask([[0, t, 16, 16]]))                      # (a floor whose top is row t)
+        out.append(rects_mask([[0, t, 8, 16]]))                       # (the same, left part)
+    for b in (4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15):
+        out.append(rects_mask([[0, 0, 16, b]]))                       # (a hanging body down to row b - 1)
+    out.append(rects_mask([[0, 2, 16, 6]]))                           # (a floating 4-row ledge: rows 2-5)
+    out.append(rects_mask([[0, 0, 16, 4], [0, 12, 16, 16]]))          # (two runs in one column)
+    out.append(rects_mask([[0, 3, 8, 13]]))                           # (rows 3-12 in the left part)
+    out.append(rects_mask([[0, 3, 4, 16], [4, 4, 8, 16], [8, 5, 12, 16], [12, 6, 16, 16]]))   # (1-px steps per 4 px)
+    return [m for m in out if body_version(m) == 2]
+
+
+def vectors_v2():
+    """As vectors(), for v2_bodies(): the proxy checks them once it carries PROXY_MARK2."""
+    out = []
+    for mask in v2_bodies():
+        for kind in KINDS_V1:
+            for water in (False, True):
+                try:
+                    check_body(mask, kind, water, "vector")
+                except KindsError:
+                    continue
+                t = shape_tables({"mask": mask, "kind": kind, "water": water})
+                out.append({"kind": kind, "water": water, "mask": mask_hex(mask),
+                            "tables": {k: "".join("%02x" % v for v in t[k]) for k in sorted(t)}})
+    return out
+
+
+def write_vectors_v2(path=VECTORS_V2):
+    data = {"about": "kinds.py shape_tables for sample v2 bodies (free heights, COLLISION_SHAPES.md §7) x kind x water: "
+                     "the same layout as collision_shape_vectors.json. The standin table comes from each column's "
+                     "quantised profile (a half is body when 4 or more of its 8 rows are). A proxy with hodkinds 2 "
+                     "must derive the same tables byte for byte.",
+            "vectors": vectors_v2()}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="ascii", newline="\n") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+        f.write("\n")
+
+
 def write_vectors(path=VECTORS):
     data = {"about": "kinds.py shape_tables for every v1 body x kind x water (spec v0.28 B, plan §8.7): masks are 16 rows "
                      "x 4 hex digits, bit 15 = x 0; each table is 256 u8 as hex, index y * 16 + x. The proxy's "
@@ -740,7 +862,8 @@ if __name__ == "__main__":   # (python -m hodlib.kinds scan | vectors)
     import sys
     if sys.argv[1:] == ["vectors"]:
         write_vectors()
-        print("wrote", VECTORS)
+        write_vectors_v2()
+        print("wrote", VECTORS, "and", VECTORS_V2)
     else:
         files = library_hit_files()
         found = scan_stage_codes(files)

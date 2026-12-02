@@ -8,9 +8,11 @@ In short:
     record (stats, drops) is found by the exact name (FNV-1 hash), so it is separate from the original's.
   * The DLL's sprites load from the drive of the package the DLL was first loaded from in that stage: a level whose
     custom zombies come first (no original R. Zombie in it) draws them with the sprite files in its own package.
-  * A package's records get global indices 56 + (package - 1) * 10 + position. The save keeps kill counts for 256
-    indices, so only packages up to 20 can hold records; official DLC records already use 56-69, 76-79, 86-108 and
-    116-126, which leaves the packages in SAFE_PACKAGES.
+  * A package's records get global indices 56 + (package - 1) * 10 + position. Official DLC records already use
+    56-69, 76-79, 86-108 and 116-126, which leaves the packages in SAFE_PACKAGES (9, 10 and 17-99). The save keeps
+    kill counts for indices 0-255 only (packages up to 20); the game skips the count above that (bounds checks at
+    0x82247BBC, 0x822852FC), so an enemy of a package above 20 works but the Monster Compendium always shows it as
+    never defeated (no name, stats or kill count: 0x823F7228).
   * A base-game class (BASE_GAME) can be a base too, data only: its record is copied from the game's own
     EnemyParam.dat under a name "<class>.<package><k>" (no DLL, no sprites). The game finds its class only through an
     entry the HoD proxy adds to the exe's class map at each stage start (hodlib/enemyproxy.py places the proxy).
@@ -36,7 +38,11 @@ from . import dds, txrc
 from . import safejson  # (JSON from outside: depth-checked)
 from .stage import SetFile
 
-SAFE_PACKAGES = (20, 19, 18, 17, 10, 9)   # in the order Play and the mod loader try them
+PREFERRED_PACKAGES = (20, 19, 18, 17, 10, 9)   # (kill counts work: ordinary levels and packs take these last)
+# In the order the mod loader tries them. The order fixes each package's place, which names its enemies
+# (variant_name, clone_game_name): never reorder, only append.
+SAFE_PACKAGES = PREFERRED_PACKAGES + tuple(range(21, 100))
+KILL_COUNT_PACKAGES = 20   # (packages above this: no kill count, never "defeated" in the Monster Compendium)
 MAX_ENEMIES = 10      # records per package (the next package's indices start 10 later)
 MAX_PER_BASE = 5      # custom enemies of one base per level (their names must stay unique across packages)
 FIRST_INDEX = 56
@@ -387,19 +393,46 @@ def global_index(pkg, k):
     return FIRST_INDEX + (pkg - 1) * MAX_ENEMIES + k
 
 
+def packages_text():
+    """The package numbers that can hold custom enemies, for messages: "9, 10 and 17-99"."""
+    ns, runs = sorted(SAFE_PACKAGES), []
+    for n in ns:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    parts = ["%d-%d" % (a, b) if b > a + 1 else "%d, %d" % (a, b) if b > a else "%d" % a for a, b in runs]
+    return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]
+
+
+def _unsafe(pkg):
+    return CustomEnemyError("custom enemies need package %s (package %s cannot hold enemy records)"
+                            % (packages_text(), pkg))
+
+
+def _variant_number(pkg, j):
+    """The case-flip number of the j-th copy of one base in package pkg, unique per (package, j). The first six
+    packages keep their numbers 1-30 (installed levels keep their names); later ones count package first, so a
+    base with few letters still fits many packages when a level has one copy of it."""
+    p = SAFE_PACKAGES.index(pkg)
+    old = len(PREFERRED_PACKAGES)
+    if p < old:
+        return p * MAX_PER_BASE + j + 1
+    return old * MAX_PER_BASE + 1 + (p - old) + j * (len(SAFE_PACKAGES) - old)
+
+
 def variant_name(base, pkg, j):
     """The game name of the j-th custom enemy made from `base` in package `pkg`: the base's name with the case of
     its letters after "DLL_" flipped by the bits of a number unique to (package, j). The runtime lower-cases the DLL's
     path, so it runs the base's code; the game hashes the name as it is, so it is a type of its own."""
     if pkg not in SAFE_PACKAGES:
-        raise CustomEnemyError("custom enemies need package %s (package %d cannot hold enemy records)"
-                               % (", ".join(map(str, sorted(SAFE_PACKAGES))), pkg))
+        raise _unsafe(pkg)
     if not 0 <= j < MAX_PER_BASE:
         raise CustomEnemyError("at most %d custom enemies of one kind per level" % MAX_PER_BASE)
-    n = SAFE_PACKAGES.index(pkg) * MAX_PER_BASE + j + 1
+    n = _variant_number(pkg, j)
     letters = [i for i, c in enumerate(base) if i >= 4 and c.isalpha()]
     if n >= 1 << len(letters):
-        raise CustomEnemyError("%s has too few letters for another custom copy" % base)
+        raise CustomEnemyError("%s has too few letters for another custom copy in package %d" % (base, pkg))
     out = list(base)
     for b, i in enumerate(letters):
         if n >> b & 1:
@@ -414,8 +447,7 @@ def basegame_name(base, pkg, k):
     if base not in BASE_GAME:
         raise CustomEnemyError("%s cannot be used as a base" % base)
     if pkg not in SAFE_PACKAGES:
-        raise CustomEnemyError("custom enemies need package %s (package %d cannot hold enemy records)"
-                               % (", ".join(map(str, sorted(SAFE_PACKAGES))), pkg))
+        raise _unsafe(pkg)
     if not 0 <= k < MAX_ENEMIES:
         raise CustomEnemyError("at most %d custom enemies per level" % MAX_ENEMIES)
     return "%s.%02d%d" % (base, pkg, k)
@@ -1272,12 +1304,12 @@ def clone_letters_ok(name):
 
 def clone_game_name(name, pkg):
     """The name a clone has in package `pkg`'s records and set files: its name with the case of its letters after
-    DLL_ flipped by the bits of the package's place in SAFE_PACKAGES (1-6), so the same clone can be in several
+    DLL_ flipped by the bits of the package's place in SAFE_PACKAGES (1 and up), so the same clone can be in several
     installed levels (and in Play's copy) at once, each with its own record. The runtime lower-cases the DLL's path,
-    so every flip runs the same module; the DLL's sprite path names the clone's own folder in that package."""
+    so every flip runs the same module; the DLL's sprite path names the clone's own folder in that package. A name
+    with n letters fits the first 2^n - 1 places (3 letters: packages 20, 19, 18, 17, 10, 9 and 21)."""
     if pkg not in SAFE_PACKAGES:
-        raise CustomEnemyError("custom enemies need package %s (package %d cannot hold enemy records)"
-                               % (", ".join(map(str, sorted(SAFE_PACKAGES))), pkg))
+        raise _unsafe(pkg)
     n = SAFE_PACKAGES.index(pkg) + 1
     letters = [i for i, c in enumerate(name) if i >= 4 and c.isalpha()]
     if n >= 1 << len(letters):
@@ -1287,6 +1319,33 @@ def clone_game_name(name, pkg):
         if n >> b & 1:
             out[i] = out[i].swapcase()
     return "".join(out)
+
+
+def packages_for(enemies):
+    """The packages of SAFE_PACKAGES (in its order) where every one of a level's custom enemies (a project's or a
+    recipe's list) gets its game name: a case flip needs enough letters for the package's place, so a short name
+    fits only the first places. Base-game copies fit every package."""
+    out = []
+    for pkg in SAFE_PACKAGES:
+        per_base = {}
+        try:
+            for e in enemies or []:
+                if not isinstance(e, dict):
+                    continue
+                own, clone, base = e.get("own"), e.get("clone"), str(e.get("base"))
+                if isinstance(own, dict):
+                    clone_game_name(str(own.get("name")), pkg)
+                elif isinstance(clone, dict) and not is_mod_base(base):
+                    clone_game_name(str(clone.get("name")), pkg)
+                elif base not in BASE_GAME:
+                    j = per_base.get(base, 0)
+                    per_base[base] = j + 1
+                    parts = mod_base_parts(base)
+                    variant_name(parts[1] if parts else base, pkg, j)
+        except CustomEnemyError:
+            continue
+        out.append(pkg)
+    return out
 
 
 def clone_name_limit(base):
@@ -1528,8 +1587,9 @@ def kit_mods(builtin_dir=None):
             if builtin and f[:-7] not in builtin_mod_ids(builtin_dir):
                 continue
             k = _manifest_kit(os.path.join(folder, f))
-            if k and k["id"] not in out:
-                out[k["id"]] = dict(k, builtin=builtin)
+            if k and k["id"] not in out:   # (an added copy of one of Dana's mods the tools no longer ship keeps the
+                from . import shippedmods  # tools' own mods' rules, as the Mod Loader gives it: shippedmods.FORMER)
+                out[k["id"]] = dict(k, builtin=builtin or shippedmods.is_former(k["id"], k.get("uuid")))
     return out
 
 
@@ -1952,7 +2012,7 @@ def _finalize(dst, pkg, content_dir, game_data=None):
     enemies, art = check_project({"custom_enemies": recipe.get("enemies"), "enemy_art": recipe.get("art")})
     if pkg not in SAFE_PACKAGES:
         raise CustomEnemyError("this level has custom enemies, which only packages %s can hold (not %d)"
-                               % (", ".join(map(str, sorted(SAFE_PACKAGES))), pkg))
+                               % (packages_text(), pkg))
     # (a package installed before, repacked and installed again: its earlier files go, its earlier names map back)
     inst = recipe.get("installed") if isinstance(recipe.get("installed"), dict) else {}
     earlier = {str(o.get("game_name")): k for k, o in enumerate(inst.get("enemies") or []) if isinstance(o, dict)}

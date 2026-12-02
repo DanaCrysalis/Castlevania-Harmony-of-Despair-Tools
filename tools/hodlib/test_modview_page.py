@@ -1,5 +1,5 @@
 """Headless Edge suite for the HoD Mods tab: starts the level editor's server and the Mod Loader's on spare ports (own
-PIDs, stopped at the end), runs editor/static/tests/hodmods.js on /hodmods?mod=nathan, and checks the Mod Loader
+PIDs, stopped at the end), runs editor/static/tests/hodmods.js on /hodmods?mod=collision-shapes, and checks the Mod Loader
 serves the same page and API and wires its view button. Nothing is installed or written.
 
   .venv/Scripts/python.exe -I tools/hodlib/test_modview_page.py
@@ -106,7 +106,7 @@ def main():
                 time.sleep(0.2)
         ws = WS(page_t["webSocketDebuggerUrl"])
         ws.call("Page.enable")
-        runs = [(b, n + (" (read-only)" if ro else " (editing)"), "/hodmods?%smod=nathan" % ("ro=1&" if ro else ""))
+        runs = [(b, n + (" (read-only)" if ro else " (editing)"), "/hodmods?%smod=collision-shapes" % ("ro=1&" if ro else ""))
                 for b, n in (("http://127.0.0.1:%d" % ep, "editor"), ("http://127.0.0.1:%d" % lp, "loader")) for ro in (False, True)]
         for base, name, path in runs:
             ws.call("Page.navigate", url=base + path)

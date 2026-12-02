@@ -101,3 +101,4 @@ dialog.em-kitdlg { width: min(640px, 94vw); }
 .em-game .em-row { flex-wrap: wrap; gap: 6px; }
 #ai-game-status.err { color: var(--danger); }
 #f-gravity.err { border-color: var(--danger); color: var(--danger); }
+#f-fuma-note.err { color: var(--danger); }

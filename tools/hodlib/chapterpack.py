@@ -5,8 +5,12 @@ A .hodchapter is a zip:
                       "music": [cue, ...], "created", "editor_id", "uuid" (the level's; absent before uuids),
                       "needs_hodmods": [game mod id, ...],
                       "time_limit": seconds (optional: the level's own limit, needs "time-limit"; stagetime.py),
+                      "music_zones": [{"x", "y", "w", "h", "cue"}] (optional: places that change the music, needs
+                      "music-zones"; musiczones.py),
                       "needs_object_heap_mib": MiB (optional: a busy level's object memory, needs "sound-heap" at
                       least that big; objheap.py),
+                      "boss_rules": [{"kind": "tag"|"need", "x", "y", "name"}] (optional: Target tags at the start and
+                      enemies that must be beaten, by placement, needs "collision-shapes"; bossrules.py),
                       "made_with": {"tool": "HoD Level Editor", "version": "0.0.2-ALPHA", "level_format": 2}}
                      (made_with: which tool made it; packs from before it was written have none)
   package/...        the built content package (000info/, data/...) as the editor installs it
@@ -29,7 +33,7 @@ import time
 import uuid
 import zipfile
 
-from . import customenemies, identity, objheap, ownwalls, stagetime, version, xact
+from . import customenemies, identity, musiczones, objheap, ownwalls, stagetime, version, xact
 from . import safejson  # (JSON from outside: depth-checked)
 from . import survivalarena
 from .arc import read_arc, write_arc
@@ -65,7 +69,8 @@ NEEDABLE_HODMODS = {"collision-shapes": "Enhanced Level Editor Features",   # (E
                     # (a feature id of that mod, written by levels built 2026-11-29/30: an alias of collision-shapes
                     # now, which new builds write instead; HIDDEN_WARP_ALIAS)
                     "hidden-warp": "Enhanced Level Editor Features (hidden warp mirrors)",
-                    "time-limit": "Custom time limit"}
+                    "time-limit": "Custom time limit",
+                    "music-zones": "Music zones"}
 HIDDEN_WARP_ALIAS = {"hidden-warp": "collision-shapes"}   # (needs_hodmods ids that mean another mod's id)
 HODMOD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")   # (a game mod's id, as hodmod.ID_RE)
 SHAPE_ROW_KEYS = ("room", "code", "mod", "shape")
@@ -158,6 +163,12 @@ def export_package(package_dir, header_path, out_path, manifest, extra_files=Non
         if os.path.exists(tmp):
             os.remove(tmp)
     return out_path
+
+
+def bossrules_rows(v):
+    """A manifest's boss_rules, cleaned (hodlib/bossrules.py): [{"kind", "x", "y", "name"}], [] when it has none."""
+    from . import bossrules
+    return bossrules.clean_rows(v)
 
 
 def lacking_mod_ids(enemies, needs_hodmods, needs_mods=None):
@@ -415,11 +426,22 @@ def _read_manifest(path_or_bytes):
         out["time_limit"] = stagetime.manifest_seconds(m)
         if out["time_limit"] and stagetime.MOD_ID not in out["needs_hodmods"]:
             out["needs_hodmods"] = sorted(out["needs_hodmods"] + [stagetime.MOD_ID])
+        # (places that change the music: the Music zones game mod's script switches the track as a player walks in; a
+        # chapter carrying zones always needs that mod)
+        out["music_zones"] = musiczones.clean_zones(m.get("music_zones"))
+        if out["music_zones"] and musiczones.MOD_ID not in out["needs_hodmods"]:
+            out["needs_hodmods"] = sorted(out["needs_hodmods"] + [musiczones.MOD_ID])
         # (the object memory a busy level needs, MiB: the Bigger sound and object memory game mod at least that size;
         # 0 for the game's own 24, or a size this tool's mod doesn't offer)
         # (custom collision shapes: the stage's table, resolved by the Mod Loader against the mods that are on; its
         # mods are in needs_mods/needs_hodmods. "hidden-warp" is an alias of collision-shapes)
         out["collision_shapes"] = clean_shape_table(m.get("collision_shapes"))
+        # (Target tags and enemies that must be beaten, by placement: the boss_rules kind, which Enhanced Level Editor
+        # Features turns on; a chapter carrying rows always needs that mod)
+        from . import bossrules
+        out["boss_rules"] = bossrules.clean_rows(m.get("boss_rules"))
+        if out["boss_rules"] and bossrules.MOD_ID not in out["needs_hodmods"]:
+            out["needs_hodmods"] = sorted(out["needs_hodmods"] + [bossrules.MOD_ID])
         if any(h in HIDDEN_WARP_ALIAS for h in out["needs_hodmods"]):
             out["needs_hodmods"] = sorted({HIDDEN_WARP_ALIAS.get(h, h) for h in out["needs_hodmods"]})
         out["needs_object_heap_mib"] = objheap.need_of(m.get("needs_object_heap_mib"))
@@ -434,6 +456,8 @@ def _read_manifest(path_or_bytes):
                 r = safejson.loads(z.read(recipe).decode("utf-8"))
                 out["custom_enemies"] = len(r.get("enemies") or []) if isinstance(r, dict) else 0
                 out["custom_enemy_bases"] = sorted({str(e.get("base")) for e in r.get("enemies") or [] if isinstance(e, dict)})
+                # (the packages whose number gives every one of them a game name: short names fit fewer)
+                out["custom_enemy_packages"] = customenemies.packages_for(r.get("enemies"))
                 # (enemies made from base-game enemies appear only with the HoD proxy next to the game)
                 out["needs_proxy"] = any(b in customenemies.BASE_GAME for b in out["custom_enemy_bases"])
                 out["needs_dlc"] = any((b not in customenemies.BASE_GAME or b in customenemies.BASE_GAME_DLC)

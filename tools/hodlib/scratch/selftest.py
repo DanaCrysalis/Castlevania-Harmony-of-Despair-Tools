@@ -443,6 +443,9 @@ TESTS += _M5_TESTS
 # (own sounds, 2026-12-01: selftest_snd.py)
 from .selftest_snd import t_sndunit, t_sndxex, t_sndlife, t_sndpackage, TESTS as _SND_TESTS  # noqa: E402
 TESTS += _SND_TESTS
+# (the boss setting, 2026-12-02: selftest_boss.py)
+from .selftest_boss import t_bossunit, t_bossxex, t_bosspackage, TESTS as _BOSS_TESTS  # noqa: E402
+TESTS += _BOSS_TESTS
 
 
 def main(argv):

@@ -47,7 +47,7 @@ static const char* const kEmitStrings[] = {"loaded", "button", "pickup"};   // (
 
 static const int kDeferCap = 256, kNotifyCap = 256;   // per (mod, owner)
 static const int kOwnerGlobal = 16, kDeferOwners = 17;
-static const int kDeferArgs = 5;
+static const int kDeferArgs = 7;   // (cast_fire's seven; ev_wasm_run takes up to 8)
 static const size_t kDeferPayload = 48;
 static const uint32_t kSeqAll = 0xFFFFFFFFu;        // every handler of the event (the mod was left out of a chain)
 static const uint32_t kSeqFiltered = 0xFFFFFFFEu;   // every Lua handler with a filter (the per-player chain)

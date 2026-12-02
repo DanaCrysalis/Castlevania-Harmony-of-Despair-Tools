@@ -89,11 +89,17 @@ class EnemySpec:
     sounds: (own sounds, 2026-12-01) None, or {"tag", "count", "hurt", "death", "shots"} (soundlib.check_sounds): its
         own bank VX_ENEMY_<tag> with `count` cues (s103 answers its name once a stage: soundlib), and the sound played
         on a hit that leaves it alive (s31), on its death (s32) and when each shot is fired (ai_shoot): None,
-        ("own", i) or ("game", n). The script's `sound` words need it too (aicomp)."""
+        ("own", i) or ("game", n). The script's `sound` words need it too (aicomp);
+    boss: (2026-12-02) True makes it a boss to the game, as a DLC clone made a boss (enemyclone.clone_fixes and
+        hodai_engine.cpp HODAI_MADE_BOSS): +61 = 1 from the base constructor (the IsBoss getter s12, which the stand-in
+        constructor stores at its +0xEC: the spawn makes the first such enemy the stage's boss), and the events its
+        boss code would send, from the getters the exe reads every frame: s13 raises +62 (boss start: its music) once a
+        player's room is its own (+544 == +545) while it lives; s14 / s35 raise +63 (the music fades) and +65 (-> the
+        exe's +467 on that pull: the stage clear) once it is dead (+64). Default False: the XEX stays as before."""
 
     def __init__(self, name, resources, parts, body=(1, 0), attack_flags=0, gravity=False, think="idle",
                  on_died="hide", box=None, patrol=None, ai=None, anim_modes=None, ghost=None, part_flags=None,
-                 shots=None, sounds=None):
+                 shots=None, sounds=None, boss=False):
         if not re.fullmatch(r"DLL_[A-Za-z0-9]{5}", name):
             raise SpecError("the name must be DLL_ and 5 letters or digits")
         if not resources or not all(isinstance(r, str) and re.fullmatch(r"data/enemy/[A-Za-z0-9_]{1,24}/[a-z0-9_]{1,24}\.opd", r)
@@ -155,6 +161,9 @@ class EnemySpec:
                 raise SpecError("its AI plays sounds of its own but it has none")
         elif ai is not None and (getattr(ai, "own_sounds", False) or getattr(ai, "game_sounds", False)):
             raise SpecError("its AI plays sounds but the spec has no sounds")
+        if not isinstance(boss, bool):
+            raise SpecError("boss: True or False")
+        self.boss = boss
         self.sounds = sounds
         self.ghost, self.part_flags, self.shots = ghost, part_flags, shots
         self.anim_modes = anim_modes
@@ -424,8 +433,8 @@ def _addpart(m):
     f.leave()
 
 
-def _base_ctor(m, size=OBJ_SIZE):
-    """_base_ctor(r3 = this): the whole object zeroed, then the base state (contract initial_state)."""
+def _base_ctor(m, size=OBJ_SIZE, boss=False):
+    """_base_ctor(r3 = this): the whole object zeroed, then the base state (contract initial_state); boss: +61 = 1."""
     f = m.func("_base_ctor")
     f.li(0, 0)
     f.li32(10, size // 4)
@@ -445,6 +454,8 @@ def _base_ctor(m, size=OBJ_SIZE):
         f.stw(10, off, 3)
     f.li(10, 1)
     f.stb(10, 484, 3)                    # use attack descriptors
+    if boss:
+        f.stb(10, 61, 3)                 # a boss (s12 IsBoss; EnemySpec.boss)
     f.lis(10, 0x3F80)
     f.stw(10, 564, 3)                    # damage cap 1.0
     f.lis(10, 0x42C8)
@@ -558,6 +569,8 @@ def _hand(m, slot, spec):
             f.stb(10, 40, 11)
             f.stb(9, 28, 11)
         return f.blr()
+    if s in BOSS_EVENTS and spec.boss:   # (a boss: its events from the getters, EnemySpec.boss)
+        return _boss_getter(m, s)
     if s == 10:   # Release: destroys the object (through s307, as every DLC module does)
         f = m.func(name)
         f.enter()
@@ -1019,6 +1032,34 @@ def _init(m, spec):
     return f
 
 
+# (EnemySpec.boss) getter slot: (its byte, raised while alive (False) or once dead (True))
+BOSS_EVENTS = {13: (62, False), 14: (63, True), 35: (65, True)}
+
+
+def _boss_getter(m, s):
+    """s13 TakeBossStart / s14 TakeBossEvent63 / s35 GetFlag65 of a boss: the byte is raised (and kept: the stand-in
+    latches +62 itself) when its condition holds, then returned, as hodai_engine.cpp's HODAI_MADE_BOSS sets them for a
+    clone made a boss: +62 once a player is in its room (+544 target room == +545 own room) while it lives (+64 == 0),
+    +63 and +65 once it is dead."""
+    off, dead = BOSS_EVENTS[s]
+    f = m.func("s%d" % s)
+    f.lbz(10, 64, 3)
+    f.cmpwi(6, 10, 0)
+    if dead:
+        f.bc("eq", 6, ".out")
+    else:
+        f.bc("ne", 6, ".out")
+        f.lbz(10, 544, 3)
+        f.lbz(11, 545, 3)
+        f.cmpw(6, 10, 11)
+        f.bc("ne", 6, ".out")
+    f.li(10, 1)
+    f.stb(10, off, 3)
+    f.label(".out")
+    f.lbz(3, off, 3)
+    return f.blr()
+
+
 def _empty(m, s):
     f = m.func("s%d" % s)
     return f.blr()
@@ -1037,7 +1078,7 @@ def build(spec, contract_data=None):
     m = Module()
     _factory(m, spec.obj_size)
     _dllmain(m)
-    _base_ctor(m, spec.obj_size)
+    _base_ctor(m, spec.obj_size, spec.boss)
     _vfree(m)
     _pfree(m)
     _addpart(m)

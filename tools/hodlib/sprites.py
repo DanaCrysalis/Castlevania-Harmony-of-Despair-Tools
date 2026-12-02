@@ -270,3 +270,42 @@ class Sprite:
             m = src[..., 3] > 0
             dst[m] = src[m]
         return img, (x0, y0)
+
+
+def sheet(sp, anims, limit=None, width=1024):
+    """One picture of the frames the listed animations use, packed in rows, shared by the Enemy Maker's previews and
+    the Character Viewer. anims: [(key, Anim)]. limit: the most frames drawn (the rest of a big sprite's animations
+    stay out). -> (RGBA uint8 array, frames, anims, order):
+      frames  [[x, y, w, h, ox, oy, hitboxes]] per sheet frame (ox, oy: the picture's top left from the pivot;
+              hitboxes [[x, y, w, h]] from the pivot, in the file's order)
+      anims   {str(key): {"keys": [[sheet frame, ticks (1/60 s, at least 1)]], "len": total ticks}} (an animation
+              left with no keys is left out)
+      order   the opd frame index of each sheet frame"""
+    order, index, out_anims = [], {}, {}
+    for n, a in anims:
+        keys = []
+        for f, d in a.keys:
+            if f >= len(sp.opd.frames):
+                continue
+            if f not in index:
+                if limit is not None and len(order) >= limit:
+                    continue
+                index[f] = len(order)
+                order.append(f)
+            keys.append([index[f], max(1, d)])
+        if keys:
+            out_anims[str(n)] = {"keys": keys, "len": sum(max(1, d) for _, d in a.keys)}
+    pics, x, y, row_h, frames = [], 0, 0, 0, []
+    for f in order:
+        img, (ox, oy) = sp.render(f)
+        h, w = img.shape[:2]
+        if x + w > width:
+            x, y, row_h = 0, y + row_h + 1, 0
+        fr = sp.opd.frames[f]
+        frames.append([x, y, w, h, int(ox), int(oy), [[hx - fr.ox, hy - fr.oy, hw, hh] for hx, hy, hw, hh in fr.hitboxes]])
+        pics.append((x, y, img))
+        x, row_h = x + w + 1, max(row_h, h)
+    out = np.zeros((max(1, y + row_h), width if y else max(1, x), 4), np.uint8)
+    for px, py, img in pics:
+        out[py:py + img.shape[0], px:px + img.shape[1]] = img
+    return out, frames, out_anims, order

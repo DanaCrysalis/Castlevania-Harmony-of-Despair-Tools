@@ -263,3 +263,86 @@ What this means for the mod and the editor:
 - Checked: `need_test.py` (helpers, build → .hodchapter → manifest, the Start rule), the editor's level check and
   save in the browser (100 to 200 bone pillars, 50 to 70 tall ones), `test_catacombs_editor.py`, `test_collshapes.py`.
   Not checked in the game: a start the loader refuses for a size set too low (that refusal happens before the game starts).
+
+## 12. Script art that goes missing: Dana's request 8 (2026-12-02)
+
+Dana's tester: in Chapter 6, Refectio and Arma Custos sometimes cast with no art; the heal and the buff still work.
+The question was whether a full object heap (or a fixed-size pool) makes the art load fail. Static RE of the
+guest code and of the proxy's art path (`tools/hodproxy/behaviour/bh_art.h` at 8bffaa9). **[static]** Nothing was
+tried in the game.
+
+### 12.1 How a script sprite gets loaded
+
+- The proxy (`art_keep`, once per player update, for every `hod.sprite` a behaviour mod declares) sees a new
+  resource manager (`0x8291D920`, one per stage) and calls the skill-resource preload `sub_82486F58(path, 0)`. Then
+  it looks for the sprite once a second with the sprite lookup `823D2520` (a hash lookup in the manager's map at
+  +0x18). A sprite not found is requested again, at most 4 requests a stage.
+- `sub_82486F58` (registry `*(0x8291D9C4)`): FNV-1 hash of the file name; under the registry's lock, look the hash up
+  in its map (+0x74). **Already there: nothing happens.** Not there: an 8-byte entry from the object heap (+0x2C),
+  then (flag 0) a 0xBC sprite object from the object heap, built by `823D2280`. That one takes a temporary copy of the
+  path from the object heap and a file record from the file manager (`825B5568`). The entry goes into the map and
+  into the pending list (+0x80), and +0x70 is set. Reading and parsing the file happen later. The parse
+  (`823CC0B0`, from `823CD9E0`) allocates the parsed tables from the object heap and puts the resource in the
+  manager's map, where the lookup finds it.
+
+### 12.2 Every way it can fail
+
+| Where | Kind | What happens |
+|---|---|---|
+| 8-byte entry or 0xBC sprite in `82486F58` | object heap full | checked: nothing is registered, no message. A later request tries again |
+| path copy in `823D2280` | object heap full | not checked: it writes through a null pointer. Not a quiet failure |
+| `823CC0B0` parse | object heap full | each piece is checked and skipped: the resource is incomplete or missing. The hash is already in the registry, so **every later request is a no-op**: the art is gone for the stage |
+| file records (`825B5568`) | **fixed: 2048** (`825B45E0(mgr, 0x800)` in the boot setup at 0x822210EC; 0x34-byte records, a free list at mgr+0x78) | **seen but not handled**: with the free list empty it carries on with record −1 and writes in front of the record array (heap A). That corrupts memory; it is not a quiet "no art". 2048 records are shared by every file the game has open (the stage, every enemy's `.opd` and pages, the players) |
+| registry map, pending list, manager map | none: `std::map` / `std::vector`, grown from the heaps | no count limit |
+| **the proxy** (`art_keep`) | **gives up after about 4 s** | requests at 0, 1, 2 and 3 s, a last look at 4 s, then `gave_up`: no more looks for the rest of the stage and **no log line**. Requests 2-4 are no-ops if request 1 got into the registry (row above) |
+
+### 12.3 Which one explains a busy Chapter 6
+
+- **Not the heap, most likely.** The two sprites are small: Refectio's `p_rfx00` (one animation of a few dozen
+  frames) and Arma Custos' `p_acx00`. Their entry, sprite object and parsed tables come to a few KB to some tens of
+  KB. The stock 24 MiB holds a stock chapter with megabytes to spare, and section 9 showed that a heap that really
+  runs out crashes the game while the stage loads. For the glyph art alone to be what doesn't fit, a stock chapter
+  would have to stop within a few KB of the end of the heap. Shots and drops (section 10) swing the heap by about
+  15 KB, so it is possible, but unlikely.
+- **Not a fixed cap.** No count limit in this path makes a quiet "no art". The one fixed table (2048 file records)
+  corrupts memory when full instead of failing.
+- **The proxy's give-up is the best fit.** In a stage whose loader is busy (many enemy types, its file queue
+  long) the art's file can still be waiting when the proxy takes its last look at about 4 s. The proxy then stops
+  looking for the whole stage, so the cast runs without art until the next stage, which is the "sometimes" in the
+  report. Nothing is logged, so the tester's log can't show it. Dana's KeepLoaded in the compiled feature had the same
+  4 tries, so the compiled feature's "pool full" was likely the same thing.
+- What tells them apart (one log, section 12.4): registry entry missing or sprite object 0 → object heap; entry
+  there and found later than 4 s → timing; entry there and never found → the parse failed (heap) or the file is
+  missing.
+
+### 12.4 The proxy change (generic; coordinator's OK 2026-12-02; built, offline-tested, not tried in the game)
+
+Built as described below, in `bh_art.h` (`art_keep`, `art_registry`, `kArtLateLookMs`). Point 3 was left out. The log
+lines are `behaviour-art: art <path> not loaded <n> s into the stage (registry entry: yes/no, sprite object: yes/no,
+file state: <n>/none): still looking every 5 s` and `behaviour-art: art <path> found <n> s into the stage`. File
+state 1 means the file is still queued; 823D2520 treats 0, 5 and 7 as settled. Test: `work/behaviour_dev/test_bh_art.cpp`.
+
+In `bh_art.h` `art_keep`, for every script sprite:
+1. **Don't stop looking.** After the 4th request, keep looking (once every 5 s, say) for the rest of the stage. A
+   lookup is one hash find. Requesting again stays limited to 4, since requests after one that got into the registry
+   do nothing anyway.
+2. **One log line when the art is late**, once per sprite per stage, at the 4th request (about 4 s): `behaviour-art:
+   <path> not loaded <n> s into the stage (registry entry: yes/no, sprite object: yes/no)`. Then
+   `behaviour-art: <path> found <n> s into the stage` if it turns up later. The registry entry is a find in the
+   map at registry+0x74: the head at +0x78, nodes `{+0 left, +8 right, +0xC hash, +0x10 entry, +0x15 is-nil}`,
+   entry `{+0 sprite object, +4 file id}`. This is read-only and needs no game call.
+3. Optional: the object heap's free bytes in the same line, if the proxy has a cheap reader of the dlmalloc
+   counters (the heap walk of section 10 was a script, not the proxy).
+
+The Mod Loader's object memory estimate (section 11) doesn't change: a mod's script art is far below its 3.5 MB
+margin, and Chapter 6 is a stock chapter, which the estimate doesn't cover anyway.
+
+### 12.5 For Dana's tester
+
+Turning on **Bigger sound and object memory** with **Object memory 32 MiB** costs nothing and rules the heap out: if
+the art still goes missing with it, the heap isn't the cause. The fix that probably helps is the proxy change in
+12.4. Logs
+(`hodproxy.log`) from a stage where the art went missing, sent once 12.4 is in, will tell which cause it is.
+
+Owed (no game launches today): Chapter 6 with the glyphs and 4 players, before and after 12.4, with `hodproxy.log`;
+the same at 32 MiB.

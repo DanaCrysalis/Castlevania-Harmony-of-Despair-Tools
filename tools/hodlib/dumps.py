@@ -1,4 +1,5 @@
-"""Reading the player's own game dumps: a PS1 disc (.iso, .cue/.bin or .chd), an NDS ROM (.nds) and a GBA ROM (.gba).
+"""Reading the player's own game dumps: a PS1 disc (.iso, .cue/.bin or .chd), an NDS ROM (.nds), a GBA ROM (.gba) and
+a PC-98 hard-disk image (.hdi or .nhd).
 
 Game mods with a "resources" block (hodlib/resources.py) take a few files out of a dump the player owns, so the mod
 itself holds none of that game's data. Everything here only reads: a dump is never changed, nothing is run, and every
@@ -17,6 +18,8 @@ PS1 discs: the data track's ISO 9660 file system, from
          only used by chdman for audio hunks, which no mod reads: such a hunk is refused with a message if one is ever
          asked for. A CHD with a parent (a diff file) is refused.
 NDS ROMs: the NitroFS file system (FNT/FAT), game code at 0x0C. GBA ROMs: byte ranges, game code at 0xAC.
+PC-98 hard-disk images: the first MS-DOS FAT12/FAT16 partition's files by path (class Pc98Hdi); no game code, so a
+release is told by its files' sha256 (resources.py). Read into memory like a ROM when picked inside a zip.
 
 Any of them may also be picked inside a .zip (open_zip below): the zip must hold exactly one member with the kind's
 extension (folders and extras such as .txt/.nfo/.sfv are ignored), or for a PS1 disc one .cue and the .bin it names.
@@ -772,8 +775,192 @@ class GbaRom(_Rom):
         raise DumpError("a GBA ROM is read by offset, not by file")
 
 
-KINDS = {"ps1-disc": Ps1Disc, "nds-rom": NdsRom, "gba-rom": GbaRom}
-EXTENSIONS = {"ps1-disc": (".iso", ".bin", ".cue", ".chd"), "nds-rom": (".nds",), "gba-rom": (".gba",)}
+# ================================================================ PC-98 hard-disk images
+
+NHD_TAG = b"T98HDDIMAGE.R0\0"
+FAT_PART_IDS = (0x01, 0x11, 0x21, 0x31, 0x44)    # (PC-98 partition system ids of MS-DOS FAT partitions, low 7 bits)
+
+
+class Pc98Hdi(_Rom):
+    """A PC-98 hard-disk image: Anex86's .hdi (32-byte header: type, header size, data size, sector size, sectors,
+    heads, cylinders) or T98-Next's .nhd ("T98HDDIMAGE.R0" header), then the disk: sector 0 the IPL, sector 1 the
+    PC-98 partition table (32-byte entries: mid, sid, 2 unused, IPL sector/head/cylinder, start sector, head,
+    cylinder (16-bit), end sector, head, cylinder, 16-byte name). Files come from the first partition holding an
+    MS-DOS FAT12 or FAT16 file system (its boot sector's BPB; PC-98 FAT uses 1024-byte logical sectors). A PC-98
+    disk has no game code: an accept entry tells a release by its files' sha256 only."""
+    kind = "pc98-hdi"
+    codeless = True
+
+    def __init__(self, path=None, *, data=None):
+        super().__init__(path, data=data)
+        try:
+            self._open()
+        except BaseException:
+            self.close()
+            raise
+
+    def _open(self):
+        h = self.read_range(0, 0x120) if self.size >= 0x120 else b""
+        if len(h) < 0x120:
+            raise DumpError("not a PC-98 hard-disk image (too small)")
+        if h[:15] == NHD_TAG:
+            hsize, cyl, heads, secs, ssize = struct.unpack_from("<IIHHH", h, 0x110)   # (Neko Project II's NHDHDR)
+            fmt = "an NHD"
+        else:
+            _, _, hsize, dsize, ssize, secs, heads, cyl = struct.unpack_from("<8I", h, 0)
+            if dsize != ssize * secs * heads * cyl:
+                raise DumpError("not a PC-98 hard-disk image (.hdi or .nhd)")
+            fmt = "an HDI"
+        if ssize not in (256, 512, 1024, 2048) or not 0 < secs < 256 or not 0 < heads < 256 or \
+                not 0 < cyl < 65536 or not 0x20 <= hsize <= (1 << 20):
+            raise DumpError("not a PC-98 hard-disk image (its geometry is impossible)")
+        if hsize + ssize * 2 > self.size:
+            raise DumpError("the hard-disk image ends early")
+        self.base, self.ssize, self.geom = hsize, ssize, (cyl, heads, secs)
+        table = self.read_range(hsize + ssize, ssize)
+        self.partition = None
+        for at in range(0, min(ssize, 16 * 32), 32):
+            mid, sid = table[at], table[at + 1]
+            if not mid or (sid & 0x7F) not in FAT_PART_IDS:
+                continue
+            s_sec, s_head, s_cyl = table[at + 8], table[at + 9], struct.unpack_from("<H", table, at + 10)[0]
+            lba = (s_cyl * heads + s_head) * secs + s_sec
+            name = table[at + 16:at + 32].decode("cp932", "replace").rstrip(" \0")
+            try:
+                self._fat(hsize + lba * ssize)
+            except DumpError:
+                continue
+            self.partition = name
+            break
+        if self.partition is None:
+            raise DumpError("no MS-DOS (FAT12/FAT16) partition on this PC-98 hard-disk image")
+        self.ident = {"partition": self.partition}
+        self.label = "a PC-98 hard-disk image (%s, partition %r)" % (fmt, self.partition or "?")
+        self._dirs = {}
+        self._count = 0
+
+    def _fat(self, at):
+        b = self.read_range(at, 64)
+        bps, spc, res, nfat, roots, tot16, _, spf, _, _, _, tot32 = struct.unpack_from("<HBHBHHBHHHII", b, 11)
+        if b[0] not in (0xEB, 0xE9) or bps not in (256, 512, 1024, 2048) or spc not in (1, 2, 4, 8, 16, 32, 64) or \
+                not res or nfat not in (1, 2) or not spf or not roots or roots % (bps // 32):
+            raise DumpError("no FAT boot sector")
+        total = tot16 or tot32
+        root_at = at + (res + nfat * spf) * bps
+        data_at = root_at + roots * 32
+        clusters = (total - res - nfat * spf - roots * 32 // bps) // spc
+        if clusters < 1 or data_at > self.size:
+            raise DumpError("damaged FAT boot sector")
+        self.bps, self.spc, self.cluster = bps, spc, bps * spc
+        self.fat16 = clusters >= 4085
+        self.clusters = clusters
+        self.fat_table = self.read_range(at + res * bps, spf * bps)
+        self.root_at, self.roots, self.data_at = root_at, roots, data_at
+
+    def _next(self, c):
+        if self.fat16:
+            if 2 * c + 2 > len(self.fat_table):
+                raise DumpError("damaged FAT")
+            return struct.unpack_from("<H", self.fat_table, 2 * c)[0]
+        at = c + c // 2
+        if at + 2 > len(self.fat_table):
+            raise DumpError("damaged FAT")
+        v = struct.unpack_from("<H", self.fat_table, at)[0]
+        return v >> 4 if c & 1 else v & 0xFFF
+
+    def _chain(self, first, size=None):
+        out, c, seen = bytearray(), first, set()
+        end = 0xFFF8 if self.fat16 else 0xFF8
+        while 2 <= c < end and (size is None or len(out) < size):
+            if c in seen or c >= self.clusters + 2:
+                raise DumpError("damaged FAT (a cluster chain loops or leaves the disk)")
+            seen.add(c)
+            out += self.read_range(self.data_at + (c - 2) * self.cluster, self.cluster)
+            if len(out) > MAX_FILE + self.cluster:
+                raise DumpError("a file on the disk is larger than %d MB" % (MAX_FILE >> 20))
+            c = self._next(c)
+        if size is not None and len(out) < size:
+            raise DumpError("damaged FAT (a file's clusters end early)")
+        return bytes(out if size is None else out[:size])
+
+    def _list(self, rec):
+        key = rec["cluster"] if rec else 0
+        if key in self._dirs:
+            return self._dirs[key]
+        raw = self.read_range(self.root_at, self.roots * 32) if rec is None else self._chain(rec["cluster"])
+        entries = {}
+        for at in range(0, len(raw) - 31, 32):
+            e = raw[at:at + 32]
+            if e[0] == 0:
+                break
+            attr = e[11]
+            if e[0] == 0xE5 or attr & 0x08 or attr == 0x0F:     # (deleted, volume label, long-name parts)
+                continue
+            base = (b"\xE5" + e[1:8] if e[0] == 0x05 else e[0:8]).rstrip(b" ")
+            ext = e[8:11].rstrip(b" ")
+            if base in (b".", b".."):
+                continue
+            name = (base + (b"." + ext if ext else b"")).decode("cp932", "replace").upper()
+            entries[name] = {"dir": bool(attr & 0x10), "cluster": struct.unpack_from("<H", e, 26)[0],
+                             "size": struct.unpack_from("<I", e, 28)[0]}
+            self._count += 1
+            if self._count > MAX_DIR_ENTRIES:
+                raise DumpError("damaged FAT file system (too many entries)")
+        self._dirs[key] = entries
+        return entries
+
+    def find(self, path):
+        rec, depth = None, 0
+        for part in [p for p in path.replace("\\", "/").split("/") if p]:
+            if rec is not None and not rec["dir"]:
+                return None
+            depth += 1
+            if depth > 32:
+                return None
+            rec = self._list(rec).get(part.upper())
+            if rec is None:
+                return None
+        return rec
+
+    def search(self, path, limit=64):
+        """Every path on the disk that ends with `path` (a file's name, or name with its last folders), root first,
+        then folder by folder (breadth first): for a file whose folder isn't known. At most `limit` results."""
+        parts = [p.upper() for p in path.replace("\\", "/").split("/") if p]
+        if not parts:
+            return []
+        out, queue, seen = [], [("", None, 0)], set()
+        while queue and len(out) < limit:
+            prefix, rec, depth = queue.pop(0)
+            hit = self.find(prefix + "/".join(parts))
+            if hit is not None and not hit["dir"]:
+                out.append(prefix + "/".join(parts))
+            if depth >= 32:
+                continue
+            for name, sub in self._list(rec).items():
+                if sub["dir"] and sub["cluster"] not in seen:
+                    seen.add(sub["cluster"])
+                    queue.append((prefix + name + "/", sub, depth + 1))
+        return out
+
+    def listing(self, folder=""):
+        """{NAME: {dir, size}} of a folder ("" the root)."""
+        rec = self.find(folder) if folder.strip("/\\") else None
+        if folder.strip("/\\") and (rec is None or not rec["dir"]):
+            raise DumpError("%s is not a folder on the disk" % folder)
+        return {k: {"dir": v["dir"], "size": v["size"]} for k, v in self._list(rec).items()}
+
+    def read_file(self, path):
+        rec = self.find(path)
+        if rec is None or rec["dir"]:
+            raise DumpError("%s is not on the disk" % path)
+        if rec["size"] > MAX_FILE:
+            raise DumpError("a file on the disk is larger than %d MB" % (MAX_FILE >> 20))
+        return self._chain(rec["cluster"], rec["size"]) if rec["size"] else b""
+
+
+KINDS = {"ps1-disc": Ps1Disc, "nds-rom": NdsRom, "gba-rom": GbaRom, "pc98-hdi": Pc98Hdi}
+EXTENSIONS = {"ps1-disc": (".iso", ".bin", ".cue", ".chd"), "nds-rom": (".nds",), "gba-rom": (".gba",),
+              "pc98-hdi": (".hdi", ".nhd")}
 
 
 ARCHIVE_EXTENSIONS = (".zip",)
@@ -1014,7 +1201,8 @@ def _choose_member(zf, kind):
         raise DumpError("this zip holds more than %d files: not a game's zip" % MAX_ZIP_MEMBERS)
     files = [i for i in infos if not i.is_dir() and not _apple_double(i.filename)]
     exts = EXTENSIONS[kind]
-    what = {"ps1-disc": "PS1 disc image", "nds-rom": ".nds ROM", "gba-rom": ".gba ROM"}[kind]
+    what = {"ps1-disc": "PS1 disc image", "nds-rom": ".nds ROM", "gba-rom": ".gba ROM",
+            "pc98-hdi": "PC-98 hard-disk image"}[kind]
     cue = None
     if kind == "ps1-disc":
         cues = [i for i in files if _ext(i.filename) == ".cue"]
@@ -1079,7 +1267,7 @@ def open_zip(path, kind, temp_dir=None, progress=None, cancel=None):
 
 
 def open_dump(path, kind, temp_dir=None, progress=None, cancel=None):
-    """The dump at path, read as `kind` (ps1-disc, nds-rom, gba-rom), or inside a zip there (temp_dir: where a disc
+    """The dump at path, read as `kind` (ps1-disc, nds-rom, gba-rom, pc98-hdi), or inside a zip there (temp_dir: where a disc
     image is copied while it is read; progress(done bytes, total bytes, member) is told as a member is read, and
     cancel() returning True between chunks stops it with "stopped"); raises DumpError with what was found."""
     if kind not in KINDS:

@@ -76,6 +76,86 @@ static inline bool move_jump_takeoff(float vy_before, float vy_after, float fiel
   return true;
 }
 
+// air_jumps (spec "Equipment moves: air_jumps", 2026-12-03, for Dana's equipment scripts): the air jumps an ordinary player gets before landing.
+// The chain starts from the module's native count (the charhost template's aj_native, 1 in all 12) and the result is
+// rounded and held at 0..aj_max (3). The engine counts the enters of the air-jump state (aj_state, 12) since the last
+// reset state (aj_reset, the landings 17/18), as a host character's move.air_jumps_max does (charhost.h
+// charhost_after): after an enter while the count is still below n it writes the air-jump byte ctrl+598 = 0 (one
+// more allowed); for n = 0 it writes 1 on the enter of a take-off state (aj_takeoff, 11/15: the ground jump and
+// walking off a ledge). The game's own rules stay: the byte is 0 again on landing, and in water TryDoubleJump allows
+// a jump whatever the byte holds. What to write (-1 nothing) for the state `cur` this player just entered.
+static inline int move_air_jumps_n(double v, int aj_max) {
+  if (!(v > 0)) return 0;   // (NaN too)
+  double r = std::floor(v + 0.5);
+  return r < aj_max ? (int)r : aj_max;
+}
+static inline int move_air_jumps_step(int cur, int n, int aj_state, const int takeoff[2], const int reset[2],
+                                      int* count) {
+  if (cur == reset[0] || cur == reset[1]) *count = 0;
+  if (cur == aj_state && ++*count < n) return 0;
+  if (n == 0 && (cur == takeoff[0] || cur == takeoff[1])) return 1;
+  return -1;
+}
+
+// backdash (the same spec section): every module's ground backdash (state 6) computes its speed and its slow-down
+// from ((body+400 * 0.01 + 1) * body+316) times its own constants, in its enter and again in its update (Simon
+// 835B8710 / 835B8848; the one +400 reader pair in each of the 12 modules, scan 2026-12-03). The body constructor
+// zeroes +400 and nothing else writes it, so it is a free percent field like the walk's +388: the engine writes it
+// around each player update so the percent is the chain's result (input 100 + +400), as speed does. Clamped 0-1000 %.
+static inline float move_backdash_field(double v) { return move_speed_field(0, v); }
+// kick: the dive kick (state 22, air mode ctrl+308 = 3) sets vx (+-260, or the stick's share) and vy (+450) once in its
+// enter, with gravity and acceleration 0, and keeps them until a hit (the bounce, -300) or the landing (Simon 835B98A8
+// / 835B9AC0; Soma, Jonathan, Charlotte: CHARLOTTE_DIVE_KICK.md). On the update that entered it, both become k times
+// themselves (the angle stays). k = percent / 100, held at 0.1-4 (a kick never stops in the air)
+static const double kKickMinK = 0.1, kKickMaxK = 4;
+static inline double move_kick_k(double v) {
+  double k = v / 100.0;
+  if (!(k >= kKickMinK)) k = kKickMinK;   // (NaN too)
+  if (k > kKickMaxK) k = kKickMaxK;
+  return k;
+}
+// The fall cap (FAIL EM7, 2026-12-03): the shared body step (Simon 835B5B20) moves by the old vy (+332 += vy * dt),
+// then stores vy + ay * dt and, when that is above the module's cap (Simon 835A1D98, 480.0), stores 480 and ay 0. So
+// a kick faster than 480 keeps its speed for one frame only. After each later update of the same kick, the engine
+// writes the kick's speed w = k x the entered vy back when the game left 0 < vy < w (the cap pulled it down; the
+// kick's own vy never changes, so nothing else does that); vy <= 0 is the bounce and ends it, as leaving state 22 or
+// air mode 3 does. The shared cap itself is never changed
+static inline bool move_kick_follow(float w, float vy, float* out) {
+  if (!(vy > 0) || !(vy < w) || !std::isfinite(w)) return false;
+  *out = w;
+  return true;
+}
+// can_kick: every module's TryJumpKick (Simon 835BCF00, one in each of the 12, scan 2026-12-03) asks ctrl vtable entry
+// 150 (vt+0x258) whether the character may kick, after the double jump with Down held and Jump pressed; the stock
+// answer is a `li r3,N; blr`: 1 in ten modules, 0 in Charlotte's and Yoko's. The chain starts from that N; a result
+// of 0.5 or more lets the player kick
+static inline bool move_can_kick(double v) { return v >= 0.5; }   // (NaN: no)
+// air_backdash: the ground backdash's enter writes, on its state object, vx = -3 x base and the slow-down ax = 9 x base
+// with base = (body+400 * 0.01 + 1) * body+316, and its first update stores both on the body (+336, +344), negated
+// when the facing (ctrl vtable entry 162, ctrl+592 in all 12) is 1 and not stored when it is above 1 (Simon 835B8710 /
+// 835B8848; -3 and 9 in all 12 modules, scan 2026-12-03). In the air, the air states' drift (Simon 835BC9A0) leaves
+// the stick alone while ax is not 0 and runs the backdash's own slow-down (835BC928: vx += ax dt, both 0 once vx
+// crosses 0), so the same two writes in an air state give the ground backdash's push, ended by the game.
+static const float kBackdashVx = -3.0f, kBackdashAx = 9.0f;
+static inline bool move_air_backdash_v(float b316, float b400, uint32_t facing, float* vx, float* ax) {
+  if (facing > 1) return false;
+  float base = (b400 * 0.01f + 1.0f) * b316;
+  if (!std::isfinite(base) || base <= 0) return false;
+  float s = facing == 1 ? -1.0f : 1.0f;
+  *vx = s * kBackdashVx * base, *ax = s * kBackdashAx * base;
+  return true;
+}
+// Where a press may fire: air mode ctrl+308 2 (rising) or 3 (falling; FAIL EM13: Simon's jump is 2 in states 11/14 and
+// 3 in 16), never the dive kick (state 22, mode 3 too: its vx is the kick's). 0/1 are the ground (the count's reset)
+static inline bool move_air_backdash_air(uint32_t mode, int state) { return (mode == 2 || mode == 3) && state != 22; }
+// The count since the last time on the ground (air mode 0 or 1): a press in the air fires while used < n
+static inline bool move_air_backdash_step(bool grounded, bool press, int n, int* used) {
+  if (grounded) *used = 0;
+  if (grounded || !press || *used >= n) return false;
+  ++*used;
+  return true;
+}
+
 // mp_regen (K7 C4 prep, DSS_PLAN G1): stats +0x2C is the natural MP regeneration per second, written by each
 // character module's level/life init from its own constant (Simon's 1.0 at 836C1DCC; Dana's Nathan raised it there by
 // +1.0). No exe code reads it (scan 2026-12-01: no lfs 44(rX) of a player's stats; the readers are in the modules), so

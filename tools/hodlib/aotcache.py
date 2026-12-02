@@ -12,6 +12,9 @@ and the flags to the key and .aot hash made last time; that entry is reused whil
 cached .aot that no longer matches its record is deleted and compiled again; a failed prep or compile leaves that script
 on wasm3 (one log line; never a refused start). aotcache.txt (rewritten each Start) lists this start's scripts:
 "<mod> <script> <key> <aot fnv64> -" (the last field, a depth cap, is not used: the C2 tier checks its native stack).
+Pure functions (§14, C4): a script that behaviour.txt's "pure" lines name is also prepped with hodwasmprep --pure (the
+pure pool's copy: its own key, its own index entry) and compiled the same way; its aotcache.txt line names the script
+"<script>+pure". The proxy loads that .aot once for the pool's 16 instances (a failure: the whole pool on wasm3).
 Entries and files unused for 30 days are pruned.
 
 The cache lives in the Mod Loader's own data folder (loader_data/aotcache next to the tools: portable, never
@@ -74,9 +77,32 @@ def find_tools(root=None):
     return None
 
 
+def nocompile_ids(folder):
+    """The script ids a mod folder's behaviour.txt names in "nocompile" lines (the manifest's "compile": "never")."""
+    try:
+        with open(os.path.join(folder, "behaviour.txt"), "rb") as fh:
+            text = fh.read().decode("ascii", "replace")
+    except OSError:
+        return set()
+    return {p[1] for p in (ln.split() for ln in text.splitlines()) if len(p) == 2 and p[0] == "nocompile"}
+
+
+def pure_ids(folder):
+    """The script ids a mod folder's behaviour.txt names in "pure" lines (pure <id> <script> <kind> <default> <export>)."""
+    try:
+        with open(os.path.join(folder, "behaviour.txt"), "rb") as fh:
+            text = fh.read().decode("ascii", "replace")
+    except OSError:
+        return set()
+    return {p[2] for p in (ln.split() for ln in text.splitlines()) if len(p) == 6 and p[0] == "pure"}
+
+
 def start_scripts(feature_root, mod_ids):
     """This start's WASM scripts: [(mod id, script id, path)] from <feature_root>/behaviour/<mod>/<script>.wasm (the
-    folders write_behaviour made), in load order."""
+    folders write_behaviour made), in load order. A script its behaviour.txt names in a "nocompile" line (the
+    manifest's "compile": "never", WASM_LOADTIME_COMPILE.md §13) is left out: it runs on wasm3, and the proxy keeps it
+    there whatever the cache holds. A script named in a "pure" line comes again as (mod, script, path, True): its
+    pure pool's copy (§14), unless it is nocompile."""
     out = []
     for mid in mod_ids:
         d = os.path.join(feature_root, "behaviour", mid)
@@ -84,7 +110,10 @@ def start_scripts(feature_root, mod_ids):
             names = sorted(os.listdir(d))
         except OSError:
             continue
-        out += [(mid, n[:-5], os.path.join(d, n)) for n in names if n.endswith(".wasm") and os.path.isfile(os.path.join(d, n))]
+        never, pure = nocompile_ids(d), pure_ids(d)
+        mine = [(mid, n[:-5], os.path.join(d, n)) for n in names if n.endswith(".wasm") and n[:-5] not in never and
+                os.path.isfile(os.path.join(d, n))]
+        out += mine + [x + (True,) for x in mine if x[1] in pure]
     return out
 
 
@@ -104,11 +133,14 @@ def _tool_id(cmd):
     return _sha(cmd[-1])
 
 
-def index_key(wasm, prep_id, wamrc_id):
-    """The index entry's key: every input of a compile (script bytes, both tools, the runtime, the flags)."""
+def index_key(wasm, prep_id, wamrc_id, pure=False):
+    """The index entry's key: every input of a compile (script bytes, both tools, the runtime, the flags; pure: the
+    pure pool's copy)."""
     h = hashlib.sha256()
     for part in (_sha(wasm).encode(), prep_id.encode(), wamrc_id.encode(), RUNTIME.encode(), " ".join(FLAGS).encode()):
         h.update(part + b"\0")
+    if pure:
+        h.update(b"pure\0")
     return h.hexdigest()
 
 
@@ -175,12 +207,12 @@ class _Transient(RuntimeError):
     """A failure that may pass (a timeout, a tool that didn't start): not remembered in the index."""
 
 
-def _compile(cache, wasm, prep, wamrc):
-    """(key, aot fnv hex) or raises RuntimeError(why)."""
+def _compile(cache, wasm, prep, wamrc, pure=False):
+    """(key, aot fnv hex) or raises RuntimeError(why). pure: hodwasmprep --pure (the pure pool's copy)."""
     work = tempfile.mkdtemp(prefix="prep_", dir=cache)
     try:
         try:
-            r = subprocess.run(prep + [wasm, work], capture_output=True, text=True, errors="replace", timeout=TIMEOUT,
+            r = subprocess.run(prep + (["--pure"] if pure else []) + [wasm, work], capture_output=True, text=True, errors="replace", timeout=TIMEOUT,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired) as e:
             raise _Transient("hodwasmprep did not run (%s)" % e.__class__.__name__)
@@ -240,7 +272,7 @@ def _prune(cache, entries, used_keys, now):
 
 
 def prepare(cache, scripts, log, tools=None, now=None):
-    """Preps and compiles this start's scripts [(mod, script, path)] into the folder cache, writes aotcache.txt and
+    """Preps and compiles this start's scripts [(mod, script, path) or (mod, script, path, pure)] into the folder cache, writes aotcache.txt and
     index.json, prunes. log(text): one line per script that runs on wasm3 or was compiled again. Returns the
     aotcache.txt lines (a script without one runs on wasm3). tools: (prep cmd, wamrc cmd); None: find_tools()."""
     now = time.time() if now is None else now
@@ -254,9 +286,13 @@ def prepare(cache, scripts, log, tools=None, now=None):
         prep, wamrc = tools
         pid, wid = _tool_id(prep), _tool_id(wamrc)
         t0 = time.monotonic()
-        for mid, sid, path in scripts:
+        for item in scripts:
+            mid, sid, path = item[:3]
+            pure = len(item) > 3 and bool(item[3])
+            if pure:
+                sid += "+pure"   # (its log and aotcache.txt name: the pure pool's copy)
             try:
-                ik = index_key(path, pid, wid)
+                ik = index_key(path, pid, wid, pure)
             except OSError as e:
                 log("compiled WASM tier: %s/%s: unreadable (%s): runs on wasm3" % (mid, sid, e.__class__.__name__))
                 continue
@@ -281,7 +317,7 @@ def prepare(cache, scripts, log, tools=None, now=None):
                         "at a later start)" % (mid, sid, BUDGET))
                     continue
                 try:
-                    key, fnv = _compile(cache, path, prep, wamrc)
+                    key, fnv = _compile(cache, path, prep, wamrc, pure)
                 except OSError as x:   # (the cache's own files: this script only)
                     log("compiled WASM tier: %s/%s: the cache could not be written (%s): runs on wasm3" % (
                         mid, sid, x.__class__.__name__))

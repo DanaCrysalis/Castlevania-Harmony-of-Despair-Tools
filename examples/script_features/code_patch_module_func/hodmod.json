@@ -1,0 +1,29 @@
+{
+ "format": "hodmod",
+ "format_version": 1,
+ "id": "example-module-func-patch",
+ "uuid": "4b0c6e0e-6c07-4d6c-9d52-0a2a7c0e51a1",
+ "version": 1,
+ "title": "Example: a code patch inside a player module's function",
+ "summary": "Example for mod makers, read-only: one write of Glyphs v9's weapon gate (Shanoa's function 83251310, weapon 138 -> 163), written as a host-module-func target. Code patches are built-in only: the Mod Loader lists a user mod with this as incompatible. Not a finished mod.",
+ "author": "HoD Map Editor",
+ "online": "safe",
+ "needs": ["code-patch"],
+ "groups": [
+  {
+   "id": "shanoa-weapon-glyphs",
+   "when": "early",
+   "families": ["wrexxial"],
+   "writes": [
+    {
+     "id": "w83251310",
+     "what": "Shanoa: weapons up to 163 are glyph-shot weapons (was 138)",
+     "expect": "8A",
+     "write": "A3",
+     "target": {"kind": "host-module-func", "module": "dllShanoa.dll", "guest_func": "0x83251310",
+                "aob": "3D8A0000000F94813E0100000F86", "occurrence": 1, "of": 1, "offset": 1}
+    }
+   ]
+  }
+ ]
+}

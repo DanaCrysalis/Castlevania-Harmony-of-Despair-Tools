@@ -231,12 +231,23 @@ static CharRun char_call_wasm(LoadedMod* m, uint8_t ev, void* wmod, void* fn, co
   return CRUN_RAN;
 }
 // One event to the seat's mod only (its Lua handlers; filters: player, character)
-static void char_emit(LoadedMod* m, uint8_t ev, uint64_t h, int32_t index, const EmitArg* a, int n) {
-  if (!m->lua || m->mod.off.load() || !(m->lua->event_mask & (1ull << ev))) return;
+// wa / wn: the WASM handlers' arguments (Lua/WASM parity, 2026-12-03: a state is an i32 there, char_wasm_state);
+// null: the same as Lua's. WASM handlers have no filter: they get each of the mod's character's players.
+static void char_emit(LoadedMod* m, uint8_t ev, uint64_t h, int32_t index, const EmitArg* a, int n,
+                      const EmitArg* wa = nullptr, int wn = -1) {
+  bool lua = m->lua && (m->lua->event_mask & (1ull << ev));
+  bool wasm = false;
+  for (int w = 0; w < m->nwasm; w++) wasm |= m->wasm[w] && (m->wasm[w]->event_mask & (1ull << ev));
+  if ((!lua && !wasm) || m->mod.off.load()) return;
   OwnerScope scope(index, 1, true);
   if (!ev_lock(m, ev, WAIT_OWNER_UPDATE)) return;   // (busy: this notification is lost, as a lossy one)
   ev_note(ev);
-  lm_emit(m->lua, ev, a, n, player_match, nullptr, &h);
+  if (lua) lm_emit(m->lua, ev, a, n, player_match, nullptr, &h);
+  ChainEntry* chain = wasm && !m->mod.off.load() ? ev_chain_buf() : nullptr;
+  int k = chain ? ev_decl_chain(m, m->mod.index, ev, -1, chain) : 0;
+  for (int i = 0; i < k && !m->mod.off.load(); i++)
+    if (chain[i].wasm >= 0 && chain[i].wasm < m->nwasm)
+      ev_wasm_run(m, m->wasm[chain[i].wasm], chain[i].slot, chain[i].seq, ev, wa ? wa : a, wa ? wn : n);
   modlock_release(m->mod.lock);
 }
 
@@ -312,6 +323,37 @@ static bool char_record_check(int seat, uint32_t r4, uint32_t r7, uint32_t r8, u
   return true;
 }
 
+// --- the held record (Dana's request 7c; spec "Dana's requests 2 and 7" D) -------------------------------------------
+// A remote copy has no buttons, so a `held` rule (its release refused while the button is down) worked only on the
+// owner's machine. charhost.h sends (rule, held) for this machine's host player: held 1 while it is in a rule's state
+// with the button down and the swing or the rule's motion playing (again every 0.5 s while that lasts), held 0 when it
+// ends. On the same channel as the state record, kind 11 / sub 1 (any other sub runs the game's spawn block:
+// RESEARCH_BEHAVIOUR_FACTS.md Q3), told apart by r9: r4 = rule | layout tag << 4, r7 = held (0/1), r8 = a sequence
+// number (u8), r9 = 0 (a mod message's and a state record's r9 is the mod tag, bit 15 set; the compiled ports' are
+// ASCII pairs), r10 = the mod's tag, f1 = 0. The game call needs a GameScope. False: not sent (no rule k, the mod off).
+static bool char_held_send(int seat, uint32_t guest, int rule, bool held, uint8_t seq) {
+  LoadedMod* m = nullptr;
+  HostChar* c = char_of_seat(seat, &m);
+  if (!c || m->mod.off.load() || char_seat_off(seat) || rule < 0 || rule >= c->nheld) return false;
+  uint64_t args[8] = {guest, (uint64_t)(rule & 15) | (uint64_t)c->layout << 4, 11, 1, held ? 1u : 0u, seq, 0,
+                      net_mod_tag(m->mod)};
+  double f1 = 0;
+  return game_call(GF_SPAWN_EVENT, args, 8, &f1);
+}
+// A held record the spawn-event hook saw on a remote copy of seat's character (r4, r10 as sent): its rule index.
+// False: not this seat's mod's, another layout (another version of the mod: its copies keep today's behaviour), or a
+// rule this character doesn't have (payloads are untrusted)
+static bool char_held_check(int seat, uint32_t r4, uint32_t r10, int* rule) {
+  LoadedMod* m = nullptr;
+  HostChar* c = char_of_seat(seat, &m);
+  if (!c || m->mod.off.load() || char_seat_off(seat) || (r10 & 0xFFFF) != net_mod_tag(m->mod)) return false;
+  if (((r4 >> 4) & 0xFFF) != c->layout) return false;
+  int k = (int)(r4 & 15);
+  if (k >= c->nheld) return false;
+  *rule = k;
+  return true;
+}
+
 // WASM's state numbers: a native number, a script state -(its declaration index + 1), 0 none
 static int32_t char_wasm_state(const HostChar& c, int base) {
   const ScriptStateDecl* d = base > 0 ? char_state_of_base(c, base) : nullptr;
@@ -382,15 +424,19 @@ static CharRun char_state(uint32_t guest, int32_t index, int seat, int phase, in
   if (r == CRUN_NONE && !has) r = CRUN_RAN;   // (a state without that handler is still handled)
   if (phase == 0 && r == CRUN_RAN && !m->mod.off.load() && char_owner(guest))
     char_record_send(m, *c, guest, d->slot, rec[0], rec[1]);
-  if (phase == 3 && m->lua && (m->lua->event_mask & (1ull << EV_DISPLAY))) {   // (the display event (p, state, a, b))
-    EmitArg e[4];
+  if (phase == 3) {   // (the display event (p, state, a, b); WASM: (p, state i32, a, b), -1 for a nil arg)
+    EmitArg e[4], we[4];
     e[0].t = EmitArg::HANDLE, e[0].h = ps->h;
-    char_state_arg(m->lua, *c, base, &e[1], m->lua->char_id_refs[c - m->mod.chars]);
+    if (m->lua) char_state_arg(m->lua, *c, base, &e[1], m->lua->char_id_refs[c - m->mod.chars]);
+    else e[1].t = EmitArg::NIL;
     for (int i = 0; i < 2; i++) {
       if (rec[i] >= 0) e[2 + i].t = EmitArg::INT, e[2 + i].i = rec[i];
       else e[2 + i].t = EmitArg::NIL;
+      we[2 + i].t = EmitArg::INT, we[2 + i].i = rec[i];
     }
-    char_emit(m, EV_DISPLAY, ps->h, index, e, 4);
+    we[0] = e[0];
+    we[1].t = EmitArg::INT, we[1].i = char_wasm_state(*c, base);
+    char_emit(m, EV_DISPLAY, ps->h, index, e, 4, we, 4);
   }
   return r;
 }
@@ -400,22 +446,28 @@ static CharRun char_state(uint32_t guest, int32_t index, int seat, int phase, in
 static void char_state_change(uint32_t guest, int32_t index, int seat, int old_state, int new_state, bool remote) {
   LoadedMod* m = nullptr;
   HostChar* c = char_of_seat(seat, &m);
-  if (!c || !ev_ready() || !m->lua || char_seat_off(seat)) return;
-  uint64_t mask = m->lua->event_mask;
+  if (!c || !ev_ready() || char_seat_off(seat)) return;
+  uint64_t mask = m->lua ? m->lua->event_mask : 0;
+  for (int w = 0; w < m->nwasm; w++) mask |= m->wasm[w] ? m->wasm[w]->event_mask : 0;   // (WASM handlers too)
   uint64_t want = (1ull << EV_STATE_EXIT) | (1ull << EV_STATE_ENTER) | (1ull << EV_LAND);
   if (!(mask & want)) return;
   PlayerSlot* ps = ev_player(guest, index);
   if (!ps) return;
   const charhost::Template& t = *char_template(*c);
-  int* refs = m->lua->char_id_refs[c - m->mod.chars];
-  EmitArg a[3];
+  int* refs = m->lua ? m->lua->char_id_refs[c - m->mod.chars] : nullptr;
+  EmitArg a[3], wa[2];   // (wa: WASM's (p, state i32))
   a[0].t = EmitArg::HANDLE, a[0].h = ps->h;
+  wa[0] = a[0], wa[1].t = EmitArg::INT;
   if (old_state > 0) {
-    char_state_arg(m->lua, *c, old_state, &a[1], refs);
-    char_emit(m, EV_STATE_EXIT, ps->h, index, a, 2);
+    if (m->lua) char_state_arg(m->lua, *c, old_state, &a[1], refs);
+    else a[1].t = EmitArg::NIL;
+    wa[1].i = char_wasm_state(*c, old_state);
+    char_emit(m, EV_STATE_EXIT, ps->h, index, a, 2, wa, 2);
   }
-  char_state_arg(m->lua, *c, new_state, &a[1], refs);
-  char_emit(m, EV_STATE_ENTER, ps->h, index, a, 2);
+  if (m->lua) char_state_arg(m->lua, *c, new_state, &a[1], refs);
+  else a[1].t = EmitArg::NIL;
+  wa[1].i = char_wasm_state(*c, new_state);
+  char_emit(m, EV_STATE_ENTER, ps->h, index, a, 2, wa, 2);
   if (new_state == t.landing[0] || new_state == t.landing[1]) char_emit(m, EV_LAND, ps->h, index, a, 1);
   (void)remote;
 }

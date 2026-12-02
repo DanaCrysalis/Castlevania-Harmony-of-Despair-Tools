@@ -6,20 +6,30 @@
 //     [, strip_status =, seconds =, order =]} -> handle
 //   hod.attack_rule{player = p, add_elements = ... [, hits = n, seconds = n, order =]} -> handle
 //   hod.modifier{stat = "mp_gain" | "str" | "int" | "def" | "lck" | "atk" | "speed" | "jump" | "attack_speed" |
-//     "mp_regen" [, player = p, add = n, scale = n, source = "hit"|"curse"|"item"|"hearts"|"other" (mp_gain only;
+//     "mp_regen" | "air_jumps" | "backdash" | "kick" | "can_kick" | "air_backdash" [, player = p, add = n, scale = n, source = "hit"|"curse"|"item"|"hearts"|"other" (mp_gain only;
 //     "curse" is the curse status's drain, a negative amount), weapon = n (atk only: the global weapon index the getter
 //     reads, 0-65535; Lua only), at_least = n, at_most = n, seconds =, order =]} -> handle;
 //     hod.set_modifier(h, {add =, scale =, at_least = n or false, at_most = n or false}) -> bool
 //     (at_least / at_most: the value after this modifier's scale and add is held at or above / at or below n, in
 //     chain order, so later modifiers still change it; false clears one. Pluto + Griffin: speed at_least 200)
 //     (mp_regen: the natural MP regeneration per second, stats +0x2C, Simon's 1.0; the result is held at 0-10000)
+//     (air_jumps: the air jumps before landing; the chain starts from the native 1, the result is rounded and held at
+//     0-3; base-game characters only, every machine's copy (a host character has move.air_jumps_max))
+//     (backdash: the ground backdash's speed and distance in percent of stock, the game's own body+400 field;
+//     kick: the dive kick's speed in percent (both axes, so its angle stays), held at 10-400 %;
+//     can_kick: from the character's own answer, 1 or 0 (Charlotte, Yoko), a result of 0.5 or more lets the player
+//     dive kick; air_backdash: backdashes in the air before landing, from 0, rounded and held at 0-3, the ground
+//     backdash's push (base-game characters only, the local player))
 //   hod.withdraw(h) -> bool (a claim on an added row returns to its default and stays; the rest go);
 //   hod.rule_uses(h) -> hits / swings counted (damage and attack rules), else nil
-//   hod.body_override(p [, {frame_map = {[from] = to, ...}, palette = n, palette_of = "name", hide = bool}]) -> bool
+//   hod.body_override(p [, {frame_map = {[from] = to, ...}, palette = n, palette_of = "name", hide = bool,
+//                           tint = 0xRRGGBB or {c1, ..., cN, period = seconds}}]) -> bool
 //     (no options: cleared). palette_of (DSS step 6, nathan.h E3's effect_palette): a draw of a frame frame_map names
 //     uses that loaded resource's palette table (a copy of the body's resource) at row palette, row 0 when palette is
 //     left out; until that resource is loaded such a draw shows the game's own frame and palette
 //     (the compiled Nathan's fallback). Other frames are not affected.
+//     tint (equipment effects 2026-12-03): the body drawn multiplied by that colour, every frame (features.h
+//     behaviour_frame_draw: 823D2648's r8); 2-8 colours blend from each to the next over period (0.1-60 s, default 1)
 // A full table returns nil (a soft limit, v0.3 B); a bad argument raises. Options a later engine build will take
 // (character, absorb, flag, after_hit_seconds, weapon, scale on attacks, swing_motions, part, round, other stats) raise
 // "not in this engine build" rather than being ignored.
@@ -29,11 +39,13 @@
 //               i32 strip, f64 seconds, i32 order) -> i32
 //   attack_rule(i32 player, i32 add, i32 hits, f64 seconds, i32 order) -> i32
 //   modifier(i32 player, i32 stat (1 mp_gain, 2 str, 3 int, 4 def, 5 lck, 6 atk, 7 speed, 8 jump, 9 attack_speed,
-//            10 mp_regen), i32 source (-1 any; mp_gain only: 0-4), f64 add, f64 scale, f64 seconds, i32 order) -> i32
+//            10 mp_regen, 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash), i32 source (-1 any; mp_gain only: 0-4), f64 add, f64 scale, f64 seconds, i32 order) -> i32
 //   set_modifier(i32 h, f64 add, f64 scale) -> i32;  withdraw(i32 h) -> i32;  rule_uses(i32 h) -> i32 (-1: none)
 //   modifier_limits(i32 h, f64 at_least, f64 at_most) -> i32: both limits at once (NaN: none on that side)
 //   body_override(i32 player, i32 palette (-1 the game's), i32 hide, i32* pairs (from, to), i32 npairs) -> i32
 //   body_override_palette(body_override's arguments, palette_of ptr, i32 len (0: none)) -> i32
+//   body_override_tint(body_override_palette's arguments, i32* colours (0xRRGGBB), i32 ncolours (0-8, 0: none),
+//                      f64 period (seconds, 0.1-60)) -> i32
 // Every call is immediate (v0.6 C: tables are set and cleared from any handler) and kept by a stopped call (v0.16).
 #pragma once
 // (included by bh_api.h inside namespace bh)
@@ -259,12 +271,13 @@ static int64_t rules_uses(Mod& m, uint64_t h) {
 
 // Sets (or, with nothing to override, clears) the body override of player p; false when the table is full
 // (palette_of: FNV-1 of a resource name, 0 none; it only matters with frame_map entries)
+// (tint: ntint colours 0xRRGGBB, blended over tint_ms; ntint 0: none)
 static bool rules_body(Mod& m, uint64_t p, int32_t palette, bool hide, const int32_t* from, const int32_t* to, int n,
-                       uint32_t palette_of = 0) {
+                       uint32_t palette_of = 0, const uint32_t* tint = nullptr, int ntint = 0, uint32_t tint_ms = 0) {
   ModRules& r = m.rules;
   int i = 0;
   while (i < r.body.n && r.body.r[i].player != p) i++;
-  if (!n && palette < 0 && !hide) {
+  if (!n && palette < 0 && !hide && !ntint) {
     if (i < r.body.n) {
       r.body.r[i] = r.body.r[--r.body.n];
       rules_publish(r, RT_BODY);
@@ -282,6 +295,9 @@ static bool rules_body(Mod& m, uint64_t p, int32_t palette, bool hide, const int
   b.hide = hide;
   b.nmap = (uint8_t)n;
   for (int k = 0; k < n; k++) b.from[k] = from[k], b.to[k] = to[k];
+  b.ntint = (uint8_t)ntint;
+  for (int k = 0; k < kMaxBodyTint; k++) b.tint[k] = k < ntint ? tint[k] & 0xFFFFFF : 0;
+  b.tint_ms = ntint > 1 ? tint_ms : 0;
   rules_publish(r, RT_BODY);
   return true;
 }
@@ -359,7 +375,10 @@ static int api_claim_skill(lua_State* L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   rl_keys(L, 1, fn, kOk, kLater);
   lua_Integer kind = 0, index = 0;
-  if (!rl_int(L, 1, "kind", 1, 11, fn, &kind)) luaL_error(L, "%s: kind (1-11, hod.cast_kinds) is required", fn);
+  lua_getfield(L, 1, "kind");   // (1-11 or a name of hod.cast_kinds, as hod.on's filter and the skill calls take)
+  kind = lua_isnil(L, -1) ? 0 : cast_kind_of(L, -1);
+  lua_pop(L, 1);
+  if (!kind) luaL_error(L, "%s: kind (1-11 or a name of hod.cast_kinds) is required", fn);
   if (!rl_int(L, 1, "index", 0, 65535, fn, &index)) luaL_error(L, "%s: index (0-65535) is required", fn);
   int result = CR_HANDLED;
   if (lua_getfield(L, 1, "result") != LUA_TNIL && (result = cast_answer_of(L, -1)) < 0)
@@ -475,7 +494,9 @@ static int api_modifier(lua_State* L) {
     uint8_t stat;
   } kStats[] = {{"mp_gain", MS_MP_GAIN}, {"str", MS_STR}, {"int", MS_INT}, {"def", MS_DEF}, {"lck", MS_LCK},
                 {"atk", MS_ATK}, {"speed", MS_SPEED}, {"jump", MS_JUMP},
-                {"attack_speed", MS_ATTACK_SPEED}, {"mp_regen", MS_MP_REGEN}};
+                {"attack_speed", MS_ATTACK_SPEED}, {"mp_regen", MS_MP_REGEN}, {"air_jumps", MS_AIR_JUMPS},
+                {"backdash", MS_BACKDASH}, {"kick", MS_KICK}, {"can_kick", MS_CAN_KICK},
+                {"air_backdash", MS_AIR_BACKDASH}};
   const char* fn = "hod.modifier";
   luaL_checktype(L, 1, LUA_TTABLE);
   rl_keys(L, 1, fn, kOk, kLater);
@@ -491,7 +512,7 @@ static int api_modifier(lua_State* L) {
     for (int i = 0; kStatsLater[i]; i++)
       if (!strcmp(st, kStatsLater[i]))
         luaL_error(L, "%s: stat '%s' is not in this engine build (mp_gain, str, int, def, lck, atk, speed, "
-                   "jump, attack_speed, mp_regen)", fn, st);
+                   "jump, attack_speed, mp_regen, air_jumps, backdash, kick, can_kick, air_backdash)", fn, st);
     luaL_error(L, "%s: unknown stat '%s'", fn, st);
   }
   lua_pop(L, 1);
@@ -561,12 +582,13 @@ static bool sprite_name_ok(const char* s, size_t n);
 static uint32_t draw_name_hash(const char* s, size_t n);
 
 static int api_body_override(lua_State* L) {
-  static const char* const kOk[] = {"frame_map", "palette", "palette_of", "hide", nullptr};
+  static const char* const kOk[] = {"frame_map", "palette", "palette_of", "hide", "tint", nullptr};
   const char* fn = "hod.body_override";
   uint64_t p = lm_to_handle(L, 1, K_PLAYER);
   if (!p) luaL_error(L, "%s: the first argument must be a player", fn);
   int32_t from[kMaxBodyMap], to[kMaxBodyMap], n = 0, palette = -1;
-  uint32_t palette_of = 0;
+  uint32_t palette_of = 0, tint[kMaxBodyTint] = {}, tint_ms = 0;
+  int ntint = 0;
   bool hide = false;
   if (!lua_isnoneornil(L, 2)) {
     luaL_checktype(L, 2, LUA_TTABLE);
@@ -598,9 +620,48 @@ static int api_body_override(lua_State* L) {
     lua_getfield(L, 2, "hide");
     hide = lua_toboolean(L, -1);
     lua_pop(L, 1);
+    // tint: one colour, or {c1, ..., cN, period = seconds}
+    int ty = lua_getfield(L, 2, "tint");
+    if (ty == LUA_TNUMBER) {
+      int isint = 0;
+      lua_Integer c = lua_tointegerx(L, -1, &isint);
+      if (!isint || c < 0 || c > 0xFFFFFF) luaL_error(L, "%s: tint is a colour 0x000000-0xFFFFFF", fn);
+      tint[0] = (uint32_t)c, ntint = 1;
+    } else if (ty == LUA_TTABLE) {
+      int t = lua_gettop(L), nkeys = 0;
+      lua_pushnil(L);
+      while (lua_next(L, t)) {   // (only 1..N and period)
+        bool ok = lua_type(L, -2) == LUA_TSTRING && !strcmp(lua_tostring(L, -2), "period");
+        int ik = 0;
+        lua_Integer k = lua_type(L, -2) == LUA_TNUMBER ? lua_tointegerx(L, -2, &ik) : 0;
+        if (!ok && !(ik && k >= 1 && k <= kMaxBodyTint))
+          luaL_error(L, "%s: tint is {colour, ... (1-%d), period = seconds}", fn, kMaxBodyTint);
+        nkeys += !ok;
+        lua_pop(L, 1);
+      }
+      for (int k = 1; k <= kMaxBodyTint + 1; k++) {
+        int vt = lua_rawgeti(L, t, k);
+        lua_pop(L, 1);
+        if (vt == LUA_TNIL) break;
+        lua_rawgeti(L, t, k);
+        int isint = 0;
+        lua_Integer c = lua_tointegerx(L, -1, &isint);
+        lua_pop(L, 1);
+        if (k > kMaxBodyTint || !isint || c < 0 || c > 0xFFFFFF)
+          luaL_error(L, "%s: tint is {colour, ... (1-%d colours 0x000000-0xFFFFFF), period = seconds}", fn, kMaxBodyTint);
+        tint[ntint++] = (uint32_t)c;
+      }
+      if (!ntint || ntint != nkeys) luaL_error(L, "%s: tint is {colour, ... (1-%d colours), period = seconds}", fn, kMaxBodyTint);
+      double period = 1;
+      rl_num(L, t, "period", 0.1, 60, fn, &period);
+      tint_ms = (uint32_t)(period * 1000 + 0.5);
+    } else if (ty != LUA_TNIL) {
+      luaL_error(L, "%s: tint is a colour 0xRRGGBB or {colour, ..., period = seconds}", fn);
+    }
+    lua_pop(L, 1);
   }
-  lm_charge(L, (size_t)kRuleCallCost + (size_t)n);
-  lua_pushboolean(L, rules_body(*lm_of(L)->mod, p, palette, hide, from, to, n, palette_of));
+  lm_charge(L, (size_t)kRuleCallCost + (size_t)n + (size_t)ntint);
+  lua_pushboolean(L, rules_body(*lm_of(L)->mod, p, palette, hide, from, to, n, palette_of, tint, ntint, tint_ms));
   return 1;
 }
 
@@ -707,7 +768,7 @@ m3ApiRawFunction(wapi_modifier) {
   if (stat < MS_MP_GAIN || stat > MS_LAST || source < -1 || source > 4 || (stat != MS_MP_GAIN && source != -1) ||
       !(add >= -1e9 && add <= 1e9) || !(scale >= 0 && scale <= 1e6) || !wr_seconds_ok(seconds) || !wr_order_ok(order))
     m3ApiTrap("hod.modifier: stat 1 mp_gain (source -1-4), 2 str, 3 int, 4 def, 5 lck, 6 atk, 7 speed, 8 jump, 9 attack_speed, "
-              "10 mp_regen (source -1), add within 1e9, scale 0-1e6, seconds 0 or 1/60 s-1 year");
+              "10 mp_regen, 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash (source -1), add within 1e9, scale 0-1e6, seconds 0 or 1/60 s-1 year");
   bool bad = false;
   Modifier x = {};
   x.player = wr_player(wp, &bad);
@@ -770,10 +831,11 @@ m3ApiRawFunction(wapi_rule_uses) {
 
 // body_override / body_override_palette after their argument checks (pairs checked in memory): a trap message or 0
 static const char* wr_body(IM3Runtime runtime, int32_t wp, int32_t palette, int32_t hide, const int32_t* pairs,
-                           int32_t n, uint32_t palette_of, int32_t* out) {
+                           int32_t n, uint32_t palette_of, int32_t* out, const uint32_t* tint = nullptr,
+                           int32_t ntint = 0, uint32_t tint_ms = 0) {
   WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
   *out = 0;
-  if (!wm_pay(runtime, (uint64_t)kRuleCallCost + (uint64_t)n)) return wm_pay_trap(runtime);
+  if (!wm_pay(runtime, (uint64_t)kRuleCallCost + (uint64_t)n + (uint64_t)ntint)) return wm_pay_trap(runtime);
   bool bad = false;
   uint64_t p = wp ? wr_player(wp, &bad) : 0;
   if (!p || bad) return nullptr;
@@ -785,7 +847,7 @@ static const char* wr_body(IM3Runtime runtime, int32_t wp, int32_t palette, int3
     if (f < 0 || f > 65535 || t < 0 || t > 65535) return "hod.body_override: frame numbers 0-65535";
     from[i] = f, to[i] = t;
   }
-  *out = rules_body(*wm->mod, p, palette, hide != 0, from, to, n, palette_of) ? 1 : 0;
+  *out = rules_body(*wm->mod, p, palette, hide != 0, from, to, n, palette_of, tint, ntint, tint_ms) ? 1 : 0;
   return nullptr;
 }
 
@@ -824,6 +886,45 @@ m3ApiRawFunction(wapi_body_override_palette) {
   uint32_t hash = nlen ? draw_name_hash(np, (size_t)nlen) : 0;
   int32_t out = 0;
   if (const char* e = wr_body(runtime, wp, palette, hide, pairs, n, hash, &out)) m3ApiTrap(e);
+  m3ApiReturn(out);
+}
+
+// body_override_tint: body_override_palette's arguments, then the tint (colours ptr, count 0-8 (0: none), period in
+// seconds 0.1-60; the period is checked only with 2 or more colours)
+m3ApiRawFunction(wapi_body_override_tint) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wp);
+  m3ApiGetArg(int32_t, palette);
+  m3ApiGetArg(int32_t, hide);
+  m3ApiGetArgMem(const int32_t*, pairs);
+  m3ApiGetArg(int32_t, n);
+  m3ApiGetArgMem(const char*, np);
+  m3ApiGetArg(int32_t, nlen);
+  m3ApiGetArgMem(const int32_t*, colours);
+  m3ApiGetArg(int32_t, nc);
+  m3ApiGetArg(double, period);
+  if (n < 0 || n > kMaxBodyMap || palette < -1 || palette > 255)
+    m3ApiTrap("hod.body_override: palette -1-255, 0-32 frame pairs");
+  if (n) m3ApiCheckMem(pairs, (size_t)n * 8);
+  if (nlen < 0 || nlen > 31) m3ApiTrap("hod.body_override: palette_of is a resource name, 1-31 printable bytes");
+  if (nlen) m3ApiCheckMem(np, (size_t)nlen);
+  if (nlen && !sprite_name_ok(np, (size_t)nlen))
+    m3ApiTrap("hod.body_override: palette_of is a resource name, 1-31 printable bytes");
+  if (nc < 0 || nc > kMaxBodyTint) m3ApiTrap("hod.body_override: tint, 0-8 colours");
+  if (nc > 1 && !(period >= 0.1 && period <= 60)) m3ApiTrap("hod.body_override: tint period 0.1-60 seconds");
+  uint32_t tint[kMaxBodyTint] = {};
+  if (nc) m3ApiCheckMem(colours, (size_t)nc * 4);
+  for (int i = 0; i < nc; i++) {
+    int32_t c;
+    memcpy(&c, (const uint8_t*)colours + i * 4, 4);
+    if (c < 0 || c > 0xFFFFFF) m3ApiTrap("hod.body_override: tint colours 0x000000-0xFFFFFF");
+    tint[i] = (uint32_t)c;
+  }
+  uint32_t hash = nlen ? draw_name_hash(np, (size_t)nlen) : 0;
+  int32_t out = 0;
+  if (const char* e = wr_body(runtime, wp, palette, hide, pairs, n, hash, &out, tint, nc,
+                              nc > 1 ? (uint32_t)(period * 1000 + 0.5) : 0))
+    m3ApiTrap(e);
   m3ApiReturn(out);
 }
 

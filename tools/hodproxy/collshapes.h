@@ -104,15 +104,37 @@ inline const Shape* shape_at(const Table* t, uint32_t code, uint32_t room) {
 }
 inline int at(uint64_t x, uint64_t y) { return (int)((((uint32_t)y & 15) << 4) | ((uint32_t)x & 15)); }
 
-// A body column's v1 profile (§8.4): 0 E empty, 1 F full, 2 T rows 0-7, 3 B rows 8-15, -1 anything else
+// A body column's profile as the stand-ins see it (§8.4; v2, COLLISION_SHAPES.md §7.2; kinds.py quantised_profile):
+// 0 E empty, 1 F full, 2 T rows 0-7, 3 B rows 8-15, a half counting as body when kHalfMin or more of its 8 rows are.
+// For a v1 column (empty, full or exactly one half) this is its exact profile.
+constexpr int kHalfMin = 4, kV2Tolerance = 4;
 inline int column_profile(const uint16_t rows[16], int x) {
   int top = 0, bottom = 0;
   for (int y = 0; y < 16; y++) (y < 8 ? top : bottom) += (rows[y] >> (15 - x)) & 1;
-  if (top == 0 && bottom == 0) return 0;
-  if (top == 8 && bottom == 8) return 1;
-  if (top == 8 && bottom == 0) return 2;
-  if (top == 0 && bottom == 8) return 3;
-  return -1;
+  bool t = top >= kHalfMin, b = bottom >= kHalfMin;
+  return t && b ? 1 : t ? 2 : b ? 3 : 0;
+}
+// The largest distance in rows between a body row of column x and the nearest row of profile prof, or the other way
+// round; 16 when one of them is empty and the other is not, 0 when both are (kinds.py column_offset)
+inline int column_offset(const uint16_t rows[16], int x, int prof) {
+  static const uint8_t kLo[4] = {0, 0, 0, 8}, kHi[4] = {0, 16, 8, 16};   // (the profile's rows: [lo, hi))
+  int lo = kLo[prof], hi = kHi[prof], body[16], nb = 0, worst = 0;
+  for (int y = 0; y < 16; y++)
+    if ((rows[y] >> (15 - x)) & 1) body[nb++] = y;
+  if (!nb || lo == hi) return nb || lo != hi ? 16 : 0;
+  for (int i = 0; i < nb; i++) {   // (a body row to the nearest profile row)
+    int y = body[i], d = y < lo ? lo - y : y >= hi ? y - (hi - 1) : 0;
+    if (d > worst) worst = d;
+  }
+  for (int r = lo; r < hi; r++) {   // (a profile row to the nearest body row)
+    int d = 16;
+    for (int i = 0; i < nb; i++) {
+      int e = body[i] > r ? body[i] - r : r - body[i];
+      if (e < d) d = e;
+    }
+    if (d > worst) worst = d;
+  }
+  return worst;
 }
 // The stand-in table (§8.4; kinds.py STANDINS): [kind][water][profile] = {code at rows < 8, code at rows >= 8};
 // 0xFF: that profile is refused for that kind (hazard-platform's B; water with the hazard kinds)
@@ -122,8 +144,10 @@ inline const uint8_t kStandins[kKinds][2][4][2] = {
     {{{0x00, 0x00}, {0x04, 0x04}, {0x04, 0x00}, {0x00, 0x04}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
     {{{0x00, 0x00}, {0x05, 0x05}, {0x05, 0x00}, {0xFF, 0xFF}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
 };
-// Builds a shape from its mask (16 rows, row 0 first, bit 15 = x 0) under the v1 body rules (spec v0.28 E). False with
-// the reason on a body the engine can't answer for (the loader refuses the same bodies first).
+// Builds a shape from its mask (16 rows, row 0 first, bit 15 = x 0) under the v1 and v2 body rules (spec v0.28 E;
+// COLLISION_SHAPES.md §7.2, kinds.py check_body). False with the reason on a body the engine can't answer for (the
+// loader refuses the same bodies first). The probes answer any body from the run tables; the stand-ins come from each
+// column's quantised profile, which must lie within kV2Tolerance rows of the column's body both ways.
 inline bool build_shape(Shape& s, const uint16_t rows[16], int kind, bool water, char* why, size_t whyn) {
   memset(&s, 0, sizeof s);
   int prof[16], body = 0;
@@ -134,19 +158,29 @@ inline bool build_shape(Shape& s, const uint16_t rows[16], int kind, bool water,
   if (body == 256) return snprintf(why, whyn, "the body is the whole cell"), false;
   if (water && kind != kSolid && kind != kPlatform) return snprintf(why, whyn, "water only with solid or platform"), false;
   for (int x = 0; x < 16; x++)
-    if ((prof[x] = column_profile(rows, x)) < 0)
-      return snprintf(why, whyn, "column %d is not empty, full, the top half or the bottom half (v1)", x), false;
+    if (column_offset(rows, x, prof[x] = column_profile(rows, x)) > kV2Tolerance)
+      return snprintf(why, whyn, "column %d is more than %d rows from the cell's halves (free heights, v2)", x, kV2Tolerance), false;
   for (int x = 1; x < 16; x++)
     if (x != 8 && prof[x] != prof[x - 1])
-      return snprintf(why, whyn, "columns %d-%d differ (v1 bodies change only at column 8)", x & 8, (x & 8) + 7), false;
+      return snprintf(why, whyn, "columns %d-%d differ by halves (bodies change only at column 8)", x & 8, (x & 8) + 7), false;
   for (int x = 0; x < 16; x++)
     if (kStandins[kind][water][prof[x]][0] == 0xFF)
       return snprintf(why, whyn, "a hazard-platform body starts at row 0 (no stock hazard ledge at row 8)"), false;
   auto px = [&](int x, int y) { return (rows[y] >> (15 - x)) & 1; };
-  for (int x = 0; x < 16; x++)
+  // Stand-ins (§7.2, K10-G2): the profile's code, except (a) open rows above the column's first body row take the empty
+  // code (the ground-class check 82454AA8 calls a full code ground whatever the floor probe says, and the walk check
+  // 82455AD0 samples the row above the surface: both must see air there) and (b) body rows whose half reads empty
+  // (B rows 5-7, ...) take the other half's code (half codes 0x3x let the probe decide the ground). v1: unchanged.
+  const uint8_t empty = kStandins[kind][water][0][0];
+  for (int x = 0; x < 16; x++) {
+    int first = 0;
+    while (first < 16 && !px(x, first)) first++;
     for (int y = 0; y < 16; y++) {
       int i = y * 16 + x;
-      s.standin[i] = kStandins[kind][water][prof[x]][y >= 8];
+      uint8_t code = kStandins[kind][water][prof[x]][y >= 8];
+      if (!px(x, y) && y < first) code = empty;
+      else if (px(x, y) && code == empty) code = kStandins[kind][water][prof[x]][y < 8];
+      s.standin[i] = code;
       if (!px(x, y)) continue;
       s.mode[i] = 1;
       int a = y, e = y;
@@ -158,6 +192,7 @@ inline bool build_shape(Shape& s, const uint16_t rows[16], int kind, bool water,
       while (e < 16 && px(e, y)) e++;
       s.left[i] = (uint8_t)a, s.right[i] = (uint8_t)e;
     }
+  }
   s.kind = (uint8_t)kind, s.water = water;
   s.floor = kind != kHazard;
   s.drop = kind == kPlatform || kind == kHazardPlatform;
@@ -250,7 +285,8 @@ inline const Shape* shape_cell(const Table* t, uint8_t* b, uint32_t s, uint64_t 
 // What the cell read gives every other caller for a shape's cell: the stand-in for the point asked (§8.4). Callers
 // that classify the cell themselves (the player's ground and step checks, sub_82454AA8 / sub_82456150 ...) assume the
 // code fills the cell, so a fixed 0x03 made them stand players on a bottom quarter's cell top and stop them at a
-// left-part shape's cell edge (found in game 2026-11-22); hence per point, from the column's profile. (The player's
+// left-part shape's cell edge (found in game 2026-11-22); hence per point, from the column's profile (v2: air above
+// the body's top, build_shape). (The player's
 // walk asks the cell read at its feet rows, rows 8 and 15 of the floor-row cell (seen in the trace, 2026-11-22), so a
 // solid top-half column answers 0x03 in all rows: it blocks the walk, and standing on it is unchanged.) Never the raw
 // code (0x14-0x16 carry the hazard bit 0x04).
@@ -579,7 +615,8 @@ inline void wall_probe(void* c, uint8_t* b, bool ext, bool left) {
       }
     }
     // The rows 4 and 8 px above the point, read from whichever cell they fall in (callers sample body points 16 px
-    // apart: tested rows s-8, s-4, s, s+8, ... leave at most 7 rows untested, so no 8-row quarter is missed; never
+    // apart: tested rows s-8, s-4, s, s+8, ... leave at most 7 rows untested, so no 8-row quarter is missed, but a v2
+    // run under 8 rows can be: K10-G4; never
     // below the point, so a body's lowest point does not reach into the block it stands on): they count only where
     // they land on the body of a shape with walls (each row's cell by its own room), so stock codes are unchanged.
     if (t && stage && r27 == 0) {
@@ -948,11 +985,13 @@ inline bool patch_entries(void* const* at, void* const* to, int n, int* spans = 
 
 // ================================================================================================ the kind file
 // HOD_FEATURE_DATA\kinds\collision_shapes.txt (tools/hodlib/kinds.py files_text; ASCII, LF, positional):
-//   kinds 1
+//   kinds 1 (or kinds 2: the same rows, v2 bodies may be used; kinds 3: pure: shapes too; an older proxy refuses them)
 //   shape <n> <mod id> <shape id> <kind> <water 0|1> <mask: 16 rows x 4 hex digits, row 0 first, bit 15 = x 0>
+//     (kinds 3: the mask may be pure:<pure id>, a body made by that mod's cell_height function: fill_pure, after the
+//      mods load; until then such a shape is unbuilt, and a failed one acts like its stock code)
 //   stage <name> / row <r> <code>=<n> ... / room <room> <r> / default_row <r> / end
 // Read at the collision boot, before the self-check and the patch; immutable afterwards. Anything the engine can't
-// answer for (a bad line, a body outside v1, a code outside 0x10-0x1F, a stage over 255 shapes) refuses the whole
+// answer for (a bad line, a body outside v1/v2, a code outside 0x10-0x1F, a stage over 255 shapes) refuses the whole
 // file: the kind is off for the start (one log line, which the Mod Loader shows on the mod).
 namespace collshapes {
 
@@ -965,6 +1004,13 @@ struct Set {
   std::vector<Shape> shapes;          // the file's shape n at [n - 1]
   std::vector<std::string> mods;      // (each shape's mod id, for the log)
   std::vector<std::unique_ptr<Stage>> stages;
+  struct Pure {                       // (a shape made by a cell_height pure function: built by fill_pure)
+    size_t shape;                     // its index in shapes
+    std::string id, pure;             // the shape id, the pure function's id (its mod: mods[shape])
+    int kind;
+    bool water;
+  };
+  std::vector<Pure> pure;
   bool legacy = false;                // (the six blocks in every room of every stage: the HOD_COLLSHAPES=1 switch)
   const Table* find(const char* name) const {
     if (legacy) return stages.empty() ? nullptr : &stages[0]->t;
@@ -1023,7 +1069,7 @@ inline bool parse_kinds(const char* text, size_t n, Set& out, char* why, size_t 
   using namespace kf;
   out = Set{};
   std::string_view all(text, n);
-  int line_no = 0, rows = 0;
+  int line_no = 0, rows = 0, version = 1;
   Set::Stage* cur = nullptr;
   std::vector<int> local;   // (the current stage: file shape n -> its index in the stage, 0 none)
   bool have_default = false;
@@ -1043,7 +1089,9 @@ inline bool parse_kinds(const char* text, size_t n, Set& out, char* why, size_t 
     if (!ln.empty() && ln.back() == '\r') ln.remove_suffix(1);
     std::vector<std::string_view> w = split(ln);
     if (line_no == 1) {
-      if (w.size() != 2 || w[0] != "kinds" || w[1] != "1") return fail("the file does not start with \"kinds 1\"");
+      if (w.size() != 2 || w[0] != "kinds" || (w[1] != "1" && w[1] != "2" && w[1] != "3"))   // (2: v2 bodies; 3: pure:)
+        return fail("the file does not start with \"kinds 1\", \"kinds 2\" or \"kinds 3\"");
+      version = w[1][0] - '0';
       continue;
     }
     if (w.empty()) continue;
@@ -1060,6 +1108,16 @@ inline bool parse_kinds(const char* text, size_t n, Set& out, char* why, size_t 
       if (w[4] == "walls") return fail("kind walls opens with v1b");
       if (kind < 0) return fail("an unknown kind");
       if (w[5] != "0" && w[5] != "1") return fail("water is 0 or 1");
+      if (w[6].substr(0, 5) == "pure:") {   // (kinds 3: the body comes from the mod's cell_height function, fill_pure)
+        if (version < 3) return fail("a pure: shape needs \"kinds 3\"");
+        if (!word_ok(w[6].substr(5), 40, kShapeId)) return fail("a bad pure function id");
+        if (w[5] == "1" && kind != kSolid && kind != kPlatform) return fail("water only with solid or platform");
+        out.pure.push_back({out.shapes.size(), std::string(w[3]), std::string(w[6].substr(5)), kind, w[5] == "1"});
+        out.shapes.emplace_back();
+        memset(&out.shapes.back(), 0, sizeof(Shape));
+        out.mods.emplace_back(w[2]);
+        continue;
+      }
       if (w[6].size() != 64) return fail("a mask is 64 hex digits");
       uint16_t m[16];
       for (int y = 0; y < 16; y++) {
@@ -1157,6 +1215,40 @@ inline bool parse_kinds(const char* text, size_t n, Set& out, char* why, size_t 
     return false;
   }
   return true;
+}
+
+// kinds 3 (WASM_LOADTIME_COMPILE.md §17): builds the pure: shapes, once, after the behaviour mods loaded and before the
+// ports go in. tops(mod id, pure id, int tops[16]) -> nullptr with column x's top row 0-16 in tops[x] (body rows
+// top..15), or why there is no answer (the mod off or not loaded, the function failed). A body the v1/v2 rules refuse,
+// or no answer, makes that shape act like its stock code: its stage slots are cleared (shape_at -> null), one log line
+// each through log(text). Other shapes are untouched. Returns how many were built.
+template <class Tops, class Log>
+inline int fill_pure(Set& out, Tops tops, Log log) {
+  int built = 0;
+  for (const Set::Pure& p : out.pure) {
+    int t[16];
+    char bw[160], line[400];
+    const char* e = tops(out.mods[p.shape].c_str(), p.pure.c_str(), t);
+    if (!e) {
+      uint16_t m[16] = {};
+      for (int x = 0; x < 16; x++)
+        for (int y = t[x] < 0 ? 0 : t[x]; y < 16; y++) m[y] |= (uint16_t)(0x8000u >> x);
+      if (build_shape(out.shapes[p.shape], m, p.kind, p.water, bw, sizeof bw)) {
+        built++;
+        continue;
+      }
+      e = bw;
+    }
+    memset(&out.shapes[p.shape], 0, sizeof(Shape));
+    const Shape* gone = &out.shapes[p.shape];
+    for (auto& st : out.stages)
+      for (int i = 1; i <= st->t.nshapes; i++)
+        if (st->t.shapes[i] == gone) st->t.shapes[i] = nullptr;
+    snprintf(line, sizeof line, "kinds: warning: collision_shapes: shape %s of %s (made by %s) acts like its stock code: %s",
+             p.id.c_str(), out.mods[p.shape].c_str(), p.pure.c_str(), e);
+    log(line);
+  }
+  return built;
 }
 
 // The one-release legacy switch (HOD_COLLSHAPES=1 without a kind file; spec v0.28 F): Enhanced Level Editor Features'

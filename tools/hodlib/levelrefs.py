@@ -47,8 +47,14 @@ def builtin_mods(builtin_dir=None):
     uuid, else their migration one while legacy names are read). Read once per file version."""
     d = builtin_dir or _builtin_dir()
     try:
-        files = sorted(f for f in os.listdir(d) if f.lower().endswith(".hodmod"))
-        key = (d, tuple((f, os.path.getmtime(os.path.join(d, f))) for f in files))
+        files = [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(".hodmod")]
+    except OSError:
+        return {}
+    if builtin_dir is None and BUILTIN_DIR is None:   # (Dana's mods no longer shipped, added in the Mod Loader: as the tools' own,
+        from . import shippedmods
+        files += shippedmods.added_copies()   # shippedmods.FORMER)
+    try:
+        key = (d, tuple((f, os.path.getmtime(f)) for f in files))
     except OSError:
         return {}
     if key in _BUILTIN_CACHE:
@@ -56,7 +62,7 @@ def builtin_mods(builtin_dir=None):
     out = {}
     for f in files:
         try:
-            m = _read_manifest(os.path.join(d, f))
+            m = _read_manifest(f)
             mid = m.get("id") if m else None
             if not isinstance(mid, str) or not itemslots.ID_RE.match(mid):
                 continue
@@ -81,9 +87,11 @@ def kit_mods(builtin_dir=None):
     from . import customenemies
     out = dict(builtin_mods(builtin_dir))
     ids = {v["id"] for v in out.values()}
+    from . import shippedmods
     for mid, k in customenemies.kit_mods().items():
-        if not k["builtin"] and k["uuid"] and k["uuid"] not in out and mid not in ids:
-            out[k["uuid"]] = {"id": mid, "title": k["title"], "features": [], "added": True}
+        former = shippedmods.is_former(mid, k["uuid"])   # (one of Dana's mods the tools no longer ship: as the tools'
+        if (not k["builtin"] or former) and k["uuid"] and k["uuid"] not in out and mid not in ids:   # own, by id)
+            out[k["uuid"]] = dict({"id": mid, "title": k["title"], "features": []}, **({} if former else {"added": True}))
     return out
 
 

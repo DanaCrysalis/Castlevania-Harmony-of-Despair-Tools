@@ -134,7 +134,7 @@ def main():
         # 3. install: a high number <= 63
         r = ml.music_install(e["id"])
         check(r["package"] == 63 or (r["package"] <= 63 and r["package"] not in [n for n in range(1, 100)
-                                                                                  if n in ml.customenemies.SAFE_PACKAGES]),
+                                                                                  if n in ml.customenemies.PREFERRED_PACKAGES]),
               "installed under %s" % r["package"])
         pk = ml.packages(cfg)
         mine = [p for p in pk if p["kind"] == "music"]

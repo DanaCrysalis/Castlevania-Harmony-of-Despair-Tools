@@ -16,6 +16,9 @@ faded as cotm_nathan_audio does, then cut, gained and written):
   sdat-strm  (YR9E)  {"sdat": ROM path, "strm": its name in the SDAT's symbol table, "seconds"}: a stream (OoE's voices
                      and many effects), PCM8 / PCM16 / IMA-ADPCM, mono or stereo
   sdat-wave  (YR9E)  {"sdat", "swar": wave archive name, "wave": index, "seconds"}: one wave of a wave archive
+  pc98-voice (PC98-RUSTY: Rusty's PC-98 hard disk)  {"ppl": "VOICES.PPL", "ppt": "VOICES.PPT", "index": voice}:
+                     a voice, 4-bit linear PCM at 16 kHz (hodlib/pc98.py)
+  pc98-pps   (PC98-RUSTY)  {"pps": a .PPS file, "index": 0-13}: an effect of a PPS table (the same 4-bit PCM)
   sotn-sound (SLUS_00067, the SotN USA disc's volume id)  {"id": DRA.BIN sound id, "bank": "common" | "SD_<name>",
                      "seconds"}: sotn_audio.build_clip (the sound table row or its script on ps1audio's SPU, 44.1 kHz
                      stereo, trimmed); reads SLUS_000.67, DRA.BIN and SERVANT/<bank>.VH/.VB
@@ -36,6 +39,7 @@ from array import array
 
 from . import cotm_enemy_audio as cea
 from . import cotm_nathan_audio as cna
+from . import pc98
 
 
 class RomSoundError(ValueError):
@@ -60,7 +64,11 @@ ROMS = {
     # (a PS1 disc: its "game code" is the disc's volume id, as a resources block's ps1-disc accept names it)
     "SLUS_00067": {"source": "ps1-disc", "name": "Castlevania: Symphony of the Night (USA)",
                    "capability": "sotn-convert", "formats": ("sotn-sound",), "whole": None},
+    # (a PC-98 hard disk: no game code, the resources block's pc98-hdi accepts name the game this way; romart's too)
+    "PC98-RUSTY": {"source": "pc98-hdi", "name": "Rusty (PC-98, C-Lab)", "capability": "pc98-convert",
+                   "formats": ("pc98-voice", "pc98-pps"), "whole": None},
 }
+PC98_PATH_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}(/[A-Za-z0-9_.\-]{1,64}){0,7}\Z")   # (a DOS file at the root)
 SOTN_FILES = ("SLUS_000.67", "DRA.BIN")   # (every sotn-sound reads both: the sound table, scripts, VAB 0, pitch code)
 SOTN_BANK_RE = re.compile(r"common\Z|SD_[A-Z0-9]{1,5}\Z")   # (DRA.BIN's VAB, or SERVANT/<bank>.VH/.VB: 8.3 names)
 SOTN_SERVANT_SLOT = 2     # (a servant VAB is loaded as VAB slot 2, DRA.BIN's as 0: sotn_audio.SERVANT_SLOT)
@@ -114,6 +122,18 @@ def _sound(sid, s, code):
         _need(isinstance(bank, str) and SOTN_BANK_RE.match(bank),
               "%s: bank is common (DRA.BIN's) or a SERVANT VAB name (SD_FAIRY ...)" % what)
         return {"format": f, "id": sid, "bank": bank, "seconds": float(secs)}
+    if f in ("pc98-voice", "pc98-pps"):
+        files = ("ppl", "ppt") if f == "pc98-voice" else ("pps",)
+        _keys(s, what, ("format",) + files + ("index",), ("seconds",))
+        out = {"format": f, "index": s["index"], "seconds": float(secs)}
+        _need(_whole(s["index"], 0, 4095 if f == "pc98-voice" else pc98.PPS_ENTRIES - 1),
+              "%s: index is the sound's number in its table (from 0)" % what)
+        for k in files:
+            v = s[k]
+            _need(isinstance(v, str) and PC98_PATH_RE.match(v) and not any(x in ("", ".", "..") for x in v.split("/"))
+                  and v.upper().endswith("." + k.upper()), "%s: %s is the disk path of a .%s file" % (what, k, k.upper()))
+            out[k] = v
+        return out
     if f == "m4a-song":
         _keys(s, what, ("format", "song"), ("seconds",))
         _need(_whole(s["song"], 0, 4095), "%s: song is an m4a song number 0 to 4095" % what)
@@ -237,6 +257,8 @@ def rom_spec(p):
     r = ROMS[p["rom"]]
     if r["whole"] is not None:
         inputs = (range_key(0, r["whole"]),)
+    elif r["source"] == "pc98-hdi":
+        inputs = tuple(dict.fromkeys(s[k] for s in p["sounds"].values() for k in ("ppl", "ppt", "pps") if k in s))
     elif r["source"] == "ps1-disc":
         inputs = SOTN_FILES + tuple(dict.fromkeys("SERVANT/%s.%s" % (s["bank"], x) for s in p["sounds"].values()
                                                   if s["bank"] != "common" for x in ("VH", "VB")))
@@ -466,6 +488,31 @@ def _sotn_clip(src, s, p):
     return resample(smp[:int(s["seconds"] * sa.RATE) * 2], 2, sa.RATE, p["rate"], p["channels"])
 
 
+def _pc98_clip(rom, s, p, cache):
+    """A Rusty sound: 4-bit linear PCM at 16 kHz (pc98.pcm4), at most its seconds, converted to the recipe's rate and
+    channels. pc98-voice: VOICES.PPL (unpacked) at the PPT row's offset and length; pc98-pps: a .PPS slot (its tone
+    byte, PMD's pitch for drums, is not applied: the sample at its own rate)."""
+    try:
+        if s["format"] == "pc98-voice":
+            key = (s["ppl"], s["ppt"])
+            if key not in cache:
+                ppl = pc98.unpack(rom.read_file(s["ppl"]), s["ppl"])
+                cache[key] = (ppl, pc98.voice_table(rom.read_file(s["ppt"]), len(ppl), s["ppt"]))
+            data, table = cache[key]
+            _need(s["index"] < len(table), "%s has %d voices, no %d" % (s["ppt"], len(table), s["index"]))
+        else:
+            if s["pps"] not in cache:
+                cache[s["pps"]] = pc98.pps_table(rom.read_file(s["pps"]), s["pps"])
+            data, table = cache[s["pps"]]
+        off, n, *_rest = table[s["index"]]
+    except pc98.Pc98Error as e:
+        raise RomSoundError(str(e)) from None
+    _need(n > 0, "%s sound %d is empty" % (s.get("ppt") or s["pps"], s["index"]))
+    n = min(n, int(s["seconds"] * pc98.RATE) // 2 + 1)
+    smp = pc98.pcm4(data[off:off + n])[:int(s["seconds"] * pc98.RATE)]
+    return resample(smp, 1, pc98.RATE, p["rate"], p["channels"])
+
+
 def _clip(samples, p):
     """cotm_nathan_audio.render_clips's steps after the conversion: Dana's trim (scaled to the rate), the fade."""
     ch, rate = p["channels"], p["rate"]
@@ -508,6 +555,8 @@ def sounds(p, rom):
                 except gba_m4a.M4AError as e:
                     raise RomSoundError("the ROM's m4a engine: %s" % e) from None
             raw = _m4a_clip(rom_bytes, s, p, engine)
+        elif s["format"] in ("pc98-voice", "pc98-pps"):
+            raw = _pc98_clip(rom, s, p, cache)
         else:
             raw = _sdat_clip(rom, s, p, cache)
         out[name] = _clip(raw, p)

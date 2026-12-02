@@ -182,7 +182,7 @@ def parse_block(v, what="item_slots"):
         if not isinstance(it, dict):
             raise ItemError("%s: an object" % w)
         extra = sorted(set(it) - {"id", "kind", "tested_index", "from", "from_sha256", "row", "blank", "check", "set",
-                                  "fill", "text", "shop", "characters", "package"})
+                                  "fill", "text", "shop", "characters", "package", "max_index"})
         if extra:
             raise ItemError("%s: unknown key %s" % (w, extra[0]))
         iid = it.get("id")
@@ -199,6 +199,11 @@ def parse_block(v, what="item_slots"):
         if isinstance(ti, bool) or not isinstance(ti, int) or not kind.official <= ti < kind.count:
             raise ItemError("%s: tested_index is the index it was made with, %d-%d (above the official %ss)" % (
                 w, kind.official, kind.count - 1, kind.name))
+        mx = it.get("max_index")   # (the highest index the item may get: a game check it must pass, as Shanoa's weapon
+        # gate 139-163, WEAPON_INDEX_CAPS.md; never above it, else the mod can't be on)
+        if mx is not None and (isinstance(mx, bool) or not isinstance(mx, int) or not ti <= mx < kind.count):
+            raise ItemError("%s: max_index is the highest index it may get, %d-%d (at least its tested_index)" % (
+                w, ti, kind.count - 1))
         spec = {k: it[k] for k in ("row", "blank", "check", "set", "fill") if k in it}
         try:   # (offsets 4 .. size + 3: the row as the table-row recipe slices it, and the word after it, which is the
             # game's record's last u32; +0..+3 is the record before's, never this item's)
@@ -255,7 +260,7 @@ def parse_block(v, what="item_slots"):
         out.append({"id": iid, "kind": kind.name, "tested_index": ti, "from": src, "from_sha256": sha,
                     "row": row["row"], "blank": bool(row.get("blank")), "check": row["check"], "set": row["set"],
                     "fill": row["fill"], "text": text, "shop": shop, "characters": chars,
-                    "package": pkg})
+                    "package": pkg, "max_index": mx})
         if shop and out[-1]["blank"]:   # (a blank row is known now: a sold one nobody may use is refused here, not at
             item_row(lambda _p: None, out[-1], w)   # the start; a copied row's mask is checked when it is made)
     return out
@@ -711,73 +716,89 @@ def assign(registry, wanted, taken, live=(), owners=None):
         for it in items:
             owners[it["uuid"]] = mod_uuid
             s.legacy.setdefault("%s/%s" % (mod_id, it["id"]), it["uuid"])
+    placed = {}   # (mod uuid -> its items' (key, kind, index, item); items with a max_index are numbered first, in
+    #               every mod, so an uncapped item never takes the last index a capped one could have)
+    for capped in (True, False):
+        for mod_uuid, mod_id, items in wanted:
+            if mod_uuid in s.errors:
+                continue
+            keys = placed.setdefault(mod_uuid, [])
+            for it in [it for it in items if (it.get("max_index") is not None) == capped]:
+                kind, k = it["kind"], KINDS[it["kind"]]
+                key = it["uuid"]
+                mine = reg.setdefault(kind, {})
+                fx = FIXED.get(key)
+                if fx is not None:   # (a built-in item at its fixed index: never moved, never refused for a table there)
+                    if fx != (mod_uuid, kind, it["tested_index"]):
+                        s.mod_error(mod_uuid, "its %s %s has the UUID of a built-in item with a fixed index, but is not "
+                                              "that item (another mod, kind or index)" % (kind, it["id"]))
+                        break
+                    idx = fx[2]
+                    for kk in [kk for kk, v in mine.items() if v == idx and kk != key]:
+                        del mine[kk]   # (an entry there from before: its item moves when it is numbered, idx is taken)
+                    if mine.get(key) != idx:
+                        mine[key] = idx
+                        s.changed = True
+                    keys.append((key, kind, idx, it))
+                    continue
+                if PINS.get(kind, {}).get(it["tested_index"]) == mod_uuid:
+                    # (an item of the mod that pins its tested index, PINS: it takes exactly that index, as a fixed item
+                    # does, never moved and never refused for the pin (LEGACY) there; the CotM enemies' scripted build puts
+                    # its souls 116-118 and spell 26 on item slots while their scripts still name those numbers)
+                    idx = it["tested_index"]
+                    for kk in [kk for kk, v in mine.items() if v == idx and kk != key]:
+                        del mine[kk]   # (an entry there from before: its item moves when it is numbered, idx is the pin's)
+                    if mine.get(key) != idx:
+                        mine[key] = idx
+                        s.changed = True
+                    keys.append((key, kind, idx, it))
+                    continue
+                if key not in mine and _take_over_pin(s, reg, key, kind, it, mod_uuid) is not None:
+                    reserved[kind].discard(mine[key])
+                held = {v for kk, v in mine.items() if kk != key}
+                idx = mine.get(key)
+                top = k.count if it.get("max_index") is None else it["max_index"] + 1   # (indexes below top only)
+                if idx is not None and idx in s.taken[kind]:
+                    s.notes.setdefault(mod_uuid, []).append(
+                        "its %s %s moved from index %d (another table now has it): a save holding the old one shows "
+                        "another item" % (kind, it["id"], idx))
+                    idx = None
+                elif idx is not None and idx >= top:
+                    s.notes.setdefault(mod_uuid, []).append(
+                        "its %s %s moved from index %d (above its max_index %d): a save holding the old one shows "
+                        "another item" % (kind, it["id"], idx, top - 1))
+                    idx = None
+                if idx is None:
+                    def free(i):
+                        return k.official <= i < top and i not in reserved[kind] and i not in held
+                    start = max([k.official - 1] + list(s.taken[kind])) + 1   # (above every taken index: one table)
+                    if (it["tested_index"] >= start or top < k.count) and free(it["tested_index"]):   # (a capped
+                        # item takes its tested index under a taken one too: a table of its own, still under its cap)
+                        idx = it["tested_index"]
+                    else:
+                        idx = next((i for i in range(start, top) if free(i)), None)
+                        if idx is None and top < k.count:   # (a capped item: any free index under its cap, a table of
+                            idx = next((i for i in range(k.official, top) if free(i)), None)   # its own if need be)
+                        if idx is None:   # (full: the entries of items whose mod is no longer in the loader, lowest first)
+                            dead = sorted((v, kk) for kk, v in mine.items() if owners.get(kk) not in live
+                                          and v not in reserved[kind] and kk != key and v < top)
+                            if dead:
+                                idx = dead[0][0]
+                                del mine[dead[0][1]]
+                    if idx is None:
+                        s.mod_error(mod_uuid, "no free %s index is left (%d-%d are all in use)" % (
+                            kind, k.official, top - 1) if top == k.count else
+                            "its %s %s needs an index of at most %d (its max_index) and %d-%d are all in use" % (
+                            kind, it["id"], top - 1, k.official, top - 1))
+                        break
+                    mine[key] = idx
+                    s.changed = True
+                keys.append((key, kind, idx, it))
     for mod_uuid, mod_id, items in wanted:
         if mod_uuid in s.errors:
             continue
-        keys = []
-        for it in items:
-            kind, k = it["kind"], KINDS[it["kind"]]
-            key = it["uuid"]
-            mine = reg.setdefault(kind, {})
-            fx = FIXED.get(key)
-            if fx is not None:   # (a built-in item at its fixed index: never moved, never refused for a table there)
-                if fx != (mod_uuid, kind, it["tested_index"]):
-                    s.mod_error(mod_uuid, "its %s %s has the UUID of a built-in item with a fixed index, but is not "
-                                          "that item (another mod, kind or index)" % (kind, it["id"]))
-                    break
-                idx = fx[2]
-                for kk in [kk for kk, v in mine.items() if v == idx and kk != key]:
-                    del mine[kk]   # (an entry there from before: its item moves when it is numbered, idx is taken)
-                if mine.get(key) != idx:
-                    mine[key] = idx
-                    s.changed = True
-                keys.append((key, kind, idx, it))
-                continue
-            if PINS.get(kind, {}).get(it["tested_index"]) == mod_uuid:
-                # (an item of the mod that pins its tested index, PINS: it takes exactly that index, as a fixed item
-                # does, never moved and never refused for the pin (LEGACY) there; the CotM enemies' scripted build puts
-                # its souls 116-118 and spell 26 on item slots while their scripts still name those numbers)
-                idx = it["tested_index"]
-                for kk in [kk for kk, v in mine.items() if v == idx and kk != key]:
-                    del mine[kk]   # (an entry there from before: its item moves when it is numbered, idx is the pin's)
-                if mine.get(key) != idx:
-                    mine[key] = idx
-                    s.changed = True
-                keys.append((key, kind, idx, it))
-                continue
-            if key not in mine and _take_over_pin(s, reg, key, kind, it, mod_uuid) is not None:
-                reserved[kind].discard(mine[key])
-            held = {v for kk, v in mine.items() if kk != key}
-            idx = mine.get(key)
-            if idx is not None and idx in s.taken[kind]:
-                s.notes.setdefault(mod_uuid, []).append(
-                    "its %s %s moved from index %d (another table now has it): a save holding the old one shows "
-                    "another item" % (kind, it["id"], idx))
-                idx = None
-            if idx is None:
-                def free(i):
-                    return k.official <= i < k.count and i not in reserved[kind] and i not in held
-                start = max([k.official - 1] + list(s.taken[kind])) + 1   # (above every taken index: one table)
-                if it["tested_index"] >= start and free(it["tested_index"]):
-                    idx = it["tested_index"]
-                else:
-                    idx = next((i for i in range(start, k.count) if free(i)), None)
-                    if idx is None:   # (full: the entries of items whose mod is no longer in the loader, lowest first)
-                        dead = sorted((v, kk) for kk, v in mine.items() if owners.get(kk) not in live
-                                      and v not in reserved[kind] and kk != key)
-                        if dead:
-                            idx = dead[0][0]
-                            del mine[dead[0][1]]
-                if idx is None:
-                    s.mod_error(mod_uuid, "no free %s index is left (%d-%d are all in use)" % (
-                        kind, k.official, k.count - 1))
-                    break
-                mine[key] = idx
-                s.changed = True
-            keys.append((key, kind, idx, it))
-        if mod_uuid in s.errors:
-            continue
-        for key, kind, idx, it in keys:
+        order = {it["uuid"]: n for n, it in enumerate(items)}
+        for key, kind, idx, it in sorted(placed.get(mod_uuid, ()), key=lambda r: order[r[0]]):
             s.at[key], s.items[key], s.owner[key] = (kind, idx), it, mod_uuid
     s.registry = reg
     return s

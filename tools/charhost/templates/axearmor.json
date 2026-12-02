@@ -1,0 +1,1469 @@
+{
+  "schema": "hod-charhost-template/1",
+  "template": "axearmor",
+  "base": "host:axearmor",
+  "title": "Axe Armor's player module (dllAxeArmor.dll, the base game's hidden id 16) as a character host",
+  "sources": [
+    "docs/research/charhost/AXEARMOR_TEMPLATE_RE.md (R1-R8 for dllAxeArmor, 2026-12-02)",
+    "docs/research/charhost/SIMON_TEMPLATE_RE.md, SOMA_TEMPLATE_RE.md and CHARLOTTE_TEMPLATE_RE.md (method, the shared base player class, base-game modules)",
+    "docs/research/CHARACTER_HOST_DESIGN.md §12 (template data, body pages, per-seat names)",
+    "the plain data/player_dll/dllAxeArmor.dll unpacked (the clone ignores the TU2 dllAxeArmor.dllp): bytes, functions, direct calls"
+  ],
+  "module": {
+    "file": "dllAxeArmor.dll",
+    "package": 0,
+    "path": "data/player_dll/dllAxeArmor.dll",
+    "sha256": "081ad3e9bb31b09c3093cdc7ce4ae95150167d4092b0850108e75b8f8641bf7d",
+    "image_sha256": "21a4331c661d019032e8c51a34a3ddf84923517954231332927a68edc764408e",
+    "image_base": "0x83510000",
+    "image_size": "0x80000",
+    "code_rva": "0x10000",
+    "code_size": "0x1BE44",
+    "character_id": 16,
+    "vtable_rva": "0x26C0",
+    "vtable_entries": 288,
+    "missing": "needs the game's own data/player_dll/dllAxeArmor.dll (the base game's hidden Axe Armor) for its character host"
+  },
+  "def": {
+    "path": "data/player/player_default.def",
+    "sha256": "ca8970c0031f63a5b5e06dfe67795e0f7c7f99f5480cbef320e4f37f4f22fb2a",
+    "size": 1216,
+    "record": "0x434",
+    "cut": "0x90",
+    "fields": {
+      "record_count": {
+        "offset": "0x00",
+        "type": "u32",
+        "stock": 6,
+        "clone": "keep",
+        "note": "6 records in the file; the def-clone keeps Axe Armor's (def.record, the last one, moved up behind this word) and writes 1 here"
+      },
+      "id": {
+        "offset": "0x04",
+        "type": "u32",
+        "stock": 16,
+        "clone": "seat",
+        "note": "must equal the module's id function (the host build patches it to the seat)"
+      },
+      "name_text": {
+        "offset": "0x08",
+        "type": "u32",
+        "stock": "0xFFFFFFFF",
+        "clone": "mod",
+        "note": "0xFFFFFFFF: Axe Armor has no name, title or bio text (never listed); a mod gives its own"
+      },
+      "title_text": {
+        "offset": "0x0C",
+        "type": "u32",
+        "stock": "0xFFFFFFFF",
+        "clone": "mod"
+      },
+      "bio_text": {
+        "offset": "0x10",
+        "type": "u32",
+        "stock": "0xFFFFFFFF",
+        "clone": "mod"
+      },
+      "hp": {
+        "offset": "0x20",
+        "type": "u16",
+        "stock": 300,
+        "clone": "mod"
+      },
+      "mp": {
+        "offset": "0x22",
+        "type": "u16",
+        "stock": 100,
+        "clone": "mod"
+      },
+      "stat_0": {
+        "offset": "0x26",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod",
+        "tag": "inferred",
+        "note": "stat bytes (all 0 for Axe Armor); meaning not traced"
+      },
+      "stat_1": {
+        "offset": "0x27",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "stat_2": {
+        "offset": "0x28",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "stat_3": {
+        "offset": "0x29",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "stat_4": {
+        "offset": "0x2A",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod",
+        "tag": "inferred"
+      },
+      "permission_bits": {
+        "offset": "0x2C",
+        "type": "u16",
+        "stock": 0,
+        "clone": "mod",
+        "note": "0 for Axe Armor (Simon 0x4FFC)"
+      },
+      "weapon": {
+        "offset": "0x30",
+        "type": "u32",
+        "stock": 0,
+        "clone": "mod",
+        "note": "0: Axe Armor starts with no weapon (no weapon, armour or sub-weapon row has his bit 0x8000)"
+      },
+      "item_0": {
+        "offset": "0x50",
+        "type": "u32",
+        "stock": 0,
+        "clone": "mod",
+        "tag": "inferred",
+        "note": "Simon's start-item place; 0 for Axe Armor"
+      },
+      "module_name": {
+        "offset": "0x6C",
+        "type": "ascii:16",
+        "stock": "AxeArmor",
+        "clone": "Test{seat}",
+        "note": "the game loads dll<name>.dll: the seat's host clone (recipes' def-clone seat)"
+      },
+      "model_folder": {
+        "offset": "0x7C",
+        "type": "ascii:16",
+        "stock": "axe_pl/p_axe_pl",
+        "clone": "chost{seat}/p_ch{seat}",
+        "tag": "inferred",
+        "note": "read by the character-select preload (DLCnn:/data/opd/player/<+0x7C>.opd): the body sprite's per-seat path without .opd, so the preload finds the seat's own file"
+      },
+      "collection_mode": {
+        "offset": "0x8C",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod"
+      },
+      "collection_count": {
+        "offset": "0x8D",
+        "type": "u8",
+        "stock": 0,
+        "clone": "mod",
+        "note": "0: Axe Armor's record ends here (the file's last bytes); no collection ids follow"
+      }
+    }
+  },
+  "objects": {
+    "entity": {
+      "kind": "entity",
+      "note": "the exe's player object (the engine's player handle)"
+    },
+    "ctrl": {
+      "kind": "pointer",
+      "from": "entity",
+      "at": "0x924",
+      "note": "the module's player object (840 bytes: Simon's 844 without his last word)"
+    },
+    "body": {
+      "kind": "pointer",
+      "from": "ctrl",
+      "at": "0x58",
+      "note": "ctrl+88: stats and velocity"
+    },
+    "jump_state": {
+      "kind": "pointer",
+      "from": "ctrl",
+      "at": "0x88",
+      "note": "ctrl+92+4*11: state 11's object (made by init, per player)"
+    }
+  },
+  "fields": {
+    "state": {
+      "object": "ctrl",
+      "offset": 572,
+      "type": "i32",
+      "access": "read",
+      "tag": "code"
+    },
+    "previous_state": {
+      "object": "ctrl",
+      "offset": 576,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "written by the internal state change (the base class's, shared with Simon's)"
+    },
+    "next_state": {
+      "object": "ctrl",
+      "offset": 580,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "the engine's set_state writes it through setState (vtable entry 86), never a script"
+    },
+    "next_state_arg": {
+      "object": "ctrl",
+      "offset": 588,
+      "type": "i32",
+      "access": "read",
+      "tag": "code"
+    },
+    "motion": {
+      "object": "ctrl",
+      "offset": 584,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "the motion id a state's enter writes"
+    },
+    "time_in_state": {
+      "object": "ctrl",
+      "offset": 568,
+      "type": "f32",
+      "access": "read",
+      "tag": "code"
+    },
+    "local": {
+      "object": "ctrl",
+      "offset": 556,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "1 = this machine's player (= entity+2352); never answerable"
+    },
+    "facing": {
+      "object": "ctrl",
+      "offset": 592,
+      "type": "u32",
+      "access": "read",
+      "tag": "code",
+      "note": "hod.facing writes it through ctrl vtable entry 15 (PAMA's own path), not as a field"
+    },
+    "air_mode": {
+      "object": "ctrl",
+      "offset": 308,
+      "type": "u32",
+      "access": "read",
+      "tag": "inferred",
+      "check": "AX11",
+      "note": "0/1 ground, 2 air, 3 kick (the shared layout, CHARLOTTE §1.3)"
+    },
+    "grounded": {
+      "derived": {
+        "field": "air_mode",
+        "in": [
+          0,
+          1
+        ]
+      },
+      "access": "read",
+      "tag": "inferred",
+      "check": "AX11"
+    },
+    "crouching": {
+      "derived": {
+        "field": "state",
+        "in": [
+          7,
+          24
+        ]
+      },
+      "access": "read",
+      "tag": "inferred",
+      "check": "AX11"
+    },
+    "air_jumps_used": {
+      "object": "ctrl",
+      "offset": 598,
+      "type": "u8",
+      "access": "read",
+      "tag": "code",
+      "note": "TryDoubleJump rva 0x1CF10 allows one while 0; the engine's air_jumps_max counter writes it"
+    },
+    "in_water": {
+      "object": "ctrl",
+      "offset": 724,
+      "type": "u8",
+      "access": "read",
+      "tag": "inferred",
+      "check": "AX11",
+      "note": "H1's 'air-jump limit off when != 0': ctrl+0x2D4 is in_water in the shared layout (v0.19); read-only"
+    },
+    "hurt_kind": {
+      "object": "ctrl",
+      "offset": 692,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "1-13, written by the exe through ctrl entry 133; TryHurt maps it to 26-30"
+    },
+    "hurt_ticks": {
+      "object": "ctrl",
+      "offset": 700,
+      "type": "f32",
+      "access": "read",
+      "tag": "code",
+      "note": "the hurt timer (ctrl entry 135 returns it as a float; units not traced)"
+    },
+    "attack_request": {
+      "object": "ctrl",
+      "offset": 604,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "6 = none"
+    },
+    "attack_kind": {
+      "object": "ctrl",
+      "offset": 608,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "0 whip, 2-5 subweapon throw, 6 none"
+    },
+    "attack_phase": {
+      "object": "ctrl",
+      "offset": 612,
+      "type": "i32",
+      "access": "read",
+      "tag": "code",
+      "note": "the attack's phase; Dana's hold-to-spin writes 2 while the button is held, 3 at the release: a held rule's \"phase\" names it (audit A5)"
+    },
+    "seat": {
+      "derived": {
+        "field": "seat_id",
+        "is": "the player's id: ctrl vtable entry 144 (the patched id function)"
+      },
+      "access": "read",
+      "tag": "code"
+    },
+    "walk_base": {
+      "object": "body",
+      "offset": 316,
+      "type": "f32",
+      "access": "owner_write",
+      "range": [
+        22.5,
+        270.0
+      ],
+      "default": 90.0,
+      "tag": "code",
+      "check": "AX9",
+      "note": "walk vx = +-((body+392 + body+388) x 0.01 + 1.0) x body+316; init sets 90.0 (rva 0x1D64), Simon's value"
+    },
+    "jump_vy": {
+      "object": "jump_state",
+      "offset": 28,
+      "type": "f32",
+      "access": "owner_write",
+      "range": [
+        -870.0,
+        -72.5
+      ],
+      "default": -290.0,
+      "tag": "code",
+      "check": "AX9",
+      "note": "read by the jump's enter rva 0x18F78; the jump constructor rva 0x18C68 sets -290.0 (rva 0x1D08)"
+    },
+    "jump_g": {
+      "object": "ctrl",
+      "offset": 708,
+      "type": "f32",
+      "access": "owner_write",
+      "range": [
+        145.0,
+        1740.0
+      ],
+      "default": 580.0,
+      "tag": "inferred",
+      "check": "AX9",
+      "note": "copied to body+348 at jump start; init calls ctrl entry 10 with 580.0 (rva 0x1D68), Simon's value (Simon's C5 measured it as gravity)"
+    }
+  },
+  "absent": {
+    "frame": "the animation frame isn't in Axe Armor's ctrl (the shared layout); the engine reads it from the entity's sprite when H5 catalogues it"
+  },
+  "move": {
+    "walk_speed": {
+      "kind": "scale",
+      "field": "walk_base",
+      "range": [
+        0.25,
+        3.0
+      ],
+      "apply": "spawn_and_write",
+      "tag": "code",
+      "check": "AX9"
+    },
+    "jump_velocity": {
+      "kind": "scale",
+      "field": "jump_vy",
+      "range": [
+        0.25,
+        3.0
+      ],
+      "apply": "spawn_and_write",
+      "tag": "code",
+      "check": "AX9",
+      "note": "the first jump only; the double jump (state 12) has its own constants, not traced"
+    },
+    "gravity_scale": {
+      "kind": "scale",
+      "field": "jump_g",
+      "range": [
+        0.25,
+        3.0
+      ],
+      "apply": "spawn_and_write",
+      "tag": "inferred",
+      "check": "AX9"
+    },
+    "air_jumps_max": {
+      "kind": "air_jump_counter",
+      "range": [
+        0,
+        3
+      ],
+      "native": 1,
+      "used_field": "air_jumps_used",
+      "take_off_states": [
+        11,
+        15
+      ],
+      "air_jump_state": 12,
+      "reset_states": [
+        17,
+        18
+      ],
+      "tag": "inferred",
+      "check": "AX10",
+      "note": "native: one air jump while air_jumps_used is 0. The engine counts enters of state 12 since the last reset state; after an enter it writes air_jumps_used = 0 while the count < max, and for max 0 it writes 1 on enter of a take-off state (the v0.21 A state_rule pattern, engine-side)"
+    }
+  },
+  "states": {
+    "count": 54,
+    "valid": [
+      1,
+      53
+    ],
+    "idle": 1,
+    "fall": 15,
+    "death": 31,
+    "hurt": [
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "landing": [
+      17,
+      18
+    ],
+    "native_attack": [
+      23,
+      24,
+      25
+    ],
+    "slots": [
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52
+    ],
+    "slot_object": {
+      "states": [
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "size": 20,
+      "vtable_rva": "0x2B88",
+      "alloc_word_rva": "0x31330",
+      "free_word_rva": "0x31334",
+      "words": {
+        "4": "ctrl",
+        "8": "body",
+        "12": "input",
+        "16": "zero"
+      },
+      "make_after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78; only into a null slot",
+      "note": "Axe Armor's init (rva 0x11030-0x110E4, sixteen calls of rva 0x11330) gives every one of 37-52 a stock 20-byte object with the filler vtable rva 0x2B88 (acc li r3,0 at rva 0x19BF0: refuses native attacks; reset rva 0x1CA58), so the engine makes none: it points each object's vtable at the seat's copy (charhost.h make_slots, the path of Simon's native 37). 38-52 are listed here so the set-up sees a rebuilt player object (a new stage: slot 38's object is the stock filler again); an empty slot would get the clone's constructor rva 0x1C638 through the allocator word"
+    },
+    "exit_by_engine": true,
+    "note": "setState (entry 86, rva 0x143C8) ignores ids <= 0 and >= 54; a normal change never calls the old state's exit, so the engine runs a script state's exit when state leaves the slot (after-update); objects for 1-36 and 53 (state 29 too), and 37-52 hold the init's filler objects (never entered: no setState to 37-52 in the module)",
+    "native": {
+      "1": {
+        "name": "stand",
+        "enter": {
+          "rva": "0x16350",
+          "words": 87,
+          "sig": "0xED9175F2EA0B5506"
+        },
+        "update": {
+          "rva": "0x164B0",
+          "words": 129,
+          "sig": "0xB4432B46CA9033C3"
+        },
+        "exit": {
+          "rva": "0x166B8",
+          "words": 47,
+          "sig": "0x0F848A17FF62434A"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "7": {
+        "name": "crouch",
+        "enter": {
+          "rva": "0x17170",
+          "words": 36,
+          "sig": "0x346E678253713B0E"
+        },
+        "update": {
+          "rva": "0x17200",
+          "words": 81,
+          "sig": "0x0B090E9042CD8F58"
+        },
+        "exit": {
+          "rva": "0x17348",
+          "words": 12,
+          "sig": "0xA920A64D76E469E0"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "11": {
+        "name": "jump",
+        "enter": {
+          "rva": "0x18F78",
+          "words": 26,
+          "sig": "0x963FF430A310EE42"
+        },
+        "update": {
+          "rva": "0x190D0",
+          "words": 86,
+          "sig": "0xC1568B9901ECD042"
+        },
+        "exit": {
+          "rva": "0x193A0",
+          "words": 10,
+          "sig": "0x5A611C3B45EF0751"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "12": {
+        "name": "double jump",
+        "enter": {
+          "rva": "0x193C8",
+          "words": 54,
+          "sig": "0x0F5CC379B7A16DE5"
+        },
+        "update": {
+          "rva": "0x194A8",
+          "words": 74,
+          "sig": "0x3A48656435888995"
+        },
+        "exit": {
+          "rva": "0x193A0",
+          "words": 10,
+          "sig": "0x5A611C3B45EF0751"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "15": {
+        "name": "fall",
+        "enter": {
+          "rva": "0x179F0",
+          "words": 21,
+          "sig": "0xC85BC2A24639A6E7"
+        },
+        "update": {
+          "rva": "0x17A48",
+          "words": 88,
+          "sig": "0x8381B07F18340698"
+        },
+        "exit": {
+          "rva": "0x17BA8",
+          "words": 12,
+          "sig": "0x87E1700DB93E7E88"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "17": {
+        "name": "land",
+        "enter": {
+          "rva": "0x17E10",
+          "words": 49,
+          "sig": "0xFDDC0465FF1F08F4"
+        },
+        "update": {
+          "rva": "0x17ED8",
+          "words": 39,
+          "sig": "0x40B7811C16B20F8D"
+        },
+        "exit": {
+          "rva": "0x17140",
+          "words": 12,
+          "sig": "0x6E82FC3F5FEF80A3"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "18": {
+        "name": "land (from a fall)",
+        "enter": {
+          "rva": "0x17F78",
+          "words": 49,
+          "sig": "0x6B0203D750B2EA2E"
+        },
+        "update": {
+          "rva": "0x17ED8",
+          "words": 39,
+          "sig": "0x40B7811C16B20F8D"
+        },
+        "exit": {
+          "rva": "0x17140",
+          "words": 12,
+          "sig": "0x6E82FC3F5FEF80A3"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "23": {
+        "name": "attack (ground)",
+        "enter": {
+          "rva": "0x113C0",
+          "words": 32,
+          "sig": "0x79DF287F9AABD482"
+        },
+        "update": {
+          "rva": "0x11440",
+          "words": 4,
+          "sig": "0x9C60AE069DE5E984"
+        },
+        "exit": {
+          "rva": "0x11458",
+          "words": 1,
+          "sig": "0x4CF67AD7DE094728"
+        },
+        "tag": "code",
+        "note": "kind 0/1 -> motion 73 (anim 4), kinds 2-5 -> motion 239 (anim 15, the throw); vt[5] = start motion rva 0x1BDD0"
+      },
+      "24": {
+        "name": "attack (crouch)",
+        "enter": {
+          "rva": "0x11460",
+          "words": 70,
+          "sig": "0xCB0852C6A490C3B8"
+        },
+        "update": {
+          "rva": "0x11578",
+          "words": 4,
+          "sig": "0x9C6782069DEBBD6E"
+        },
+        "exit": {
+          "rva": "0x11590",
+          "words": 1,
+          "sig": "0x4CFD26D7DE0ED71A"
+        },
+        "tag": "code",
+        "note": "kind 0/1 -> motion 73; kinds 2-5 stand up into state 23's enter"
+      },
+      "25": {
+        "name": "attack (air)",
+        "enter": {
+          "rva": "0x11598",
+          "words": 30,
+          "sig": "0x93E8CAB036240659"
+        },
+        "update": {
+          "rva": "0x11610",
+          "words": 4,
+          "sig": "0x9C8332069E03B036"
+        },
+        "exit": {
+          "rva": "0x11628",
+          "words": 1,
+          "sig": "0x4CE1C6D7DDF76C42"
+        },
+        "tag": "code",
+        "note": "kind 0/1 -> motion 73, kinds 2-5 -> motion 240 (anim 15, the air throw)"
+      },
+      "26": {
+        "name": "hurt",
+        "enter": {
+          "rva": "0x19BF8",
+          "words": 88,
+          "sig": "0xEB852E2BA31E79B6"
+        },
+        "update": {
+          "rva": "0x19D58",
+          "words": 25,
+          "sig": "0x4E073D3F9D2A2B01"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "27": {
+        "name": "hurt",
+        "enter": {
+          "rva": "0x19DC0",
+          "words": 66,
+          "sig": "0x2BCD1FD87A7F4D81"
+        },
+        "update": {
+          "rva": "0x19EC8",
+          "words": 25,
+          "sig": "0x3FB08F506B4E8246"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "28": {
+        "name": "hurt",
+        "enter": {
+          "rva": "0x19F30",
+          "words": 49,
+          "sig": "0xB35F3B520F0E4E85"
+        },
+        "update": {
+          "rva": "0x19FF8",
+          "words": 45,
+          "sig": "0x6A6349CD7AAE4200"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "29": {
+        "name": "hurt",
+        "enter": {
+          "rva": "0x1A0B0",
+          "words": 52,
+          "sig": "0xBCFABB422E73478A"
+        },
+        "update": {
+          "rva": "0x1A180",
+          "words": 40,
+          "sig": "0x1BA40B5F7D3A7B74"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "30": {
+        "name": "hurt",
+        "enter": {
+          "rva": "0x1A220",
+          "words": 94,
+          "sig": "0xA4A52EAEB28D9FBB"
+        },
+        "update": {
+          "rva": "0x1A398",
+          "words": 74,
+          "sig": "0x664BF345769BDC6A"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "31": {
+        "name": "death",
+        "enter": {
+          "rva": "0x1A730",
+          "words": 174,
+          "sig": "0x58603EFE4DB2E1D4"
+        },
+        "update": {
+          "rva": "0x1A9E8",
+          "words": 39,
+          "sig": "0xB03CC720E7006FA9"
+        },
+        "exit": {
+          "rva": "0x1AA88",
+          "words": 17,
+          "sig": "0x164D80980AEEEFBC"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      },
+      "37": {
+        "name": "filler (the stock object of 37-52: never entered)",
+        "enter": {
+          "rva": "0x11630",
+          "words": 38,
+          "sig": "0x1A3FEF24BCB0A387"
+        },
+        "update": {
+          "rva": "0x116C8",
+          "words": 1,
+          "sig": "0x4CFD5ED7DE0F3642"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        },
+        "tag": "code",
+        "note": "vtable rva 0x2B88: enter rva 0x11630, update rva 0x116C8 (b TryHurt), exit the shared blr rva 0x20358; referenced only by rva 0x11398 (the init's filler maker rva 0x11330); the slots' donor"
+      },
+      "53": {
+        "name": "unnamed action (pressed attack_x/attack_y with ctrl entry 42)",
+        "enter": {
+          "rva": "0x1B948",
+          "words": 23,
+          "sig": "0xF9CB14313A1744DC"
+        },
+        "update": {
+          "rva": "0x1BA30",
+          "words": 95,
+          "sig": "0xD019D5DECBDDBA4F"
+        },
+        "exit": {
+          "rva": "0x1BBB0",
+          "words": 53,
+          "sig": "0xBD993F14CF96CD44"
+        },
+        "tag": "code",
+        "note": "the name is inferred; the functions are read in code"
+      }
+    }
+  },
+  "native_off": [
+    {
+      "group": "subweapon",
+      "suppress_pressed": "0x80",
+      "buttons": [
+        "subweapon"
+      ],
+      "tag": "code",
+      "check": "AX8",
+      "note": "the exe's 82450C88 starts the throw (attack request kinds 2-5 -> states 23/25, motion 239/240, his axe-throw animation) from pressed 0x80 + direction, gated by ctrl+596"
+    },
+    {
+      "group": "weapon_y",
+      "suppress_pressed": "0x40",
+      "buttons": [
+        "attack_y"
+      ],
+      "also_stops": [
+        53
+      ],
+      "tag": "code",
+      "check": "AX8"
+    },
+    {
+      "group": "weapon_x",
+      "suppress_pressed": "0x20",
+      "buttons": [
+        "attack_x"
+      ],
+      "also_stops": [
+        53
+      ],
+      "tag": "code",
+      "check": "AX8",
+      "note": "the character then has no native X attack (kind 0: motion 73; Axe Armor starts with no weapon)"
+    },
+    {
+      "group": "action_53",
+      "redirect_state": {
+        "from": 53,
+        "to": 1
+      },
+      "hook": "state_53",
+      "tag": "inferred",
+      "check": "AX8",
+      "note": "keeps the buttons, drops state 53: its enter asks for the idle state (setState 1), update and exit do nothing; a no-op alone would strand the player in 53"
+    }
+  ],
+  "patches": [
+    {
+      "name": "id",
+      "kind": "id_function",
+      "rva": "0x11180",
+      "entries": [
+        143,
+        144
+      ],
+      "stock": "386000104e800020",
+      "tag": "code",
+      "note": "Axe Armor's own id function (li r3,16; blr): referenced only by vtable entries 143/144, so the seat's id is written in place. Entry 145 is another constant (li r3,-1 at rva 0x11188)"
+    },
+    {
+      "name": "package_files",
+      "kind": "vtable_word",
+      "entry": 147,
+      "stock_rva": "0x19BF0",
+      "stock_code": "386000004e800020",
+      "new_rva": "0x18DD0",
+      "new_code": "386000014e800020",
+      "used_by": "exe 824481B0/82448330 (body sprite path) and 824537B8 (voice bank path): non-zero = the player's package drive (player+2344's row) goes in front of the path, zero = the path as it is (D:, game:)",
+      "tag": "code",
+      "note": "stock Axe Armor is a base-game character: entry 147 points at the shared li r3,0; blr (also entries 146, 154, 263, 274-276, 286, 287 and the accept word of many states), so a host's body would be opened from D:. Pointed at the shared li r3,1; blr rva 0x18DD0 (entry 283's and the states' accept word, unchanged)"
+    },
+    {
+      "name": "body_sprite",
+      "kind": "string",
+      "rva": "0x1C68",
+      "stock": "data/opd/player/axe_pl/p_axe_pl.opd",
+      "room": 40,
+      "value": "data/opd/player/chost{seat}/p_ch{seat}.opd",
+      "placeholder": "data/opd/player/chost/p_body.opd",
+      "used_by": "ctrl vtable entry 152 (the stage body sprite; data word rva 0x1D60 also points at it)",
+      "tag": "code",
+      "note": "35 characters + NUL, then zeros to the float 0.7 at rva 0x1C90 (read by rva 0x1C8E4): 40 bytes, so Simon's chost<seat> name fits (34 + NUL). A file name of the seat's own (p_ch<seat>): the game reuses a body sprite already loaded under the same file name, whatever its folder"
+    }
+  ],
+  "hooks": [
+    {
+      "name": "script_states",
+      "kind": "state_replace",
+      "state": 37,
+      "serves": [
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52
+      ],
+      "vtable_rva": "0x2B88",
+      "functions": {
+        "enter": {
+          "rva": "0x11630",
+          "words": 38,
+          "sig": "0x1A3FEF24BCB0A387"
+        },
+        "update": {
+          "rva": "0x116C8",
+          "words": 1,
+          "sig": "0x4CFD5ED7DE0F3642"
+        },
+        "exit": {
+          "rva": "0x20358",
+          "words": 1,
+          "sig": "0xB6F2E0C4BC8017BB"
+        }
+      },
+      "direct_calls": 0,
+      "context_current": true,
+      "owner_only": true,
+      "tag": "code",
+      "check": "AX7",
+      "answerable": true,
+      "side_effects": [
+        "whatever the script state's handlers do (v0.8 owner-update rules)"
+      ],
+      "note": "one vtable copy serves all 16 slots (37-52 all hold the init's filler objects with vtable rva 0x2B88; the engine points them at the seat's copy, so no function is replaced: the exit is the shared blr rva 0x20358, the update a 1-word b to TryHurt)"
+    },
+    {
+      "name": "state_53",
+      "kind": "state_replace",
+      "state": 53,
+      "serves": [
+        53
+      ],
+      "vtable_rva": "0x3348",
+      "functions": {
+        "enter": {
+          "rva": "0x1B948",
+          "words": 23,
+          "sig": "0xF9CB14313A1744DC"
+        },
+        "update": {
+          "rva": "0x1BA30",
+          "words": 95,
+          "sig": "0xD019D5DECBDDBA4F"
+        },
+        "exit": {
+          "rva": "0x1BBB0",
+          "words": 53,
+          "sig": "0xBD993F14CF96CD44"
+        }
+      },
+      "direct_calls": 0,
+      "context_current": true,
+      "owner_only": true,
+      "tag": "code",
+      "check": "AX8",
+      "side_effects": [
+        "state change"
+      ],
+      "answerable": false,
+      "note": "used only by native_off action_53"
+    },
+    {
+      "name": "martial_query",
+      "kind": "command",
+      "vtable_rva": "0x26C0",
+      "entry": 268,
+      "function": {
+        "rva": "0x14370",
+        "words": 11,
+        "sig": "0xE3590A04209382A5"
+      },
+      "shape": "(ctrl, r4 = command index, r5 = &type out, r6 = &art out)",
+      "native": "*r6 = ctrl+348 ? table[r4] : -1; *r5 = ctrl+344 (Axe Armor's init sets neither and ctrl+528 stays 0: no native commands)",
+      "tag": "code",
+      "answerable": true,
+      "side_effects": [
+        "writes its two results"
+      ],
+      "note": "a base-class function (both player vtables); no direct calls"
+    },
+    {
+      "name": "voice_cue",
+      "kind": "slot",
+      "vtable_rva": "0x26C0",
+      "entry": 276,
+      "stock_rva": "0x19BF0",
+      "answers": {
+        "silent": {
+          "rva": "0x19BF0",
+          "words": 2,
+          "sig": "0x70C5385F517C34D3"
+        }
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": true,
+      "note": "Axe Armor has no voice: entries 274 (bank path), 275 and 276 (cue) are the shared li r3,0; blr, so the stock answer already is the silent one (a mute swaps a word for itself). A host character on this template has no voice"
+    },
+    {
+      "name": "motions",
+      "kind": "table",
+      "rva": "0x1D88",
+      "entry_size": 8,
+      "count": 268,
+      "player_copy": "0x74",
+      "copied_by_entry": 153,
+      "writable": true,
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "free": [
+        197,
+        198,
+        199,
+        200,
+        201,
+        203,
+        205,
+        206,
+        207,
+        208,
+        209,
+        210,
+        211,
+        212,
+        213,
+        214,
+        215,
+        216,
+        217,
+        218,
+        219,
+        221,
+        222,
+        223,
+        224,
+        225,
+        226,
+        227,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        235,
+        241,
+        242,
+        243,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250,
+        254,
+        257,
+        258,
+        260,
+        261,
+        262,
+        263,
+        264,
+        265,
+        266,
+        267
+      ],
+      "note": "ctrl entry 153 (rva 0x111F0) copies it to entity+116 at creation; the engine writes each host player's copy after that. Axe Armor's body has 19 animations (48 motions use them)"
+    },
+    {
+      "name": "hurt_reactions",
+      "kind": "table",
+      "rva": "0x2668",
+      "entry_size": 1,
+      "count": 13,
+      "player_copy": null,
+      "copied_by_entry": null,
+      "writable": false,
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "kinds 1-13 -> jump offsets 0x70 26, 0x58 27, 0x60 28, 0x68 29, 0x00 30 (Simon's bytes). Read-only: TryHurt (rva 0x1C6A0) has this table compiled into a switch in the recompile, so a data write changes nothing on this runtime"
+    },
+    {
+      "name": "enter_1",
+      "kind": "state",
+      "states": [
+        1
+      ],
+      "enter": {
+        "rva": "0x16350",
+        "words": 87,
+        "sig": "0xED9175F2EA0B5506"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "fallback (idle) and state_enter"
+    },
+    {
+      "name": "enter_11",
+      "kind": "state",
+      "states": [
+        11
+      ],
+      "enter": {
+        "rva": "0x18F78",
+        "words": 26,
+        "sig": "0x963FF430A310EE42"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "air_jumps_max take-off"
+    },
+    {
+      "name": "enter_12",
+      "kind": "state",
+      "states": [
+        12
+      ],
+      "enter": {
+        "rva": "0x193C8",
+        "words": 54,
+        "sig": "0x0F5CC379B7A16DE5"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "air_jumps_max counter"
+    },
+    {
+      "name": "enter_15",
+      "kind": "state",
+      "states": [
+        15
+      ],
+      "enter": {
+        "rva": "0x179F0",
+        "words": 21,
+        "sig": "0xC85BC2A24639A6E7"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "air_jumps_max take-off (walked off a ledge)"
+    },
+    {
+      "name": "enter_17",
+      "kind": "state",
+      "states": [
+        17
+      ],
+      "enter": {
+        "rva": "0x17E10",
+        "words": 49,
+        "sig": "0xFDDC0465FF1F08F4"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "land; air_jumps_max reset"
+    },
+    {
+      "name": "enter_18",
+      "kind": "state",
+      "states": [
+        18
+      ],
+      "enter": {
+        "rva": "0x17F78",
+        "words": 49,
+        "sig": "0x6B0203D750B2EA2E"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "land; air_jumps_max reset"
+    },
+    {
+      "name": "enter_26",
+      "kind": "state",
+      "states": [
+        26
+      ],
+      "enter": {
+        "rva": "0x19BF8",
+        "words": 88,
+        "sig": "0xEB852E2BA31E79B6"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_27",
+      "kind": "state",
+      "states": [
+        27
+      ],
+      "enter": {
+        "rva": "0x19DC0",
+        "words": 66,
+        "sig": "0x2BCD1FD87A7F4D81"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_28",
+      "kind": "state",
+      "states": [
+        28
+      ],
+      "enter": {
+        "rva": "0x19F30",
+        "words": 49,
+        "sig": "0xB35F3B520F0E4E85"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_29",
+      "kind": "state",
+      "states": [
+        29
+      ],
+      "enter": {
+        "rva": "0x1A0B0",
+        "words": 52,
+        "sig": "0xBCFABB422E73478A"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_30",
+      "kind": "state",
+      "states": [
+        30
+      ],
+      "enter": {
+        "rva": "0x1A220",
+        "words": 94,
+        "sig": "0xA4A52EAEB28D9FBB"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "hurt notification"
+    },
+    {
+      "name": "enter_31",
+      "kind": "state",
+      "states": [
+        31
+      ],
+      "enter": {
+        "rva": "0x1A730",
+        "words": 174,
+        "sig": "0x58603EFE4DB2E1D4"
+      },
+      "tag": "code",
+      "side_effects": [],
+      "answerable": false,
+      "note": "death"
+    }
+  ],
+  "events": {
+    "character_spawn": {
+      "supported": true,
+      "after": "ctrl vtable entry 1 (init) returns in the exe's player creation 0x82445D78"
+    },
+    "land": {
+      "supported": true,
+      "hooks": [
+        "enter_17",
+        "enter_18"
+      ]
+    },
+    "hurt_react": {
+      "supported": false,
+      "hooks": [
+        "enter_26",
+        "enter_27",
+        "enter_28",
+        "enter_29",
+        "enter_30"
+      ],
+      "why": "the reaction is chosen in TryHurt rva 0x1C6A0, called directly from many places (not replaceable by SetFunction) with its kind table compiled into a switch: hod.hurt_rule and a hurt_react answer are refused at load for host:axearmor; the native reaction's state enter is still a state_enter"
+    },
+    "state_enter": {
+      "supported": true
+    },
+    "state_exit": {
+      "supported": true
+    },
+    "display": {
+      "supported": true
+    },
+    "character_off": {
+      "supported": true
+    }
+  },
+  "checks": {
+    "AX1": {
+      "needs": "a game copy now (memory reads on a stock Axe Armor player; he is never listed, so through a seat clone or a def edit that seats him)",
+      "tag": "Axe Armor RE AX1",
+      "do": "at stage start read ctrl+0 (expect image base + 0x26C0 = 0x835126C0), ctrl+528, ctrl+344, ctrl+596, body+316, [ctrl+0x88]+28, ctrl+708 and the slot words ctrl+92+4*id",
+      "expect": "ctrl+528 = 0; body+316 = 90.0; jump +28 = -290.0; ctrl+708 = 580.0; slot words non-zero for 1-53, and the objects of 37-52 have vtable 0x83512B88"
+    },
+    "AX6": {
+      "needs": "the HoD proxy's axearmor line (gen_charhost.py) + a seat-13 Axe Armor host clone and def-clone",
+      "tag": "Axe Armor RE AX6",
+      "do": "boot with the seat-13 Axe Armor host (the test character axearmor13): watch the preload and the stage; the log line of the host set-up",
+      "expect": "the preload opens chost13/p_ch13.opd from the package; his body draws and animates; no voice (none in the module); the set-up logs no fail-closed line"
+    },
+    "AX7": {
+      "needs": "AX6",
+      "tag": "Axe Armor RE AX7",
+      "do": "setState(40, 0) through ctrl entry 86 (a script state on slot 40); log ctrl+572, ctrl+568, the slot objects' vtable words and the handler calls; take a hit; then go to a new stage and repeat",
+      "expect": "slot objects 37-52 point at the seat's vtable copy (none made by the engine); +572 = 40, enter once then update every frame; the hit goes to 26-30; on the new stage the set-up runs again (slot 38's object is the stock filler again) and the script state still runs"
+    },
+    "AX8": {
+      "needs": "AX6",
+      "tag": "Axe Armor RE AX8",
+      "do": "each native_off group (subweapon, weapon_y, weapon_x, action_53); with a sub-weapon equipped through the mod's own table rows, press 0x80",
+      "expect": "no throw while subweapon is off (attack_kind never 2-5); without it, motion 239 (his axe-throw animation) and the sub-weapon's shot; state 53 -> 1 with action_53"
+    },
+    "AX9": {
+      "needs": "AX6",
+      "tag": "Axe Armor RE AX9",
+      "do": "move.walk_speed / jump_velocity / gravity_scale 2.0 and 0.5",
+      "expect": "as Simon's C5"
+    },
+    "AX10": {
+      "needs": "AX6",
+      "tag": "Axe Armor RE AX10",
+      "do": "move.air_jumps_max 0, 2",
+      "expect": "as Simon's C9 (his module has the shared double jump, state 12)"
+    },
+    "AX11": {
+      "needs": "AX6",
+      "tag": "Axe Armor RE AX11",
+      "do": "log ctrl+572, ctrl+308 and ctrl+724 while standing, walking, crouching, jumping, landing, falling, in water",
+      "expect": "as Simon's C7/C8"
+    },
+    "AX12": {
+      "needs": "AX6",
+      "tag": "Axe Armor RE AX12",
+      "do": "his own differences: X with no weapon (stock def), a hit (hurt states 26-30 are his own code), the body box (entry 164's offsets -4,-8,4,24 against Simon's -4,-30,4,-1)",
+      "expect": "record what X does without a weapon (no attack expected: the exe's 82450860 finds no item), how far a hit knocks him back, and where the Magnes/anchor offsets of entry 164 land"
+    }
+  }
+}

@@ -495,8 +495,17 @@ def fastplay_request(a):
     try:
         from hodlib import enemyproxy, library
         exe = getattr(a, "launched_exe", None) or a.exe or library.PATHS.get("exe")
-        nonce = enemyproxy.prepare_fastplay(exe, library.CONTENT) if exe else None
+        want = getattr(a, "proxy", "")
+        if want and not (os.path.isfile(want) and enemyproxy.is_ours(want)):   # (a tester's typo: never a quiet slow start)
+            raise SystemExit("--proxy %s is not a HoD proxy build (no such file, or it lacks the proxy's mark)" % want)
+        nonce = (enemyproxy.prepare_fastplay(exe, library.CONTENT, proxy=getattr(a, "proxy", "") or None,
+                                             keep_proxy=getattr(a, "keep_proxy", False)) if exe else None)
         a.fast_dir = os.path.join(os.path.dirname(exe), enemyproxy.FOLDER) if nonce else None
+        if nonce:   # (which proxy the game loads: a test build left next to it is told from tools/bin's)
+            dxgi = os.path.join(os.path.dirname(exe), "dxgi.dll")
+            md5, tools = enemyproxy.proxy_md5(dxgi), enemyproxy.proxy_md5(enemyproxy.PROXY)
+            print("proxy next to the game: %s md5 %s (%s)" % (dxgi, md5, "tools/bin's" if md5 == tools else "NOT tools/bin's"),
+                  flush=True)
         return nonce
     except Exception as e:  # noqa: BLE001  (never a reason not to play)
         print("fast start not available (%s)" % e, flush=True)
@@ -524,7 +533,11 @@ def play_fast(a, launch):
         # Not waited for: a release launcher script may keep running as long as the game does. Keyboard/mouse mode
         # on for this run (the menu keys need it; the controller works as well): the release launcher takes its
         # settings from the environment first (Setup-Harmony.ps1), the player's saved settings stay as they are.
-        env = dict(os.environ, HARMONY_MNK_MODE="true")
+        env = dict(os.environ)
+        if getattr(a, "no_mnk", False):   # (test launches: the keyboard and mouse mode captures the user's mouse; the pad drives)
+            env.pop("HARMONY_MNK_MODE", None)
+        else:
+            env["HARMONY_MNK_MODE"] = "true"
         if getattr(a, "start_env", ""):   # (the game mods that are on: the Mod Loader's start variables, from the editor)
             from hodlib import hodmod
             for k in list(env):
@@ -711,6 +724,12 @@ def main():
     ap.add_argument("--extra", default="")
     ap.add_argument("--no-launch", action="store_true")
     ap.add_argument("--no-proxy-start", action="store_true", help="no fast start through the HoD proxy (logos and title as usual)")
+    ap.add_argument("--proxy", default="", help="place this HoD proxy build next to the game for this start "
+                    "(instead of tools/bin/hodproxy/dxgi.dll); the fast start only")
+    ap.add_argument("--no-mnk", action="store_true", help="start the game without keyboard/mouse mode (HARMONY_MNK_MODE "
+                    "stays unset): test runs that drive the game with a pad; the editor's Play does not pass it")
+    ap.add_argument("--keep-proxy", action="store_true", help="the fast start leaves the dxgi.dll next to the game "
+                    "alone when it is a HoD proxy build (a test build), even if it differs from tools/bin's")
     ap.add_argument("--collision-shapes", action="store_true",
                     help="the level has half or quarter blocks: the HoD proxy runs them for this start (Extended collision)")
     ap.add_argument("--difficulty", choices=("normal", "hard"), default="normal")

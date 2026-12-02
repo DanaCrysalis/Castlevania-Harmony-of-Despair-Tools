@@ -4180,6 +4180,8 @@ static const CsFunc kCsFuncs[8] = {
 // Enhanced Level Editor Features' six blocks at 0x11-0x16 in every stage. A bad file: the kind off (one log line).
 // The mark below tells the Mod Loader this build runs kinds (kinds.PROXY_MARK); it is also logged, so it stays.
 static const char kKindsMark[] = "hodkinds 1";
+static const char kKindsMark2[] = "hodkinds 2";   // (v2 bodies, free heights: COLLISION_SHAPES.md §7; kinds.PROXY_MARK2)
+static const char kKindsMark3[] = "hodkinds 3";   // (pure: shapes, made by a cell_height function: kinds.PROXY_MARK3)
 static collshapes::Set g_kinds;   // (immutable once the ports are on; its tables live for the whole start)
 static int g_cs_mode;             // 0 off, 1 the legacy six, 2 the kind file
 static bool g_cs_on;   // (the collision ports' jumps are in: the hub ends those functions' chains in its ports)
@@ -4298,8 +4300,8 @@ static void collshapes_boot() {
     const hubmasks::Entry* e = hubmasks::find(k.guest);
     bool full = p + k.size <= (BYTE*)exe + size && readable(p, k.size);
     if (!full || (collshapes::fnv64(p, k.size) != k.fnv && !(e && e->size == k.size && hubmasks::masked_fnv(p, *e) == e->fnv)))
-      logf(i < 5 ? "collshapes: warning: sub_%08X differs from Wrexxial v0.6.0's (this exe is not the Wrexxial v0.6.0 build these tools know): the self-check decides"
-                 : "collshapes: warning: sub_%08X differs from Wrexxial v0.6.0's (this exe is not the Wrexxial v0.6.0 build these tools know): not covered by the self-check, used anyway",
+      logf(i < 5 ? "collshapes: warning: sub_%08X differs from Wrexxial v0.6.0's (compiled differently from the tools' reference build: expected with Wrexxial's Setup, which compiles the game on each PC): the self-check decides"
+                 : "collshapes: warning: sub_%08X differs from Wrexxial v0.6.0's (compiled differently from the tools' reference build: expected with Wrexxial's Setup, which compiles the game on each PC): not covered by the self-check, used anyway",
            (unsigned)k.guest);   // (5..7: the object lookup and the circle/quad depths the ports call; the self-check runs
                                  //  with no objects: it calls the lookup on both sides, so can't validate it, and never
                                  //  reaches the depths)
@@ -4330,8 +4332,8 @@ static void collshapes_boot() {
   } else {
     int used = 0;
     for (const auto& st : g_kinds.stages) used += st->t.nshapes;
-    logf("kinds: collision_shapes on (%zu shapes, %zu stage tables, %d stage shapes; %s; each table at its stage's start)",
-         g_kinds.shapes.size(), g_kinds.stages.size(), used, kKindsMark);
+    logf("kinds: collision_shapes on (%zu shapes, %zu stage tables, %d stage shapes; %s, %s, %s; each table at its "
+         "stage's start)", g_kinds.shapes.size(), g_kinds.stages.size(), used, kKindsMark, kKindsMark2, kKindsMark3);
   }
   wchar_t tv[8];
   DWORD tn = GetEnvironmentVariableW(L"HOD_COLLSHAPES_TRACE", tv, 8);
@@ -4384,6 +4386,13 @@ static const char kAllocThunkName[] = "?AllocateThunk@FunctionDispatcher@runtime
 // The hub's implied features: the collision guard when a game mod's module registered (its colliders need the lock),
 // "behaviour" when behaviour mods loaded (bh::boot runs first in install_hooks)
 static const char* hub_implied() {
+#ifdef HOD_HIT_CENSUS
+  // (the dev hit-flags census build: always on, so a runner's ordinary start records it; never in a release)
+#ifdef HOD_FEATURE_BEHAVIOUR
+  if (bh::g_nmods) return g_mod_modules ? "hitcensus,collision-guard,behaviour" : "hitcensus,behaviour";
+#endif
+  return g_mod_modules ? "hitcensus,collision-guard" : "hitcensus";
+#endif
 #ifdef HOD_FEATURE_BEHAVIOUR
   if (bh::g_nmods) return g_mod_modules ? "collision-guard,behaviour" : "behaviour";
 #endif
@@ -4398,6 +4407,18 @@ static void install_hooks() {
 #ifdef HOD_FEATURE_BEHAVIOUR
   bh::boot([](const char* line) { logf("%s", line); });   // (HOD_BEHAVIOUR unset: returns at once)
 #endif
+  if (g_cs_mode == 2 && !g_kinds.pure.empty()) {   // (kinds 3: the cell_height shapes, from the mods' baked tables, §17)
+    auto tops = [](const char* mod, const char* pure, int t[16]) -> const char* {
+#ifdef HOD_FEATURE_BEHAVIOUR
+      return bh::pure_cell_tops(mod, pure, t);
+#else
+      (void)mod, (void)pure, (void)t;
+      return "this HoD proxy has no behaviour engine";
+#endif
+    };
+    int built = collshapes::fill_pure(g_kinds, tops, [](const char* line) { logf("%s", line); });
+    logf("kinds: collision_shapes: %d of %zu shapes made by cell_height functions built", built, g_kinds.pure.size());
+  }
   auto instance = (void* (*)())GetProcAddress(g_runtime, "?instance@Runtime@rex@@SAPEAV12@XZ");
   g_get = (GetFn)GetProcAddress(g_runtime, "?GetFunction@FunctionDispatcher@runtime@rex@@QEAAP6AXAEAUPPCContext@@PEAE@ZI@Z");
   auto set = (SetFn)GetProcAddress(g_runtime, "?SetFunction@FunctionDispatcher@runtime@rex@@UEAA_NIP6AXAEAUPPCContext@@PEAE@Z@Z");

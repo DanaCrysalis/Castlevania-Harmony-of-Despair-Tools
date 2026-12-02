@@ -44,7 +44,8 @@ DATA = [("editor/static", "editor/static"), ("modloader/static", "modloader/stat
         #                                        its *.png are generated test art, left out below)
         ("charhost/templates", "charhost/templates"),   # (character host templates, read by charhost/template.py)
         ("enemyhost", "enemyhost")]   # (the enemy module template catalogue, read by hodlib/behaviourmod.py: spec v0.30)
-DATA_FILES = [("hodlib/game_sound_ids.txt", "hodlib/game_sound_ids.txt")]   # (single data files: gamesounds.IDS_FILE)
+DATA_FILES = [("hodlib/game_sound_ids.txt", "hodlib/game_sound_ids.txt"),   # (single data files: gamesounds.IDS_FILE,
+              ("hodlib/charviewer_states.json", "hodlib/charviewer_states.json")]   # charviewer.STATES_FILE)
 NO_DATA = ["editor/static/tests/*", "hodlib/rom_art/*.png"]   # (data files of DATA folders that don't ship)
 STAMP = "built_from.json"   # (next to hodtools.exe: the version and sources it was built from, checked by make_package.py)
 
@@ -300,6 +301,8 @@ def main():
         raise SystemExit("tools/hodxex/build.cmd failed")
     build_proxy(a.rebuild_proxy)
     build_wamr_tools(a.wamrc)   # (the compiled WASM tier's tools: tools/bin/wamr, next to the proxy that loads their .aot)
+    if subprocess.call(["cmd", "/c", os.path.join(TOOLS, "luacheck", "build.cmd")], cwd=TOOLS, stdin=subprocess.DEVNULL):
+        raise SystemExit("tools/luacheck/build.cmd failed")   # (tools/bin/luacheck/hodluac.exe: the Lua check at Add)
     shutil.copytree(os.path.join(TOOLS, "bin"), os.path.join(out, "bin"), ignore=shutil.ignore_patterns(PROXY_STAMP))
     with open(os.path.join(out, STAMP), "w") as f:
         json.dump(stamp, f)

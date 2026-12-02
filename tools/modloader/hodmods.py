@@ -27,10 +27,12 @@ from hodlib import known_outputs   # (every game file version the tools' own mod
 from hodlib import kinds   # (engine kinds: spec v0.28)
 from hodlib import modstores, version   # (mod save data: the stores next to the game save)
 from hodlib import shippedmods   # (the tools' own mods by identity; updates of them: Dana's request 1)
+from hodlib import luacheck   # (a behaviour mod's Lua scripts checked at Add: Dana's request 6)
 
 
 
 class Mods:
+    music_zones = None   # (this start's "music-zones" behaviour data, set by modloader.start_setup: musiczones.computed)
     def __init__(self, builtin_dir, data_dir, load, store, game_data_dir, packages_dir=None, saves=None):
         self.builtin_dir = builtin_dir                          # the ones that come with the tools
         self.user_dir = os.path.join(data_dir, "hodmods")       # the ones added in the loader
@@ -105,8 +107,10 @@ class Mods:
         copied in by hand (the update rules); anything else there is refused: [(path, patch, why)]. An added mod with a
         shipped mod's uuid and id is its update (Dana's request 1): used, in the built-in's place and with its rules,
         while it is newer than the tools' file (a tools update shipping the same or a newer version takes over again);
-        updates: {mod id: {"shipped", "version", "file", "used", "added", "reason"}}. Without a record: every file in the
-        tools' folder is theirs, as before."""
+        updates: {mod id: {"shipped", "version", "file", "used", "added", "reason"}}. One of Dana's mods the tools no
+        longer ship (shippedmods.FORMER: an added copy, or one an older tools version left in its folder) is used with
+        the tools' own mods' rules while former_problem allows it, the newest copy (the added one on a tie); its entry
+        has "former": True and "shipped": None. Without a record: every file in the tools' folder is theirs, as before."""
         raw, rec = self.listing(), self.shipped()
         if rec is None:
             return raw, [], {}
@@ -118,6 +122,26 @@ class Mods:
                 paths.append((path, in_tools))   # (scan lists it as it can't be read)
                 continue
             sh = rec.get(q.id)
+            if not sh and q.id in shippedmods.FORMER:   # (one of Dana's mods, no longer shipped: shippedmods.FORMER)
+                why = shippedmods.former_problem(q.m, q.m["title"])
+                if why and in_tools:
+                    refused.append((path, q, why))
+                    continue
+                if why:   # (an added mod like any other: scan's rules refuse what it may not do)
+                    paths.append((path, False))
+                    continue
+                u = {"shipped": None, "version": q.m["version"], "file": path, "used": True, "added": not in_tools,
+                     "reason": "", "former": True}
+                now = at.get(q.id)   # (a copy an older tools version left in its folder, and an added one: the newer
+                if now and now[1] > q.m["version"]:   # is used, the added one on a tie)
+                    continue
+                if now:
+                    paths[now[0]] = (path, True)
+                else:
+                    paths.append((path, True))
+                at[q.id] = (now[0] if now else len(paths) - 1, q.m["version"])
+                updates[q.id] = u
+                continue
             if in_tools:
                 why = shippedmods.update_problem(q.m, sh, q.m["title"], higher=False) if sh else (
                     "%s is in the tools' own mods folder, but these tools don't ship it: add it in the Mod Loader "
@@ -498,7 +522,7 @@ class Mods:
                         # game build they were not made for, or left off; the mod stays on either way)
                         "proxy_note": self.proxy_note(cfg.get("exe"), list(fam_feats or []) + (
                             ["collision-guard"] if playerhost.of_mod(p.m) or modpackage.carries_modules(p.m.get("packages"))
-                            else [])),
+                            else []), build=res.get("build")),
                         # (a behaviour mod's per-frame budget meter from the game's last start's log, or None)
                         "budget": self.budget_meter(cfg.get("exe"), p.id),
                         # (its characters and their seats on this start, for its details: CHARACTER_SLOTS §8 S7)
@@ -794,9 +818,20 @@ class Mods:
                 srcs.append("your own Order of Ecclesia ROM" + (
                     "" if plan else " (when you give it; without it, %s)" % fallback
                     if gen else " (when you give it)"))
+            if "pc98-convert" in caps:
+                srcs.append("your own Rusty (PC-98) hard-disk image")
             if plan and gen:   # (the optional ROM was not given: the converter's own art)
+                # (sprites made only from the ROM, with no stand-in without it: Glyphs' Arma Custos, p_acx00.opd. The
+                # HoD proxy then draws nothing for them, "no art (... is not there)": PLAYER_LOG_2026-12-02.md)
+                absent = {k for o in gen for k, v in o["if"] if k.startswith("res.") and v == "absent"}
+                stand_in = {o["target"] for o in p.m["overlays"] if any((k, "absent") in o["if"] for k in absent)}
+                none = sorted({os.path.basename(o["target"]) for o in p.m["overlays"]
+                               if o["target"].lower().endswith(".opd") and o["target"] not in stand_in
+                               and any((k, "ready") in o["if"] for k in absent)})
                 srcs.append("%s (no Order of Ecclesia ROM given: give it in the mod's settings, the gear, for the "
-                            "original art)" % fallback)
+                            "original art%s)" % (fallback, "; without it %s %s no art at all, so nothing is drawn for "
+                                                 "%s" % (", ".join(none), "has" if len(none) == 1 else "have",
+                                                         "it" if len(none) == 1 else "them") if none else ""))
             src = " and ".join(srcs + ["game files"])
             new = sum(1 for o in uniq.values() if o.get("new"))
             out.append("%d game files made from %s while it is on "
@@ -921,6 +956,9 @@ class Mods:
         version than the one in use, nothing privileged the shipped version doesn't have). An update goes in the added
         mods' folder like any added mod (a tools update never overwrites it) and is used in the built-in's place."""
         p = hodmod.Patch(data, self.frozen())
+        why = luacheck.problem(p)   # (the engine's own Lua 5.4 loads each script without running it: luac -p, Dana's
+        if why:                     # request 6; skipped when the tools have no hodluac.exe)
+            raise hodmod.PatchError("%s can't be added: %s" % (p.m["title"], why))
         rec = self.shipped()
         if rec is not None:
             other = next((i for i, e in sorted(rec.items()) if e["uuid"] == p.uuid and i != p.id), None)
@@ -933,6 +971,15 @@ class Mods:
                 if not why and now and now.m["version"] >= p.m["version"]:
                     why = ("version %d of %s is in use already (this one is version %d): an update must have a higher "
                            "version" % (now.m["version"], now.m["title"], p.m["version"]))
+                if why:
+                    raise hodmod.PatchError(why)
+        if not (rec and p.id in rec):   # (Dana's mods the tools no longer ship: shippedmods.FORMER, their uuids and powers)
+            other = next((i for i, e in sorted(shippedmods.FORMER.items()) if e["uuid"] == p.uuid and i != p.id), None)
+            if other:
+                raise hodmod.PatchError("%s is one of Dana's mods, whose id is %s (this one: %s): another version of it "
+                                        "keeps its id" % (p.m["title"], other, p.id))
+            if shippedmods.is_former(p.id, p.uuid):
+                why = shippedmods.former_problem(p.m, p.m["title"])
                 if why:
                     raise hodmod.PatchError(why)
         for path, builtin in self.listing():
@@ -965,7 +1012,7 @@ class Mods:
         """Delete the added update of a mod that comes with the tools: the shipped version is used again (its saved
         settings, save data and item numbers stay: one id, one uuid). -> (title, notes)."""
         u = self.layout()[2].get(mod_id)
-        if not u or not u["added"]:
+        if not u or not u["added"] or u.get("former"):   # (one of Dana's mods: no shipped version to go back to)
             raise hodmod.PatchError("that mod has no added update")
         j = self.jobs.view(mod_id)
         if j and j["state"] == "running":
@@ -1036,6 +1083,12 @@ class Mods:
             return
         self._remembered.update(p.sha256 for p in todo)
 
+    @staticmethod
+    def _added_former(m):
+        """A listed mod is an added copy of one of Dana's mods the tools no longer ship (shippedmods.FORMER)."""
+        u = m.get("update") or {}
+        return bool(u.get("former") and u.get("added"))
+
     def remove(self, cfg, mod_id, running=False, delete_saves=False):
         """Delete an added mod (the game's own files come back where it changed them). -> (title, notes). Its save data
         next to the game save stays (every install on that save uses it) unless delete_saves (the dialog's tick): then
@@ -1044,7 +1097,7 @@ class Mods:
         if delete_saves:
             m = next((x for x in self.list(cfg) if x["id"] == mod_id and not x.get("broken")), None)
             title, notes = self.remove(cfg, mod_id, running)
-            if m and not m["builtin"] and m.get("uuid"):
+            if m and (not m["builtin"] or self._added_former(m)) and m.get("uuid"):
                 try:
                     bk = modstores.delete_mod_saves(cfg.get("content_root") or "", m["uuid"])
                 except (modstores.StoreError, OSError) as e:
@@ -1054,7 +1107,10 @@ class Mods:
         for m in self.list(cfg):
             if m["id"] != mod_id:
                 continue
-            if m["builtin"]:
+            if m["builtin"] and not self._added_former(m):   # (an added copy of one of Dana's mods goes like any)
+                if (m.get("update") or {}).get("former"):
+                    raise hodmod.PatchError("%s is a copy an older version of the tools left in its own mods folder (%s): "
+                                            "turn it off, or delete that file by hand" % (m["title"], m["file"]))
                 raise hodmod.PatchError("%s comes with the tools: turn it off instead%s" % (m["title"], (
                     " (or remove its update to go back to the version the tools ship)"
                     if (m.get("update") or {}).get("added") else "")))
@@ -1425,10 +1481,15 @@ class Mods:
         cls._pnote = (key, out, budget, fallback)
         return out, budget, fallback
 
+    # Wrexxial v0.6.0 itself, as the loader names it (hodmod.KNOWN_BUILDS, or the release tag of a Setup build): the
+    # proxy's "differs" warnings there come from the Setup compiling the game on each PC (other compiler libraries:
+    # PLAYER_LOG_2026-12-02.md), not from other game code
+    V060_BUILDS = ("wrexxial-v0.6.0", "wrexxial-v0.6.0-2d977c2")
+
     @classmethod
-    def proxy_note(cls, exe, feats):
+    def proxy_note(cls, exe, feats, build=None):
         """The words the Mod Loader shows with a mod whose features `feats` the HoD proxy warned about or left off at
-        the game's last start, or None."""
+        the game's last start, or None. build: the game exe's build name (hodmod.check's "build"), or None."""
         notes = cls.proxy_notes(exe) if exe and feats else {}
         warned, off = [], []
         for f in dict.fromkeys(feats):
@@ -1437,7 +1498,12 @@ class Mods:
                                if n[0] != "on"][:3]:   # (a kinds "on" line is no problem)
                 (warned if kind == "warning" else off).append("%s (%s)" % (f, text))
         said = []
-        if warned:
+        if warned and build in cls.V060_BUILDS and all("differs from Wrexxial" in w for w in warned):
+            # (fingerprint warnings only: a kinds or collshapes warning of another kind keeps the plain wording)
+            said.append("ran on game code your PC compiled differently from the copy these tools were checked on "
+                        "(normal for Wrexxial's setup, which compiles the game on each PC); they usually work: if "
+                        "this mod misbehaves, send hodmods\\hodproxy.log: %s" % "; ".join(warned))
+        elif warned:
             said.append("ran on a game build they were not made for (this game's exe is not Wrexxial v0.6.0, the build "
                         "these tools know: install v0.6.0 with Wrexxial's setup) and may not work: %s"
                         % "; ".join(warned))
@@ -1468,6 +1534,8 @@ class Mods:
                         hodmod.HUB_VAR.encode() in b and i.encode() + b"\0" in b} | \
             ({"behaviour"} if hodmod.BEHAVIOUR_VAR.encode() + b"\0" in b else set()) | \
             ({"kinds"} if kinds.PROXY_MARK in b else set()) | \
+            ({"kinds2"} if kinds.PROXY_MARK2 in b else set()) | \
+            ({"kinds3"} if kinds.PROXY_MARK3 in b else set()) | \
             ({"fields"} if behaviourmod.FIELDS_MARK in b else set())   # (engine kinds: it reads HOD_FEATURE_DATA\kinds\;
         #   field lines: it reads behaviour.txt's "field" lines, spec v0.30)
         cls._hub_key = key
@@ -1612,6 +1680,11 @@ class Mods:
                         raise hodmod.PatchError("the game was not started: %s's package is not installed, so its "
                                                 "package-text data can't name its text" % m["title"])
                     vals["package-text"] = hodmod.package_text_computed(inst["package"])
+                if any(d["computed"] == "music-zones" for d in comp):   # (the installed chapters' music zones,
+                    vals["music-zones"] = cls.music_zones or {"stages": {}}   # hodlib/musiczones.py: start_setup's)
+                if any(d["computed"] == "options" for d in comp):   # (the mod's own chosen options, hodmod
+                    vals["options"] = {k: v for k, v in (m.get("chosen") or {}).items()   # .BEHAVIOUR_COMPUTED)
+                                       if k != behaviourmod.DEBUG_OPTION}
                 out["data"] = dict(out.get("data") or {}, **{
                     d["name"]: json.dumps(vals[d["computed"]], sort_keys=True).encode("ascii")
                     for d in comp if d["computed"] in vals})   # (one the check left out: write_mods says so)

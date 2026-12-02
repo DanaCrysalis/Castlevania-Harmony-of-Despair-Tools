@@ -628,3 +628,34 @@ for movement. The proxy at tools/bin/hodproxy/dxgi.dll (2026-11-22 17:18) reache
      stays open and untouched (no keys, no memory writes). Then press Stop in the editor: the other still runs.
      Also: Mod Loader start with the other install's game running (its "game is running" check should not block),
      and Enemy Maker "Preview in game" (no "the game is running" prompt for the other install's game).
+
+## Enemies made from scratch: the boss setting, own sounds and M5 leftovers (added 2026-12-02; nothing run in game yet)
+
+Offline only (FROM_SCRATCH_ENEMY_DESIGN.md "Boss setting (2026-12-02)", "Own sounds (2026-12-01)", "M5"). Make the
+enemies in the Enemy Maker (kind "from scratch", "my AI"), build them, place them in a test level with a boss chest
+(treasureBox style 4) and Play on Wrexxial v0.6.0.
+
+233. **Boss setting:** an own enemy with "Counts as the stage's boss" placed alone: the stage-start intro pans to it,
+     the enemy manager's boss slot (`[0x8291D8F4]+652`) holds it, its HP is the boss-scaled value, the boss music
+     starts when a player enters its room (+62 = 1), and beating it sets +63 / +65 and the exe's +467: the boss chest
+     appears and opening it clears the stage. Note whether the HUD shows a boss HP bar for it.
+234. **Two bosses placed:** two copies (or two boss own enemies): only the first in the level's list takes the slot;
+     beating the second alone does not clear the stage.
+235. **Normal own enemy unchanged:** the same enemy with the box off: no intro, no slot, no music; beating it clears
+     nothing (regression check of the getters s13/s14/s35).
+236. **Own sounds** (FROM_SCRATCH_ENEMY_DESIGN.md "Own sounds" owed 1-4): the bank loads once with 3 copies; `sound
+     "NAME"`, `sound N`, hurt, death and a shot's sound are heard at the enemy (audio meter); Japanese voices load the
+     `VXJ_` twin; a second stage start loads the bank again.
+237. **M5 leftover** (attack-box check 5): a player's hit on the attack box (box 1) does nothing while the body still
+     takes hits.
+
+**Runner 22 (2026-12-03, game-test-results.md top section):** 233 PASS except the chest opening / stage clear and
+the HUD boss bar (none seen); 234 PARTIAL (first copy holds the slot, both raise +62; second-alone kill not done);
+235 PASS; 236 PARTIAL (bank loads once with 1 copy; 3 copies, JP twin, second start owed); 237 not run.
+Harness: side-session-notes local_a372b2e4-...\runner22\em_boss.py (boss1|boss2|normal, kill, KILLIDX env).
+
+238. **Package above 20** (r17, 2026-12-03): install a level with one custom enemy (a DLL_ variant, e.g. of R. Zombie
+     with changed HP and a drop) into package 21 or higher (Mod Loader: pick the number). It spawns, fights with its
+     own HP (memory read), and drops its item. After killing it the Monster Compendium lists it ("No." 153 and up)
+     as never defeated: no name, stats or kill count, and no crash. Optional: the same level in package 20 still
+     counts the kill (regression).

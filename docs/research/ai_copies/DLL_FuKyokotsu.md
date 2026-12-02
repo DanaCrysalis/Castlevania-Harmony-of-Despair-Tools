@@ -21,6 +21,10 @@ dt is the think's f1. Common: its room +545, its target's room +544, its home ro
 Now with `room(player) == room` for its wait and `hard_mode` for its speed, pause and regrowth. Its souls, pillars,
 partner heads and room measurement are not in the language.
 
+**Full behaviour (2026-12-03):** a clone with "Its base's own AI" (or "plus mine") runs all of its own code. The clone
+engine links its partners anywhere in the level, or lets it fight alone: `FUMA_TRIO_LINK.md`. The AI copy (the script) is
+only for "Only my AI".
+
 ## New shots
 
 - Type 0, id 88 (its souls and pillars, through PushEffect 0x89216518), from the Fuma DLC's shot DLLs (not yet

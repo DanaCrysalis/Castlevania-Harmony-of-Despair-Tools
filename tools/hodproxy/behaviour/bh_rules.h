@@ -31,13 +31,17 @@
 namespace bh {
 
 static const int kMaxClaims = 64, kMaxDamageRules = 64, kMaxAttackRules = 64, kMaxModifiers = 64;
-static const int kMaxBodyOverrides = 16, kMaxBodyMap = 32, kMaxRows = 64;
+static const int kMaxBodyOverrides = 16, kMaxBodyMap = 32, kMaxRows = 64, kMaxBodyTint = 8;
 
 enum RuleTable : uint8_t { RT_CLAIM = 0, RT_DAMAGE, RT_ATTACK, RT_MODIFIER, RT_BODY, RT_COUNT };
 enum ClaimResult : uint8_t { CR_NATIVE = 0, CR_HANDLED = 1, CR_REFUSE = 2 };   // (bh_api.h's CastAnswer values)
 enum DamageOp : uint8_t { DO_NONE = 0, DO_CANCEL, DO_SCALE, DO_SET };
 enum ModStat : uint8_t { MS_MP_GAIN = 1, MS_STR, MS_INT, MS_DEF, MS_LCK, MS_ATK, MS_SPEED, MS_JUMP,
-                       MS_ATTACK_SPEED, MS_MP_REGEN, MS_LAST = MS_MP_REGEN };
+                       MS_ATTACK_SPEED, MS_MP_REGEN, MS_AIR_JUMPS, MS_BACKDASH, MS_KICK, MS_CAN_KICK,
+                       MS_AIR_BACKDASH, MS_LAST = MS_AIR_BACKDASH };
+// (air_jumps: the air jumps before landing, from the native count; backdash: the ground backdash's speed in percent
+// (body+400); kick: the dive kick's speed in percent; can_kick: may the player dive kick (0/1, from the module's own
+// answer); air_backdash: backdashes in the air before landing (from 0); features.h behaviour_move_*, bh_move.h)
 // (mp_regen: stats +0x2C, held by features.h behaviour_mp_regen each player update, K7 C4 prep)
 // (the game's totals, any source: STR 82452658, INT 824526D0, physical DEF 82451AA8, LCK 822300F0, a weapon's physical attack
 // value 824519C8 (which already holds STR's share); features.h hooks each. speed, jump and attack_speed: bh_move.h,
@@ -104,7 +108,37 @@ struct BodyOverride {
   bool hide;
   uint8_t nmap;
   int32_t from[kMaxBodyMap], to[kMaxBodyMap];
+  uint8_t ntint;       // the body tint's colours (0: none; equipment effects 2026-12-03): 0xRRGGBB, blended in a loop
+  uint32_t tint[kMaxBodyTint];
+  uint32_t tint_ms;    // the loop's length (ntint 2 or more)
 };
+
+// The body tint at time ms (0xRRGGBB; 0xFFFFFF none): with one colour that colour, with more a blend from each to the
+// next (the last back to the first) over tint_ms, each colour holding tint_ms / ntint of the loop
+static uint32_t body_tint_at(const BodyOverride& b, uint64_t ms) {
+  if (!b.ntint) return 0xFFFFFF;
+  if (b.ntint == 1 || !b.tint_ms) return b.tint[0] & 0xFFFFFF;
+  uint64_t t = (ms % b.tint_ms) * b.ntint;   // (in units of tint_ms / ntint)
+  int i = (int)(t / b.tint_ms), j = (i + 1) % b.ntint;
+  uint32_t f = (uint32_t)((t % b.tint_ms) * 256 / b.tint_ms);   // 0-255 toward colour j
+  uint32_t out = 0;
+  for (int sh = 0; sh <= 16; sh += 8) {
+    uint32_t a = (b.tint[i] >> sh) & 0xFF, c = (b.tint[j] >> sh) & 0xFF;
+    out |= ((a * (256 - f) + c * f) >> 8) << sh;
+  }
+  return out;
+}
+// The body draw's vertex colour (823D2648's r8: 0xRRGGBBAA) with a tint: each of R, G, B times the tint's channel /
+// 255 (rounded), the game's alpha kept
+static uint32_t body_tint_apply(uint32_t rgba, uint32_t tint) {
+  if ((tint & 0xFFFFFF) == 0xFFFFFF) return rgba;
+  uint32_t out = rgba & 0xFF;
+  for (int sh = 8; sh <= 24; sh += 8) {
+    uint32_t g = (rgba >> sh) & 0xFF, t = (tint >> (sh - 8)) & 0xFF;
+    out |= ((g * t + 127) / 255) << sh;
+  }
+  return out;
+}
 
 template <class T, int N>
 struct RuleSnap {

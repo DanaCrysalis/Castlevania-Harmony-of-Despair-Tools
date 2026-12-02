@@ -115,9 +115,9 @@ Shapes: `hod.shapes(h)` → the object's hurt shapes (`rect|circle|quad`, flags 
 | `cast` | a skill/item/subweapon/art starts (`filter={kind, index}`) | (player, kind, index, level) → `"native"` (default) / `"handled"` (no native object, the cast succeeds) / `"refuse"` |
 | `cast_preload` | the game preloads a skill's resources | (player, kind, index) → `"native"`/`"handled"` |
 | `equip` | equipment or card slots change | (player, slot, item) |
-| `hurt` | before damage lands on a player or enemy | (target, source, amount, elements, status) → {amount=, cancel=true (no hit reaction), strip_status={...}} |
+| `hurt` | before damage lands on a player or enemy | (target, source, amount, elements, status, by) → {amount=, cancel=true (no hit reaction), strip_status={...}} |
 | `hit` | after an attack lands | (attacker, target, hp_lost, elements) |
-| `attack` | the player's own native hit is built | (player, hit) → {add_elements={...}, scale=n} |
+| `attack` | the player's own native hit is built | (player, hit) → {add_elements={...}, scale=n, cancel=true} |
 | `mp_gain` | MP is gained (hearts, regen) | (player, amount, source) → new amount |
 | `mastery` | the game awards mastery | (player, kind, index, points) → new points |
 | `subweapon_cost` | a subweapon row's MP cost is read | (player, item, cost) → new cost |
@@ -2974,3 +2974,511 @@ For the host Nathan's DSS (compiled vs host inventory: `proof-nathan-host/K7C4_I
   (`behaviour_frame_draw`, `behaviour_body_unloaded`), `tools/hodlib/wasmcheck.py`. Tests: test_bh_rules (Lua and
   WASM, `wasm_test/rulemod.c`), test_wasmcheck; dss.lua's offline `test_dss.lua` (the Skeleton's override, an engine
   without it).
+
+# Solid cells: `hod.solid_box`, `hod.solid_clear`, `hod.cell` (HoD proxy session, 2026-12-02; Dana's request 1, OoE's Cubus as a script mod; `CUBUS_TECHNICAL.md` §5-9; Opus; built)
+
+**Decision: Dana's route 9.2 (the game's own overlay layer), with 9.1 (a hook on the cell read) as the fallback.**
+Checked against the generated code (`recomps/wrexxial/HarmonyRecomp/generated/default`) and the v0.6.0 exe:
+- **The overlay is always there with a stage map.** The stage load `sub_823C1DB8` stores the header at stage +16, the
+  grid at +20, then allocates width x height bytes (`825FC4B0`), stores the pointer at +24 and zeroes it (`82655B00`).
+  `sub_823C1FF0` frees it and stores 0 at +24. A stage with no map data has no grid either, and then every cell reads
+  0x03 anyway. (The stage object is `[0x8291D918]`, the r3 the cell read takes.)
+- **Every walker sees it.** The cell read `823C31D8` answers the overlay byte when it is non-zero, before the grid; so
+  do Extended collision's ports (`collshapes.h` `cell_raw`). A hub hook on `823C31D8` would **not** see the ports'
+  reads (they read cells inline: `hub.h`'s note), so route 9.1 would need hooks on the five terrain functions whenever
+  `HOD_COLLSHAPES=1`, and a chain on the game's hottest terrain function. The overlay route costs walkers nothing.
+- **Route 9.1 would catch same-shard calls (checked).** The hub patches the host function's entry (a 14-byte jump), so
+  direct C calls reach it too: harmonyrecomp.exe has 169 `call`/`jmp rel32` sites to host `sub_823C31D8`, the same 169
+  as the generated `sub_823C31D8(ctx, base)` calls (six in shard 16: `823C2340`, `823C2468`, `823C2720`, `823C29C8`,
+  `823C2D80`, `823C37D0`, plus a tail jump in `823C2178`). Nothing is inlined (`DEFINE_REX_FUNC` is a weak alias).
+  So 9.1 stays a working fallback if the overlay proves unsuitable in game.
+- **Conflicts with native terrain objects** (`8237BA10`, `82380448`, `82383C18`, `82383E90`, `823B3540` write 3 / 0
+  through `823C21A8`): a script fills only cells whose grid low byte **and** overlay byte are 0, and a clear writes 0
+  only when the byte still holds 3 and the stage still has the overlay the fill wrote into (its address, kept as the
+  cell's stamp). A native object that takes the cell meanwhile keeps it.
+
+**Calls** (bh_solid.h; Lua and WASM):
+- **`hod.solid_box(owner, x0, y0, x1, y1, ticks) -> n`**: every 16x16 cell the box `[x0, x1) x [y0, y1)` (world
+  pixels, |v| <= 1e6, x1 > x0, y1 > y0, at most 64 cells) covers is made solid (0x03) for `ticks` stage frames
+  (whole, 1-3600). Only empty cells are filled; a cell this owner already holds gets the new time (call it again to
+  refresh); a cell another owner or mod holds is refused. `n`: the cells of the box this owner now holds (0: a stale
+  owner, no stage, every cell taken, or the cap). `owner`: a player, enemy, actor or shot handle (its cells go when it
+  does), or nil (the mod itself). A Cubus block is exactly one cell when its centre is snapped to the grid on both
+  axes: x to its column, and y on landing (`y = floor((y + 9) / 16) * 16 - 8`: the probe at y + 9 stops the block
+  1 px high, or at a fraction, otherwise its box spans two cells); then `hod.solid_box(owner, x - 8, y - 8, x + 8,
+  y + 8, ticks)`.
+- **`hod.solid_clear(owner [, x0, y0, x1, y1]) -> n`**: this mod's cells of that owner (nil: the mod's own), all or
+  those in the box, emptied; n cleared.
+- **`hod.cell(x, y) -> code, script` or nil**: what the cell read answers at (x, y) (0x03 off the grid) and whether a
+  script's cell is there; nil without a stage. A plain memory read: no game scope needed.
+- WASM: `solid_box(owner i32, x0, y0, x1, y1 f64, ticks i32) -> i32` ("i(iFFFFi)", traps on a bad box or ticks);
+  `solid_clear(owner, x0, y0, x1, y1) -> i32` ("i(iFFFF)", x0 NaN: all); `cell(x, y) -> i32` ("i(FF)": the code,
+  `| 0x100` for a script cell, -1 no stage). Owner 0: the mod itself; a stale owner: 0 cells.
+
+**Lifetimes, so no cell gets stuck:** a cell goes when its `ticks` are used, its owner's handle goes stale or its mod
+goes off (a sweep at each stage frame mark, `ev_frame_mark`), at stage start and at stage end (before and after the
+stage_end handlers), at the mod's unload, and by `hod.solid_clear`. Times use the engine's stage frame counter
+(`g_frame_no`), not the wall clock (Dana's §7 edge case). A script that refreshes should ask for the rest of its time
+plus a margin, not 1-2 frames: the frame marks and the owners' updates are separate hooks.
+
+**Caps and budget:** 64 cells per mod, 256 in all. Lua charges 8 instructions per call plus 32 per cell of the box
+(clear 32, cell 8); WASM the same as gas. At stage end each mod that made or was refused cells logs
+`<mod>: solid cells this stage: N made, M refused (not empty), K refused (the cap of 64 per mod, 256 in all)`.
+
+**Locks:** one SRW leaf lock; under it only plain guest byte reads and writes (the bridge's `cell` op) and the handle
+table's own leaf lock (owner liveness), never a game call, so it can't join the collision lock's wait cycle
+(`KNOWN_BUGS.md`). The calls work from any handler, inside or outside a game scope.
+
+**Falling blocks need no new call:** the floor probe is `hod.floor_push(x, y + 9)` (the game's push-out, which also
+counts every solid cell, so a landed block below answers too); `hod.cell` tells a script's cell from the stage's. A
+script that keeps its own block list (as Dana's module did) can test "a landed block directly below" exactly from it.
+
+**Online:** each machine runs its own scripts and fills its own cells; nothing is sent. A glyph's cast reaches the
+other machines as the game's spawn event, so a script driven by that cast runs on each of them (Dana's §8: every
+machine simulates its own player, so the local player stands on the local copy).
+
+**Not yet checked in game:** the boot check of a proxy with these calls and the proof's standing test
+(`tools/hodproxy/behaviour/proof/proof-solid-cells`: Y forms a block that falls, stacks, stands 150 updates and
+crumbles). If the overlay misbehaves in a stage, route 9.1 is the fallback.
+
+- Code: `bh_solid.h`, `bh_game.h` (`GameBridge::cell`, `SolidOp`), `bh_api.h` (registration), `bh_events.h` (sweep,
+  stage clears, the stage line), `bh_loader.h` (unload), `features.h` `behaviour_game_cell`,
+  `tools/hodlib/wasmcheck.py`. Tests: test_bh_game (`test_bh_game_solid.inc`: fills, refusals, refresh, clears,
+  stale owner, time, cap, mod off, another map's overlay, stage end, unload; `wasm_test/solid.c`; the proof).
+
+# Dana's requests 2 and 7: attack `cancel`, hurt `by`, `hod.camera`, held attacks on remote copies (HoD proxy session, 2026-12-02; `DANA_REQUESTS_START_HERE.md` items 2 and 7; Opus)
+
+Generic engine features (nothing Nathan-specific in the proxy). Built: A, B, C (offline suites pass; not game-tested).
+D built later the same day (request 7c session; not game-tested). Not found: E.
+
+- **A. `attack` answer `cancel = true`** (request 7a; Lua, as the other blocking answers): ends the chain (later
+  handlers don't run) and drops the hit. The flags function 8246C408 has two exe callers (return address):
+  - the weapon collision query 82469D18: its shape registration 823C4C40 follows the flags call with nothing in
+    between and returns to 8246A0BC (r3 not read). The attack hook arms this thread (a 32-entry table of thread ids;
+    no thread_local); a new hub row on 823C4C40 at order 5 (`behaviour_attack_shape`, outermost of the behaviour rows)
+    skips the registration when it returns to 8246A0BC on an armed thread. So the shape is never registered: no hit.
+  - the whip hit setup 8246F5C0: its hit (r30) is a game collider of the strikes' layout (+0x110 damage, +0xB0 flags,
+    +0x9F key, +0xA4 owner handle) the weapon reuses for each swing. The hook marks it (address and its handle +4,
+    16 marks); an enemy's hurt whose attacker handle (descriptor +0x10, 8245F478's r4) names a marked collider gets
+    damage 0 and no `hurt` event (the hurt event's own enemy cancel), a player's hurt by
+    it is refused (8244BF10 r3 = -1). Every whip setup clears its hit's mark first, so the next swing decides again
+    (also after the mod is turned off). **Limit:** only that damage is dropped: the whip hit still touches breakables
+    and gimmicks (their damage paths are not hooked), and an enemy may still react (flinch, hit-stop, sound, MP gain).
+    A full drop needs the collider's target flags (+0xB0): later. Reading the descriptor +0x10 as the collider is by analogy with the strikes
+    (game-checked): game check D7-1.
+  - `scale` and `add_elements` of a cancelled hit are not applied.
+- **B. `hurt`'s sixth argument `by`** (request 7a, Pluto + Unicorn's native sub-weapons): the player behind the hurt's
+  source: the source itself when it is a player; else, when the source is neither a player nor an enemy (a shot
+  wrapper, a game collider: a native sub-weapon's or a whip's hit, a mod's strike), the player its owner handle
+  (+0xA4) names; else nil. Native sub-weapons don't go through `attack` (item A's reading): a script cancels its
+  player's sub-weapon damage with an unfiltered handler `if by == p then return {cancel = true} end` (enemy targets:
+  damage 0). A `character` filter matches the target's character, so an enemy target never reaches a filtered
+  handler: the sub-weapon handler must be unfiltered. Game check D7-2.
+- **C. `hod.camera() -> x0, y0, x1, y1`** (request 7b; WASM `camera(f64* dst) -> i32`, 1 = four f64 written, 0 =
+  none): this machine's view in stage pixels (y down, as `p.x` / `p.y` and the cells), nil without a camera. Static
+  reading of v0.6.0: the camera object [0x8291D9B8] has the zoom at +664 and the scroll at +736 / +740 (+744 / +748:
+  a shake offset the projection adds); the back buffer's size is the ints [0x8291CFB8] (width) and [0x8291CFAC]
+  (height). The world-to-screen function 824731F0 is sx = x * zoom - [+736], sy = y * zoom + [+740]; the projection
+  82472F08 divides x by the width int and y by the height int. So the view is x0 = [+736] / zoom, x1 = ([+736] +
+  width) / zoom, y0 = -[+740] / zoom, y1 = (height - [+740]) / zoom. A view under 16 px or over 1e5 px answers nil.
+  Each machine has its own camera: a summon's hits belong on its owner's machine (strikes are owner-only), so the
+  owner's view is the right box. **Not game-checked (D7-3):** the signs and which int is the width are read from
+  code; the check compares the box with `p.x` / `p.y` at the screen's edges. Code: `features.h`
+  `behaviour_game_camera`, `bh_game.h` `GameBridge::camera`, `bh_game_api.h` `api_camera` / `wapi_camera`,
+  `tools/hodlib/wasmcheck.py`.
+- **D. Held attacks on remote copies (request 7c; built, see below; a two-player test is owed).** The cause: a
+  `held` rule (v0.29) refuses its state's `release` only on the owner's machine (`charhost_thunk_setstate`: `local`);
+  a remote copy runs the stock setState with no buttons, so its spin ends on the other screen. Design (generic: every
+  host character with `held` rules):
+  1. *Held record:* the owner's engine sends `(rule k, held 1/0)` on the state record's channel (the spawn-event
+     channel, kind 11, a new sub 2, inside the state record's 8-a-second pacing): at the first refusal of a hold
+     (held 1), every 0.5 s while it lasts (a keep-alive), and at the release (held 0).
+  2. *Remote copy:* charhost keeps, per remote copy, the last held record (rule, held, time). The thunk treats a copy
+     like the owner when the record says held and is under 1 s old: in the rule's state, its release is refused and
+     the rule's motion starts when the swing plays (the same code with the record's bit for the button).
+  3. *Fail-safe:* a lost release or a stale record (over 1 s, the owner gone, the copy out of the rule's state) lets
+     the stock function run: at worst the copy ends the spin early, as today; it never spins forever.
+  4. No script call is needed (the rules are data); `hod.is_replay()` stays as it is.
+  **Built 2026-12-02 (request 7c session, Opus; not game-tested)**, with three changes to the design above:
+  - *Not a new sub:* the game's handler skips its spawn block only for kind 11 **and** sub 1
+    (`RESEARCH_BEHAVIOUR_FACTS.md` Q3), so sub 2 would spawn. The held record is kind 11 / sub 1 with **r9 = 0** and
+    **r10 = the mod tag** (bit 15 set): r4 = rule | layout tag << 4, r7 = held (0/1), r8 = a sequence number (u8),
+    f1 = 0. Every other reader skips it: mod messages and state records carry the mod tag in r9 (`ev_net_seen` and
+    the state-record branch need bit 15 there), the compiled ports match ASCII pairs, the cast path passes sub 1 on.
+    An older proxy on the other machine ignores it (its copies behave as before).
+  - *Sent from the start of the hold, not the first refusal:* a refusal happens at the swing's end, and a record sent
+    then reaches the copy after the copy's own swing has ended. The owner sends held 1 at its first update in a rule's
+    state with the button down and the swing or the rule's motion playing, again every 0.5 s while that lasts, and
+    held 0 once when it ends (retried while refused, until 1 s after the last held 1). Its own pacing: 6 held records
+    a second per player (a tap costs two), apart from the state record's 8.
+  - *The copy's let-go:* a copy in a rule's state playing the rule's motion with no fresh held record (held 1, at
+    most 1 s old) requests the rule's release at its update, as the owner's let-go does; held 0, a stale record (over
+    1 s), or none ends the spin there. A record is taken when its sequence number is newer (u8 window) or the last one
+    is stale, so a reordered older held 1 never revives a released spin.
+  Code: `charhost.h` (`charhost_held_out`, `charhost_held_copy`, `charhost_held_record`, `held_got`, the setState
+  thunk's `got`), `bh_character.h` (`char_held_send`, `char_held_check`), `features.h` `behaviour_cast`. Test:
+  `test_charhost` `test_held_record` (owner records, keep-alive, pacing; copy refuses while fresh, lets go after 1 s,
+  at held 0, reordered and foreign records). Owed (game, user's OK): boot check of the dev DLL, then D7-4.
+- **E. The Defensive Gear page's card slot (request 2): not found by static reading.** Every caller of the slot-icon
+  function 823E0410 is one of the five icon columns `menu_icons` already hooks (823E6958 from 823E5950, 823EA810 from
+  823E8F50, 823ED418 from 823ECAE0, 823F46A8 and 823F47C8 from 823F36F8; each loops slots 0-7 and draws slot 3 only
+  while its screen's "Soma" byte is set). No other menu function reads those bytes or the character id for a Soma
+  test before a slot 3 draw. The empty slot is likely the equipped item's icon or name (the item-category icon path
+  in 823E5950 / 823F36F8 at the selected slot, or the item list 823EA968), not the slot icon. Owed (game, D7-5): open
+  Alucard's Defensive Gear page with a card equipped and log which of these functions runs with slot 3 (a temporary
+  hub row with a log line), then hook that one generically.
+- Game checks owed (need the user's OK): boot check of the dev DLL first; D7-1 a cancelled whip and a cancelled
+  weapon query hit nothing (an `attack` handler returning cancel, enemy HP unchanged); D7-2 `by` is the player for a
+  thrown sub-weapon's hurt; D7-3 the camera box at the edges and with RS zoom; D7-4 two players (after D's build);
+  D7-5 the Defensive Gear capture.
+- Tests: test_bh_events (cancel answered, stops the chain, decided again; `by`), test_bh_game (`hod.camera` and nil
+  without a stage), test_wasmcheck (the import table).
+
+# Music: `hod.music`, `hod.music_now`, `hod.stage` (music zones session, 2026-12-02; the user's "a collision to change music"; Opus; built)
+
+Research: `docs/research/MUSIC_SWITCH.md` (static reading of v0.6.0, not yet game-checked). Generic calls: nothing
+in them knows about zones; the built-in game mod **Music zones** (`tools/modloader/builtin/music-zones/`) is their
+first user.
+
+- **`hod.music(cue) -> true | false | nil`** (WASM `music(cue ptr, n) -> i32`: 1, 0, -1): switch this machine's music
+  to the track with that cue name (any track in the game's `bgmNN_def.dat`: a stage's, a boss's, a music pack's, a
+  level's own; 1-63 of `[A-Za-z0-9_]`, else an error; a level's zones take at most 31, as the game's cue names). `true`: switching, or that track is already playing (then
+  nothing happens: the game's own test, nothing restarts). `false`: the game has no such track. `nil`: not now (no
+  stage music yet, the intro, a clear / game-over jingle, a switch still under way, or called outside a hook that
+  runs game code); ask again later. The game's own switch (sub_82599F08 on the extra slot, put back after) fades the
+  old cue out and loads the new one; one music bank at a time. At most 4 calls per mod per frame (more: `nil`).
+  Each machine plays its own music: the call changes only this machine's.
+- **`hod.music_now() -> cue | nil`** (WASM `music_now(dst, cap) -> i32` length, 0 none): the cue playing, being
+  loaded or being switched to; nil during the intro or a jingle.
+- **`hod.stage() -> name | nil`** (WASM `stage(dst, cap) -> i32` length, 0 none): the running stage's name, e.g.
+  `"stage31_99"` (the stage list manager's current entry); nil between stages.
+- Code: `features.h` `behaviour_game_music` / `behaviour_music_keep` / `behaviour_game_music_now` /
+  `behaviour_game_stage_name`, `bh_game.h` `GameBridge::music` / `music_now` / `stage_name`, `bh_sound.h`
+  `api_music` / `wapi_music` and the rest, `bh_api.h`, `tools/hodlib/wasmcheck.py`.
+- Tests: test_bh_game (`test_music_lua`: true / false / nil, the cap, bad cues, no call outside a scope;
+  `test_music_zones_script`: the real zones script, enter once, overlap order, walk-out keeps the music, "not now"
+  retried, remote players never switch, a new stage).
+- Game checks owed (need the user's OK): the proxy boot check; a zone switch; the "already playing" no-op; a boss
+  fight starting during a zone's switch (the game ignores a switch while one is under way); `p.y` at the feet or the
+  centre; two machines online.
+
+# Dana's request 9: sub-weapons as Lua actors, `cast_fire` (HoD proxy session, 2026-12-02; `DANA_REQUESTS_START_HERE.md` item 9, third bullet; Opus; built)
+
+Rusty's four sub-weapons were compiled shot modules (`dllshotSubRusty{Wing,Hour,Bomb,Shld}`, SWPN DLC rows 20-23,
+items 0x623-0x626); compiled mod code is no longer allowed, so each becomes a script. Dana's module code was not
+available here: the needs below come from her notes (`HoD_mod_updates_for_tools_dev.md`, "Rusty as a mod") and the
+art (`PC98_RUSTY_FORMATS.md` 4: PAGE1 17-28 the bird, PAGE2 38-50 bursts, 51 the four-point star, 69-77 blades).
+
+- **Gap list** (what a thrown sub-weapon as a Lua actor needs, and what the engine had):
+
+  | Need | Call | Before this |
+  | --- | --- | --- |
+  | The mod's own row, no native object, MP and throw pose kept | `hod.claim_skill` / `cast` "handled" (the loader claims the mod's `item_slots` rows "refuse" until then) | had; indexes 0-65535 (rows 20-23 fine), `hod.add_mastery` / `hod.skill_power` take them |
+  | **When and where the object appears** (the throw frame, the launcher's point, facing; nothing when the cast is cut short) | **`cast_fire`** | **gap**: a script could only guess a delay after `cast` and use `p.x`, `p.y` |
+  | Move, terrain | Lua table in `after_update`; `hod.wall`, `hod.floor_push`, `hod.ceiling_push` | had |
+  | Hits through the game's collider, once per enemy, homing | `hod.strike` (`key`, `repeat`, `target`), `hod.strike_touched`, the `hit` event's strike, `hod.nearest_enemy`, `hod.enemy_boxes` | had |
+  | Damage from the row's own power at the cast's level | `hod.skill_power(p, "subweapon", index, level)` | had |
+  | Art from her PC-98 sheets, spin, flip, bursts | `rom-sprite` `pc98-tbl` → `hod.sprite` + `hod.draw{angle, flip, scale_x}` | had (the `angle` option was not in the reference table Dana had; it is in §10.3 now) |
+  | Sounds | `rom-sound` `pc98-voice` / `pc98-pps` → `hod.sound_bank`, `hod.sound` | had |
+  | Mastery | `hod.add_mastery(p, "subweapon", index, n)` | had |
+  | Online | every machine runs the cast (and now `cast_fire`); hits only where `p.is_local` | had |
+  | Time Slow, Shadow Dance (buffs, no actor) | `hod.modifier{stat = "speed"}`, `hod.motion_map`, `hod.weapon_clip`, `hurt` `{cancel = true}`, `hod.body_history` + `hod.body_sprite` | had (Dana's own mapping) |
+  | `hod.claim_skill{kind = "subweapon"}` | a cast-kind name | **small gap**: claim took only 1-11, every other skill call names too; now both |
+
+  Not needed: `hod.spawn_actor` (§5.6, never built). A Lua table drawn with `hod.draw` and hitting with `hod.strike`
+  is what Nathan's DSS pool and the Familiars already do; a game object would add nothing a sub-weapon uses.
+
+- **`cast_fire` (player, kind, index, level, x, y, dir)**, a notification. When a cast answered "handled" (a claim
+  or a `cast` handler) reaches the skill-factory call its launcher makes (8246FB18, the call the factory hook skips
+  for it: features.h `behaviour_factory`), the engine queues `cast_fire` to that player's drain. `kind` / `index` the
+  launcher's (+0x8C, +0x88: the cast event's numbers), `level` 0-based (launcher +0x94 - 1, the factory's r9), `x`,
+  `y` the launcher's point (+0x48, +0x4C: 82448730's point for the player, with the y shift the launcher applies while the player component's state is 16), `dir`
+  1 or -1 (+0x58). Every machine that ran the cast gets it (a remote player's copy too: its replay makes the same
+  launcher). None when the launcher went before firing (the cast was cut short), for a native cast (its object's own
+  `spawn` event is there), for a point that isn't finite, or for an object the engine has no handle for. Filter `kind`
+  (1-11 or a name) and `index`, as `cast`; no `miss=` (not blocking). Class DC_NOTE; a notice of an ended stage is not
+  delivered. WASM `v(iiiiFFi)`. Deferred notices now carry up to 7 arguments (`kDeferArgs` 5 → 7).
+  The native object is already skipped when the notice is queued: a notice that never arrives (the stage ends
+  first, a full queue, a lock busy past the stage) means that throw makes nothing. Rare; no retry.
+  Every player cast goes through this launcher: the factory's other callers are enemy casts (82252A68) and held items
+  (824501D0 / 824504F0), which the `cast` event doesn't cover either.
+- **Worked example:** `examples/lua/thrown_subweapon/` (main.lua + README.md): a spinning star from PAGE2 thrown at
+  `cast_fire`, hits once per enemy, bursts (PAGE2 40-43) on a wall, a floor, its first hit or after 1 s; the README
+  has the manifest pieces and how each of Rusty's four maps onto the calls.
+- Tests: `work/behaviour_dev/test_bh_castfire.cpp` (24: delivery at the drain, the arguments, the filter, nothing for
+  a NaN point / unknown object / a mod that is off / an ended stage, WASM signature and arguments, the claim's kind
+  names, the example script loaded and run 70 updates); `run_all.ps1` suite `castfire`.
+- **Game checks owed** (need the user's OK; none run): R9-1 boot check of a proxy with the change; R9-2 a host
+  character's handled sub-weapon: `cast_fire` arrives once per throw, at the throw frame, `x`, `y` at her hand, `dir`
+  her facing; R9-3 the throw cut short by a hit before the frame: no `cast_fire`; R9-4 what state 16 is (a
+  crouch?) and its throw point; R9-5 two machines: the remote copy's `cast_fire` and the blade drawn on both, hits only
+  from the thrower's machine; R9-6 the example's blade: terrain stops, one hit per enemy, mastery rises.
+
+# Equipment moves: `air_jumps`, `backdash` and `kick` modifiers (equip-move session, 2026-12-03; Dana's equip/de-equip question; Opus; built)
+
+Dana asked how equipment scripts can change the jump, the dive kick and the backdash (move speed and a slide already
+work). What the API had: `stat = "jump"` (v0.25: the take-off velocity of the ground and air jump). Missing: the
+number of air jumps of an ordinary (base-game) character (only a host character had `move.air_jumps_max`), the
+backdash and the dive kick (both use constants of their own: `speed` and `jump` scale neither). The user (through the
+coordinator): extending the API is expected. Three new `hod.modifier` stats, all generic (no character named), all
+the game's own values or fields:
+
+- **`stat = "air_jumps"`** (WASM `modifier` stat **11**): the air jumps p gets before landing. The chain starts from
+  the module's native count (the charhost template's `aj_native`: 1 in all 12); the result is rounded and held at
+  0..`aj_max` (3). `add = 1` gives a triple jump, `scale = 0` (or `at_most = 0`) none.
+- **`stat = "backdash"`** (WASM stat **12**): the ground backdash's speed in percent of stock (100 in; `scale = 1.5`
+  is 1.5x; distance follows the speed). The air move on the backdash button (Richter's 39) is not covered.
+- **`stat = "kick"`** (WASM stat **13**): the dive kick's speed in percent (both axes scaled, so its angle stays),
+  k = result / 100 held at 0.1-4 (a kick never stops in the air). The bounce after a hit and the landing are unchanged.
+  Who may kick: `can_kick` (the next section).
+`source`, `weapon` are refused as for the other stats. Like speed and jump: every machine, every player's copy.
+
+**How (features.h `behaviour_move_before/after`, around the module update 82447D40, bh_move.h):**
+- **air_jumps:** the engine counts the enters of the air-jump state (template `aj_state`, 12) since the last reset
+  state (`aj_reset`, landings 17/18), the counter a host character's `move.air_jumps_max` already uses (charhost.h
+  `charhost_after`). After an enter while the count is below n it writes the air-jump byte ctrl+598 = 0 (one more
+  allowed); for n = 0 it writes 1 on the enter of a take-off state (`aj_takeoff`, 11/15). An enter is a state number
+  change since the player's last update or its time going back inside this one (re-entering 12 from 12 counts). A
+  record unseen for 1 s starts again from 0 (a new stage; a pause in mid-air longer than that gives the count back:
+  minor). The game's own rules stay: landing stores 0, and in water TryDoubleJump allows a jump whatever the byte
+  holds. Players: a base-game character whose ctrl vtable and module match a charhost template (vtable at the
+  template's rva in a 64 KB-aligned module, state-object constructor and TryHurt fingerprints, `charhost.h
+  base_template`). A host character's seat (ids 12-15, or a player charhost knows) is left alone; an unknown module:
+  nothing.
+- **backdash:** every module's ground backdash (state 6) computes its speed and slow-down from
+  `((body+400 * 0.01 + 1) * body+316) * its own constants`, in its enter and again in its update (Simon 835B8710 /
+  835B8848, the same 0.01 constant as the walk's). Scan 2026-12-03 of the 12 modules' generated code: +400 is read only
+  by that enter/update pair in each module (reached from state 6 directly or through the character's own wrapper:
+  Soma's update, Charlotte's update, both of Shanoa's) and stored only by the body constructor's zeroing. So +400 is a
+  free percent field like the walk's +388: before the update the engine writes +400 so the percent is the chain's
+  result (input 100 + +400, clamped 0-1000 %) and puts the old value back after (unless the game changed it).
+- **kick:** the dive kick (state 22, air mode ctrl+308 = 3) sets vx (+-260, or the stick's share) and vy (+450) once
+  in its enter, with gravity and acceleration 0, and keeps them until a hit (the bounce, -300) or the landing (Simon
+  835B98A8 / 835B9AC0; Soma, Jonathan, Charlotte in `CHARLOTTE_DIVE_KICK.md`). After the update that entered state 22
+  (number changed, or its time went back) with air mode 3 and vy > 0, vx and vy become k times themselves (the
+  enter frame's own step at the old speed is not redone: (k - 1) x 7.5 px at most at 60 fps).
+- **The fall cap (FAIL EM7, runner 23, 2026-12-03; fixed after):** every module's shared body step (Simon 835B5B20)
+  moves the body by the old vy (+332 += vy x dt), then stores vy + ay x dt and, above the module's cap (Simon
+  835A1D98 = **480.0**), stores 480 and ay 0. vx has no cap. So a kick scaled past 480 (k > 1.067) kept its speed for
+  one frame, then fell at 480. The engine keeps w = k x the entered vy per player and, after every later update of the
+  same kick (still state 22, air mode 3), writes w back when the game left 0 < vy < w (`bh_move.h`
+  `move_kick_follow`); vy <= 0 (the bounce), leaving the kick, or the modifier gone ends it. Each frame then moves at
+  w (the step uses the vy we wrote). The shared cap is never changed (it is every fall's cap).
+- Tests: `test_bh_rules` (each parse and chain, rounding and holds, the air-jump counter for 0, 2 and 3 and the
+  landing reset, the +400 field value, kick's k; no `source`). Proxy compile: `check_proxy.ps1`.
+- **Game checks owed** (need the user's OK; none run): EM1 boot check; EM2 Soma (or Simon) with `air_jumps add = 1`:
+  three jumps before landing, then again after landing; EM3 `air_jumps scale = 0`: no air jump after the ground jump
+  or off a ledge, but still in water (the game's rule); EM4 withdraw mid-air: the native count from the next landing;
+  EM5 Charlotte with the triple-jump mod on and `air_jumps add = 1` (both free the byte: note what happens); EM6
+  `backdash scale = 1.5` on Simon, Soma, Charlotte, Shanoa: distance about 1.5x (log body+336 per frame), the walk
+  unchanged; EM7 `kick scale = 1.5` on Soma and Jonathan: the dive 1.5x as fast at the same angle (straight and
+  diagonal), the bounce on a hit unchanged; EM8 two machines: a remote copy's extra jumps, backdash and kick look the
+  same.
+
+# Equipment moves 2: `can_kick` and `air_backdash` (equip-move session, 2026-12-03; the user: "letting other characters kick, and a backdash in the air"; Opus; built)
+
+Two more `hod.modifier` stats, generic (no character named), the game's own code and values:
+
+- **`stat = "can_kick"`** (WASM stat **14**): may p dive kick. The chain starts from the character's own answer, 1
+  or 0; a result of 0.5 or more lets p kick. `add = 1` lets Charlotte or Yoko kick, `scale = 0` stops any character.
+- **`stat = "air_backdash"`** (WASM stat **15**): the backdashes p gets in the air before landing. The chain starts
+  from 0; the result is rounded and held at 0-3. Each one is the ground backdash's push (with the `backdash` percent).
+
+**Engine facts (scan 2026-12-03 of the 12 modules' generated code and images):**
+- Every module has TryJumpKick (Simon 835BCF00, Soma 830AB978, ... Yoko 8340D008), called from four or five air
+  states: ctrl vtable entry 150 (vt+0x258) answers whether the character may kick, then ctrl+598 != 0 (after the
+  double jump), Down held, ctrl+724 == 0, !vt[42], setState(22). Entry 150 is a `li r3,N; blr`: **N = 1 in ten
+  modules, 0 in Charlotte's and Yoko's.** So ten characters already kick; Charlotte and Yoko have the code but answer 0.
+- Kick art: motions 45/46 (straight, diagonal). Charlotte's still hold Jonathan's 30/29 (no attack box in her sprite:
+  the kick moves but doesn't hit or bounce); the Mod Loader's `charlotte-jump-kick` gives her frames and switches her
+  answer to 1 for everyone. Yoko's hold her own 22/21 (not checked for an attack box).
+- The backdash button is bit 0x200 of the input object's pressed word (+4) in all 12 (TryBackdash, Simon 835BD018:
+  !vt[42], setState(6)); Richter also starts his own state 39 with it.
+- The ground backdash's enter stores vx = -3 x base and ax = 9 x base on its state object (base =
+  (body+400 x 0.01 + 1) x body+316; -3 and 9 in all 12), and its first update copies both to the body (+336, +344),
+  negated when ctrl vtable entry 162 (ctrl+592 in all 12, the facing) answers 1, not at all above 1. The air states'
+  drift (Simon 835BC9A0) leaves the stick alone while ax != 0 and runs the backdash's own slow-down (835BC928: vx +=
+  ax dt, both 0 once vx crosses 0); the fall enter keeps vx/ax (a jump out of a backdash carries on natively).
+
+**How (features.h, bh_move.h):**
+- **can_kick:** for a base-game player with a live can_kick modifier, the before-update hook points the module's
+  entry-150 word at a thunk (`behaviour/can_kick`; hubcore::wr_image, as the `held` rules' setState word) when it
+  holds a stock `li r3,0|1; blr`, remembers N, and stores the player's answer (the chain from N) by ctrl. The module is
+  shared by every player of that character, so the thunk answers per ctrl: the stored answer (kept 0.5 s, refreshed
+  each update; removed at once when the modifier goes) or N. The word stays on the thunk (it answers N with nothing
+  live); a module loaded again holds its stock word and is pointed again. A word that isn't stock (another mod's
+  function) is left alone and logged: can_kick does nothing for that character. Charlotte with `charlotte-jump-kick`
+  on: her word holds the mod's `return 1`, a stock shape, so her N is 1 (`scale = 0` stops her).
+- **air_backdash:** after the module update, for a base-game local player (ctrl+556 = 1) in air mode 2 (rising) or 3
+  (falling; FAIL EM13, runner 24: Simon's jump is mode 2 in states 11/14 and 3 in 16, so a mode-2-only check missed
+  every press while falling) whose update neither left nor re-entered its state (a native use of the button,
+  Richter's 39, wins), not in the dive kick (state 22, also mode 3 with +608 = 6), not attacking (+608 = 6, as the
+  kick's callers check), out of water (+724 = 0), not in a hurt or the death state (template lists), on a press of
+  0x200 while the count since the last time on the ground (air mode 0/1) is below n: body vx and ax get the ground
+  backdash's values (facing from ctrl+592; the backdash percent the `backdash` stat set for this update). The player
+  keeps the air state and its animation; gravity goes on. Remote copies: their owner's position.
+- Host characters (seats 12-15) are left alone by both (their own states and rules).
+- Tests: `test_bh_rules` (parse, chains, the 0.5 threshold, scale 0, the push values for both facings and +400, the
+  per-landing count, an unknown stat still raising). Proxy compile: `check_proxy.ps1`.
+- **Game checks owed** (need the user's OK; none run): EM9 boot check, the `can_kick` install log line;
+  EM10 Yoko and plain Charlotte with `can_kick add = 1`: the dive after a double jump with Down + Jump (note the
+  animation; no hit expected without kick frames); EM11 Charlotte with `charlotte-jump-kick` and a second player's
+  Charlotte with `can_kick scale = 0`: only the first kicks; EM12 Soma `can_kick scale = 0`: no kick, the double jump
+  still works; EM13 Simon and Richter with `air_backdash add = 1`: one push back per jump, rising or falling (state 16:
+  its update 835B7E00 runs the drift 835BC9A0 through 835B7A58), none in the dive kick (Richter's own air move still
+  his), the push ends as the ground backdash's, a second press does nothing until landing, the walk and the ground
+  backdash unchanged, a landing mid-push leaves no drift (body+344 back to 0, as after a jump out of a ground
+  backdash); EM14 `air_backdash` with `backdash scale = 1.5`: a 1.5x push; EM15 two machines: the remote copy
+  follows.
+
+# Debug view: `hod.key`, `hod.collision_boxes`, `hod.cells`, `hod.cell_runs`, `hod.cell_mask` (2026-12-03, Opus; built, not tried in game)
+
+Generic calls for mods and tools that show what the game is doing (the built-in Hitbox overlay is the first user).
+Design and the reasons: `docs/research/HITBOX_OVERLAY_DESIGN.md` §2. Code: `behaviour/bh_debugview.h` (Lua calls),
+`behaviour/bh_colview.h` (the capture table), `tools/hodproxy/colview.h` (two hook rows inside the collision lock,
+order 96, at 823C4C40 and 823C5098, installed only when a mod's Lua names `collision_boxes` or its WASM imports it; the
+shape-mask bridge). WASM imports with the same meaning (Lua/WASM parity, user 2026-12-03; buffers are the caller's, as
+the other imports; the same costs; an unknown key or a buffer outside the memory traps):
+`key(name, len) -> i32` (1 held, 0 not); `collision_boxes(dst, max) -> i32` (≤1024 boxes, 20 f64 each: kind 1 rect /
+2 circle / 3 quad, x0, y0, x1, y1, cx, cy, r, flags, list, query 0/1, owner 0 other / 1 player / 2 enemy, then the
+quad's 8 numbers or zeros); `cells(x0, y0, x1, y1, dst, max, rect) -> i32` (one byte per cell, row-major, ≤ max ≤16384
+cells, the bottom rows cut; rect i32[4] = cx, cy, w, h; the count, -1 for nil);
+`cell_runs(x0, y0, x1, y1, classes, dst, max) -> i32` (classes 256 bytes; dst i32[4] per run: cx, cy, n, code; ≤ max
+≤4096; the count, -1 for nil); `cell_mask(x, y, rows) -> i32` (0 nil, else kind + 1 (1 solid, 2 platform, 3 hazard,
+4 hazard-platform) | 0x100 for water; rows i32[16], the top row first). `ceiling_push(x, y) -> f64` (NaN for nil, as
+`floor_push`) joins them, the last Lua-only terrain call.
+
+- **`hod.key(name) -> bool`**: held now (a key: or tapped since the last read, so a tap shorter than a frame counts once; best effort, as GetAsyncKeyState's low bit is shared by every reader in the process) and the game window in front (the foreground window's process is the game's).
+  Keys by name (F1-F24, letters, digits, NUM0-9, SHIFT, CTRL, ALT, SPACE, TAB, ENTER, ESC, BACKSPACE, INSERT, DELETE,
+  HOME, END, PAGEUP, PAGEDOWN, arrows) and XInput pad buttons (PAD_A ... PAD_RS, any of pads 0-3). User32 and XInput
+  are found at the first call (no link change, no hook). The script does its own edge detection.
+- **`hod.collision_boxes() -> array`**: the last complete frame's registrations and queries (≤1024; one shape seen
+  twice in a frame keeps its last place): kind, bounds, centre, `r` (circle), `quad` (8 numbers), the raw `flags`,
+  `list` (the request's byte +8), `query`, `owner` ("player" / "enemy" / "other" from the owner's object +8 bits 0x2 /
+  0x4). A call arms the capture for 0.5 s; unarmed, the rows cost one atomic load. Records are copied from the shape
+  (no game call) under a leaf SRW lock; the buffers flip on the engine's frame number.
+- **`hod.cells(x0, y0, x1, y1)`** and **`hod.cell_runs(x0, y0, x1, y1, classes)`**: the cell read's codes over an area
+  (≤16384 cells), raw or merged natively into row runs by the script's 256-byte class string (0 out, 1-127 merge,
+  128-255 per cell; ≤4096 runs), so no script loops over cells.
+- **`hod.cell_mask(x, y)`**: a `collision_shapes` cell's kind, water and 16 row masks from the stage's published
+  shape table (`Shape::mode`); nil for stock cells.
+
+Tests: `work/behaviour_dev/test_bh_game_debugview.inc` (suite `game`: the table, key names, runs, the Lua calls, the
+Hitbox overlay script on the mock map); `work/behaviour_dev/test_bh_parity.cpp` (`build_parity.cmd`; the WASM imports
+through a real module on a mocked stage, 27 checks, the same on the compiled tier with `run_aot.sh parity`).
+**Owed (game, runner):** boot check; the overlay's checks (design §4); a WASM module's debug-view calls.
+
+# Lua/WASM parity: the host-character, enemy and shot calls and events (2026-12-03, Opus; built, not tried in game)
+
+The user: "All calls should be available in both lua and wasm". After the debug view (above), the calls that were
+Lua-only become WASM imports with the same rules and costs (`bh_character_api.h`, `bh_game_api.h`; wasmcheck.py's
+table follows). Tables become arguments; "not given" is NaN (numbers) or -1 / 0 (integers); a refusal Lua raises traps.
+
+- **Host characters:** `set(p, name, len, v) -> i32` (char_field_set: hod.set's rules; a refusal logs why and traps),
+  `character(p, dst, cap) -> len` (0 nil; copied when it fits), `grounded(p) -> i32` (1 / 0, -1 nil),
+  `native_off(p, group, len, off) -> i32` (a group the host lacks traps), `motion_map(p, pairs, n) -> i32` (n i32
+  pairs {motion id, anim}, n 0-16, n 0 = nil: all back), `mute_native_voice(p, on) -> i32`. `get_num` reads the host
+  fields as hod.get does (char_field_get). hod_state / set_state / play_motion / facing / is_replay were there.
+- **Enemies and shots:** `enemy_move(e, vx, vy)`, `enemy_kill(e)`, `enemy_boss_start(e)`,
+  `enemy_shot(e, id, category, x, y, power, attributes, marker)` (x, y NaN: the enemy's position),
+  `enemy_sprite(e, has, anim, flip, shown, palette)`, `shot_move(s, vx, vy)`, `shot_place(s, x, y)`,
+  `shot_end(s, die)`, `shot_mode(s, mode)` (0 its line's, 1 beside, 2 instead), `shot_keep(s, on)`,
+  `shot_sprite(s, has, anim, flip, shown, rotation, scale_x, scale_y)` (has: SpriteSet's bits, SS_*),
+  `spawn_shot(s, kind, id, x, y, dir, level) -> shot` (x, y NaN, dir 0, level -1: the shot's), `shot_owner(s) ->
+  handle` (get_num can't return a handle), `decl_id(h, dst, cap) -> len` (the mod's own enemy or shot line's id).
+- **Events:** WASM `on` takes `think` `v(iF)`, `dying` `i(i)` and `shot_think` `v(iF)`. ev_enemy_think /
+  ev_enemy_dying / ev_shot_think build one mod's chain from its Lua handlers (with their filter) and its WASM handlers
+  (no filter: every declaration of the mod; `decl_id` tells them apart), by (order, seq). A dying answer is -1 (none)
+  or ticks (0-1800) | 0x10000 (template beside) | 0x20000 (instead), as Lua's table.
+- **Events, stage 4:** WASM `on` also takes `spawn`, `remove`, `death`, `revive` `v(i)`, `hit` `v(iiFi)`
+  (attacker or 0, target, hp_lost, elements; no strike), `character_spawn` `v(i)`, `state_enter` / `state_exit`
+  `v(ii)` (p, state: a native number, a script state as -(index + 1)), `land` `v(i)` and `display` `v(iiii)`
+  (p, state, a, b; -1 for nil). The object events reach every WASM handler (Lua's `kind` filter has no WASM form:
+  the new import `kind(h) -> i32` answers 1 player, 2 enemy, 3 actor, 4 shot, 0 nil or gone); the character events
+  go to the mod's own character's players only (char_emit, bh_character.h; no player / character filter).
+- **Events, stage 5 (the answered ones, input, draw_body, net):** WASM `on` also takes `hurt` `v(iiFiii)` (target,
+  source or 0, amount, elements, status, by or 0), `attack` `v(ii)` (player, hit or 0), `mp_gain` `v(iFi)` (player,
+  amount, source), `mastery` `v(iiii)` (player, kind, index, points), `input` `v(iiii)` (player, held, pressed,
+  released) and `draw_body` `v(iii)` (player, frame, palette; only in hod_init, a lossy notice at the player's drain as
+  Lua's). A WASM handler answers with the new import `answer(key, len, f64) -> i32`, one call per field of Lua's answer
+  table: hurt `amount`, `cancel`, `strip_status` (a mask), `absorb` (the target's declaring mod only, else 0); attack
+  `add_elements` (a mask), `scale` (0-1000, each call multiplies), `cancel`; mp_gain `amount`; mastery `points`
+  (floored, 0-99999); input `buttons`, `pressed`, `released`, `consume` (pressed / released only with buttons, as Lua's;
+  the order of the calls doesn't matter). Booleans are 0 / 1. It returns 1 taken, 0 a value the event ignores (Lua
+  ignores the same ones), and traps outside such a handler or on a key the event lacks. The answers go to a copy of the
+  event's state that is taken only when the handler ends cleanly (a trap after an answer changes nothing), on the
+  ev_block chain's order with the Lua handlers (bh_events.h `BlockSpec::wasm_answer`; input: `input_answer`). Why an
+  import and not the handler's result: the answers are several fields of mixed types, and the return value is one i32 /
+  f64; the import keeps Lua's field names. Masks are numbers only (Lua also takes lists of names).
+- **net, stage 5:** the new import `net_on(name, len, fn, order) -> i32` is `hod.net.on`'s form: fn `v(ii)` (sender,
+  value) gets the mod's own messages of that name. The object queue's net event now carries the tags as a third
+  argument that only WASM's filter reads (ev_wasm_run checks the mod's tag and the handler's name tag; Lua handlers still
+  get 2 arguments). `on("net")` stays refused (as Lua's `hod.on("net:")` outside `hod.net.on`).
+- **WASM `on` refusals as Lua's** (stage 5): state_enter / state_exit need a host character in the mod, think / dying
+  a declared enemy, shot_think a declared shot.
+
+Not given to WASM, on purpose: `hod.vars` (Lua-side storage per handle: a module keeps its own in linear memory);
+`hod.clamp`, `hod.lerp`, `hod.dist`, `hod.dump` (language helpers); `get`, `assert`, `send`, `bytes`, `suppress`
+have their WASM forms under other names (`get_num`, `debug_assert`, `net_send`, `bytes_len` / `bytes_read`,
+`input_suppress`). Not in WASM because the engine never emits them (for Lua either; `hod.on` takes the names):
+`subweapon_cost` and `character_off`. They join WASM when their hooks exist.
+
+Tests: `work/behaviour_dev/test_bh_char.cpp` (the host calls from `wasm_test/charmod.c`, 166 checks with the rest),
+`test_bh_game_enemy_w.inc` in `test_bh_game.cpp` (`wasm_test/enemyw.c` on the enemy mocks); stage 4: the character
+events in `test_bh_char.cpp` (170 checks), the object events in `test_bh_events.cpp` `test_wasm_objects`
+(`wasm_test/objmod.c`, 176 with the rest); stage 5: `test_bh_events_answers.inc` (`wasm_test/ansmod.c`: every answer
+key, input's order, draw_body's drain, net_on's tags, a trap after an answer; 202 checks with the rest, the same on the
+compiled tier). In-game proof mods: `behaviour/proof/proof-wasm-parity` (`wasm-parity`: the debug view, the object and
+answered events, input, draw_body; `wasm-host`: the host-character calls and events; `wasm-enemy`: a declared Bat
+clone and shot clone's think, enemy_move, enemy_shot, dying and shot_think, shipped as the test mod
+`tools/make_test_wasm_enemy_mod.py` writes), which also load on the mocks (`test_wasm_parity_proof`,
+`test_wasm_host_proof`, `test_wasm_enemy_proof`). **Owed (game, runner):** the three proof mods' lines (their
+README); net delivery (two machines).
+
+# Equipment effects: an overview, and the body tint (equipment-effects session, 2026-12-03; the user: "can our custom equipment have many different types of special effects?"; Opus; built)
+
+**Answer: yes.** A mod's own item (`item_slots`, kind `armor` or `weapon`) does nothing by itself beyond its row's
+own numbers; its special effects are a behaviour script that sees the item worn (`hod.get(p, "equip.<0-14>")` is the
+item id in that slot) and turns effects on and off. What such a script can do today:
+
+| Kind of effect | How | Notes |
+| --- | --- | --- |
+| Stats | `hod.modifier{player, stat = "str" \| "int" \| "def" \| "lck" \| "atk", add, scale}` | one per stat: lowering "all stats" is one modifier each (the Prismatic Plodders example) |
+| MP | `stat = "mp_regen"`, `"mp_gain"` (by source); the `mp_gain` and `subweapon_cost` events | no `subweapon_cost` modifier stat: the event only |
+| Movement | `stat = "speed"`, `"jump"`, `"attack_speed"`, `"backdash"`, `"kick"`, `"air_jumps"`, `"can_kick"`, `"air_backdash"` | percent of stock, or a count; "Equipment moves" 1 and 2 |
+| Damage taken | `hod.damage_rule{target = p, when = {elements, status}, cancel \| scale \| set, strip_status}`; the `hurt` answer `{amount, cancel, strip_status}` | resistances, immunities, status protection; healing on an element is a `hurt` handler with `cancel` + `hod.heal` (the answer's `absorb` is for a mod's own enemies only) |
+| Damage dealt | `hod.attack_rule{player, add_elements, hits, seconds}`; the `attack` answer `{add_elements, scale, cancel}` | elemental weapons, damage scaling |
+| On hit / on hurt | `hit` event (attacker, target, hp lost, elements), `hurt` with `by` | life steal (`hod.heal`), mastery (`hod.add_mastery`), MP on hit (`hod.restore_mp`) |
+| Status | `hod.has_status`, `hod.cure_status` (poison, curse, stone) | no "add status to the wearer" call |
+| Own attacks and objects | `hod.strike`, `hod.spawn_shot`, `hod.cast_skill`, `hod.solid_box` | auras, retaliation, platforms |
+| Looks | `hod.draw` (sprites before / after the body, tint, additive), `hod.body_override` (frame map, palette row, `palette_of`, hide, **`tint`**: below), `hod.draw_quads` | glows, trails, recolours |
+| Sound | `hod.sound`, `hod.sound_bank`, `hod.mute_native_voice` | |
+| Timing | `hod.after`, `hod.every`, `tick`, `after_update` | pulses, cooldowns |
+
+**Limits** (the pattern in "Equipment moves" §1 handles both): the `equip` event fires only for a change (an item worn
+when a stage starts sends nothing), and modifiers, rules and body overrides made after the mod's load are stage rules,
+dropped when the stage clears. A script checks what is worn in `after_update`, forgets its handles at `stage_start`,
+and withdraws exactly its own handles when the item comes off.
+
+**The gap filled here: a colour on the wearer's body.** Before this, a script could swap the body's palette row (a
+row the character's `.col` has) or draw extra sprites, but not tint the body itself.
+
+- **`tint`** in `hod.body_override(p, {..., tint = 0xRRGGBB})`, or `tint = {c1, ..., cN, period = seconds}` (1-8
+  colours `0x000000`-`0xFFFFFF`, `period` 0.1-60 s, default 1): the body is drawn multiplied by that colour; with 2 or
+  more colours the engine blends from each to the next and back to the first over `period` (a pulse, a rainbow),
+  timed by the PC's clock, with no call per frame. White (0xFFFFFF) is the body as the game draws it. A bad colour,
+  count or period raises.
+- How: the body's own draw call (823D2648, `features.h` `behaviour_frame_draw`) takes the vertex colour in r8 as
+  0xRRGGBBAA (the same argument `hod.draw`'s `tint` sets on its copies, `bh_art.h` `copy_draw`); the engine multiplies
+  each of R, G, B by the tint's channel (`/ 255`, rounded) and keeps the game's alpha, so the game's own colour
+  changes (a hurt flash, a fade) still show through. Every frame of the body, mapped or not; with `palette_of` too.
+- It belongs to the body override: one per player per mod, the first mod in load order with one wins (v0.7 A), and
+  `hod.body_override(p)` (no options) clears it with the rest. A stage rule like the others.
+- WASM: `body_override_tint(body_override_palette's arguments, i32* colours, i32 ncolours, f64 period) -> i32`
+  (`"i(iii*i*i*iF)"`); ncolours 0 = no tint; a colour past 0xFFFFFF or ncolours past 8 traps, and so does a period outside 0.1-60 with 2 or more colours.
+- Code: `bh_rules.h` (BodyOverride `tint`, `body_tint_at`, `body_tint_apply`), `bh_rules_api.h` (the Lua option, the
+  import), `bh_events.h` (`ev_body_override` / `ev_draw_body` give the tint), `bh_api.h` (the import), `features.h`
+  (`behaviour_frame_draw`), `tools/hodlib/wasmcheck.py`. Tests: test_bh_rules (Lua and WASM, `wasm_test/rulemod.c`).
+- **Owed in game:** the boot check of a proxy with it, then the Prismatic Plodders example
+  (`examples/silly_soma_item`) on Soma: the pulse shows, the jump is about half as high, the stats drop by 1 on the
+  status screen, all back when the boots come off, still on after a stage change.

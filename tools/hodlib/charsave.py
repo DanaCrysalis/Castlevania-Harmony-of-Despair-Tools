@@ -49,6 +49,14 @@ SOMA = 1
 KIND = charseats.KIND
 NATHAN_MOD = "bdfa65ec-5776-56e0-aff3-5faf57048e5b"   # (make_hodmods.BUILTIN_UUIDS["nathan"]; test_charsave checks it)
 ROWS_FILE = "character_rows.bin"
+INVENTORY = 0x03E8                # (u8 per item: high nibble copies, low nibble flags; 0x13 = 1 copy, owned)
+INVENTORY_COUNT = 8331
+INITIALISED = 0x2628              # (u8 per id: 1 once the game gave the character its def's equipment)
+# Start items a seat that played before them gets once (grant_hook): {character uuid: [(equipment word, item id)]}.
+# The host Nathan (make_hodmods BUILTIN_UUIDS "character/nathan-host") got Card Swap (his package's utility row, weapon
+# 0x96 = item 0xC9) in word 1 in nathan v9 (Dana's request 2026-12-01); a fresh seat takes it from his def.
+NATHAN_HOST = "a7d99a26-f2e1-4c2b-b4da-0ab2b0cb0676"
+START_GRANTS = {NATHAN_HOST: [(1, 0xC9)]}
 FALLBACK = "_characters"          # <root>\hodmods\_characters\<XUID>\: rows of a character whose mod isn't known
 MAGIC, FORMAT = b"HODCROWS", 1
 HEAD = struct.Struct(">8sIII")
@@ -326,3 +334,31 @@ def _note(seat, a, b, name, restored):
         return "%s is off this start: its progress (id %d) is kept in its mod's save folder" % (name(a), seat)
     return "%s plays as id %d this start (%s)" % (name(b), seat, "progress restored" if restored else "new")
 
+
+# ------------------------------------------------------------------ start items for seats that played before them
+def grant_hook(seats_now, grants=None):
+    """A saveremap hook (run after mover's): fn(data, old, after, xuid, save_path) -> [note]. For each character in
+    grants (START_GRANTS) seated this start (seats_now: {character uuid: seat}) whose seat already has its equipment
+    (the initialised byte is 1: a fresh seat gets the def's start items from the game), each (word, item) whose
+    equipment word is 0 and whose item has no copies is granted: one copy owned (its flags kept, 0x13 set) and put in
+    that word. Once owned it is never granted again (no marker: an unequipped one stays unequipped)."""
+    grants = START_GRANTS if grants is None else grants
+    seated = {identity.parse(u): s for u, s in (seats_now or {}).items()}
+
+    def fn(data, old, after, xuid, save_path):
+        notes = []
+        for u, items in grants.items():
+            seat = seated.get(identity.parse(u))
+            if seat not in SEATS or data[INITIALISED + seat - 1] != 1:
+                continue
+            for word, item in items:
+                at = FIELDS[0][0] + (seat - 1) * FIELDS[0][1] + 4 * word
+                if not 0 <= item < INVENTORY_COUNT or struct.unpack_from(">I", data, at)[0] != 0 or \
+                        data[INVENTORY + item] >> 4:
+                    continue
+                data[INVENTORY + item] = (data[INVENTORY + item] & 0x0F) | 0x13
+                struct.pack_into(">I", data, at, item)
+                notes.append("id %d got its start item 0x%X (equipment word %d), new since its last start" % (
+                    seat, item, word))
+        return notes
+    return fn

@@ -9,6 +9,17 @@
 //     or past 16 cues this frame for the mod.
 // WASM: sound_bank(xsb ptr, n, xwb ptr, n) -> i32 1 / 0 (only in hod_init; a bad path traps), sound(cue ptr, n, f64 x,
 //   f64 y) -> i32 1 played, 0 not (a bad cue name traps).
+//   hod.music(cue) -> true / false / nil (music zones, 2026-12-02; docs/research/MUSIC_SWITCH.md): this machine's music
+//     switches to the track whose cue is `cue` (any track the game has: a stage's, a boss's, a music pack's), with the
+//     game's own switch 82599F08 (the old cue fades out, the new track's bank loads, its cue plays). true: switching,
+//     or that track is already playing (then nothing happens: no restart); false: the game has no track of that name;
+//     nil: not now (the stage's music hasn't begun, a jingle plays, a switch is still under way, outside a hook that
+//     runs game code on this worker, or past 4 calls this frame for the mod): ask again later. Each machine plays its
+//     own music: a call changes only this machine's.
+//   hod.music_now() -> cue or nil: the track playing (or being switched to) on this machine.
+//   hod.stage() -> name or nil: the stage running (e.g. "stage31_99"), nil between stages.
+// WASM: music(cue ptr, n) -> i32 1 / 0 / -1 (as true / false / nil; a bad cue name traps); music_now(dst, cap) and
+//   stage(dst, cap) -> i32 the name's length (0 none; written only when it fits cap).
 #pragma once
 // (included by bh_api.h inside namespace bh)
 
@@ -115,3 +126,56 @@ m3ApiRawFunction(wapi_sound) {
   if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
   m3ApiReturn(sound_now(*((WasmMod*)m3_GetUserData(runtime))->mod, cue, (size_t)n, x, y) ? 1 : 0);
 }
+
+// ---- hod.music, hod.music_now, hod.stage (music zones)
+static const int kMusicPerFrame = 4;
+static int music_now_call(Mod& m, const char* cue, size_t n) {   // 1 / 0 / -1 as GameBridge::music
+  uint32_t f = g_frame_no.load(std::memory_order_relaxed);
+  if (m.music_frame != f) m.music_frame = f, m.music_n = 0;
+  if (m.music_n >= kMusicPerFrame) return -1;
+  char c[kCueMax + 1];
+  memcpy(c, cue, n);
+  c[n] = 0;
+  int r = game_music(c);
+  if (r > -2) m.music_n++;   // (a call made, whatever it answered)
+  return r < 0 ? -1 : r;
+}
+static int api_music(lua_State* L) {
+  size_t n = 0;
+  const char* cue = luaL_checklstring(L, 1, &n);
+  if (!sound_name_ok(cue, n, kCueMax)) return luaL_error(L, "hod.music: the cue must be [A-Za-z0-9_], 1-63 characters");
+  lm_charge(L, kGameCallCost);
+  int r = music_now_call(*lm_of(L)->mod, cue, n);
+  if (r < 0) lua_pushnil(L);
+  else lua_pushboolean(L, r == 1);
+  return 1;
+}
+static int api_music_now(lua_State* L) {
+  lm_charge(L, kGetCost);
+  char c[kCueMax + 1];
+  if (game_music_now(c, sizeof c)) lua_pushstring(L, c);
+  else lua_pushnil(L);
+  return 1;
+}
+static int api_stage(lua_State* L) {
+  lm_charge(L, kGetCost);
+  char c[64];
+  if (game_stage_name(c, sizeof c)) lua_pushstring(L, c);
+  else lua_pushnil(L);
+  return 1;
+}
+m3ApiRawFunction(wapi_music) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArgMem(const char*, cue);
+  m3ApiGetArg(int32_t, n);
+  if (n < 0 || n > kCueMax) m3ApiTrap("hod.music: the cue must be [A-Za-z0-9_], 1-63 characters");
+  m3ApiCheckMem(cue, (size_t)n);
+  if (!sound_name_ok(cue, (size_t)n, kCueMax)) m3ApiTrap("hod.music: the cue must be [A-Za-z0-9_], 1-63 characters");
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  m3ApiReturn(music_now_call(*((WasmMod*)m3_GetUserData(runtime))->mod, cue, (size_t)n));
+}
+// (music_now / stage: the name's length; written into dst only when it fits cap)
+#define BH_NAME_OUT(what, fn)                                         m3ApiReturnType(int32_t);                                           m3ApiGetArgMem(char*, dst);                                         m3ApiGetArg(int32_t, cap);                                          if (cap < 0) m3ApiTrap(what ": negative buffer length");            m3ApiCheckMem(dst, (size_t)cap);                                    if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));    char c[64];                                                         if (!fn(c, sizeof c)) m3ApiReturn(0);                               size_t len = strlen(c);                                             if (len <= (size_t)cap) memcpy(dst, c, len);                        m3ApiReturn((int32_t)len)
+m3ApiRawFunction(wapi_music_now) { BH_NAME_OUT("hod.music_now", game_music_now); }
+m3ApiRawFunction(wapi_stage) { BH_NAME_OUT("hod.stage", game_stage_name); }
+#undef BH_NAME_OUT

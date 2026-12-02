@@ -23,7 +23,7 @@ sys.path.insert(0, TOOLS)
 from hodlib import cotmkit, customenemies, hodmod, moduleclone as mc, resrecipes  # noqa: E402
 
 FAILS = []
-BUILT = os.path.join(TOOLS, "modloader", "mods", "cotm-enemies.hodmod")
+BUILT = os.path.join(TOOLS, "dana_mods", "cotm-enemies.hodmod")
 
 
 def check(cond, what):

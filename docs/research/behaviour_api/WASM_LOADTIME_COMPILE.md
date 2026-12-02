@@ -632,3 +632,509 @@ The next release ships C2 + C3 (scripts ready; no release built, no version bump
   on wasm3". The proxy without `HOD_WASM_AOT_DIR` runs wasm3 only.
 - **Still to confirm with a full build:** `build_exe.py` + `make_package.py` end to end (the frozen exe's `_ROOT` is
   `HoD Editor Files`, so `tools\bin\wamr` resolves as in the checkout), and the release proxy's boot check in game.
+
+## 13. The manifest `compile` key built; C4 blocked on Stage P and G1 (2026-12-02, Opus, proxy writer)
+
+**The `compile` key (§3.1 step 2, §7.1), built:**
+- **Manifest:** a `behaviour.scripts` entry with `"wasm"` may say `"compile": "auto"` (the default) or `"never"`.
+  Anything else, or the key on a Lua script, is refused when the mod is read (`behaviourmod.parse_block`, so
+  `hodtools check` and install say it). `HODMOD_REFERENCE_FOR_AI.md` (the `scripts` row) documents it.
+- **behaviour.txt:** each `"never"` script gets a `nocompile <script id>` line after the script lines
+  (`behaviourmod.manifest_text`; the lines count toward the 4096 bytes, so 16 long never-ids at every other limit are
+  refused at check time, like any other overflow).
+- **Proxy (`bh_loader.h`):** `nocompile <id>` must name a `wasm` line above it (else the mod is refused: "nocompile: no
+  wasm line above names it"; twice is harmless). `wm_load(..., aot=false)` skips `wm_aot_attach`, so the script stays
+  on wasm3 **whatever the cache holds**, and logs once "AOT: compile never (its manifest): runs on wasm3". This side is
+  needed because the proxy finds an `.aot` by the content key alone: a script switched to `"never"` without a byte
+  changed, or one whose bytes another mod's `"auto"` script shares, would otherwise still load a cached `.aot`.
+- **Mod Loader (`aotcache.start_scripts`):** reads the same `nocompile` lines from each mod folder's behaviour.txt
+  and leaves those scripts out of prep and compile (no work, no `aotcache.txt` line). A start whose only WASM scripts
+  are `"never"` sets no `HOD_WASM_AOT_DIR`.
+- **Compatibility:** an older proxy refuses a mod with a `nocompile` line ("unknown line"). The proxy and the Mod Loader
+  ship together; no mod in the checkout uses the key.
+- **Offline:** `test_behaviourmod.py` (`compile_key`: parse, the line, refusals, the 4 KB limit), `test_aotcache.py`
+  (a nocompile script left out; only never scripts: no folder), `test_bh_loader` (`nocompile` parse cases),
+  `test_bh_aottest` AOT build with a made `.aot` (compile never: wasm3, logged, golden result).
+- **Owed in game (user's OK, the test lock):** the boot check of the next proxy build first; then one WASM mod with
+  `"compile": "never"` beside one with `"auto"`: the log shows "compile never" for the first and "compiled tier" for the
+  second.
+
+**C4 (pure instances on the AOT tier): not built; it can't be yet.** C4 puts the pure pool (16 instances per pure
+module) on the compiled tier. But the pool doesn't exist: Stage P (P1 the pure validator profile, P2 the pool) was
+never built, and neither was G1 (the shared injection pass with the pure store check that P1/P2 need, §6). There
+are no pure kinds, no `behaviour.pure` manifest block and no call sites (P3/P4). A second reason to wait: **gas
+differs by tier today** (§10: the AOT copy counts its own injected gas, about 0.43x wasm3's for the same work), and
+the depth cap may too (§3.2). A pure function must answer the same on every machine (§4.3). With a fixed 1e6 gas cap
+and "failure → `default`, function off", a call near the cap would answer differently for a player whose script
+runs on wasm3 (no wamrc, a failed compile, `"compile": "never"`) than for one on AOT. So the pool has to run **one
+gas** on both tiers: the injected copy on wasm3 too (G1's pass, wasm3's own metering ignored for pure instances),
+before any instance goes on AOT.
+
+**Order:** G1 → P1 → P2 (the pool, wasm3) → C4 (the same pool on AOT) → P3/P4 (kinds and call sites). Doing C4 inside
+P2 costs little, so the P2 writer should build the pool tier-aware from the start:
+- **One loaded module, 16 instances:** `wasm_runtime_load` once from the `.aot` bytes (kept alive as long as the
+  module, as `aot_bytes` is today), then 16 `wasm_runtime_instantiate` + 16 `wasm_runtime_create_exec_env`. The code
+  is shared; each instance has its own memory and globals, so `__hod_gas` is per instance (read through each
+  instance's `wasm_runtime_get_export_global_inst`). Each exec_env is used by one thread at a time (the CAS claim),
+  and W2 reads the stack limits per call, so no TLS is involved.
+- **Imports:** a pure module reaches no `hod` import (P1), so none of `wm_aot_tramp`'s binding is needed. The link has
+  only the gas import, or none if the pass inlines gas as a global (as the AOT copy does now).
+- **Fallback, all or nothing:** a key/hash mismatch, a load error, or any of the 16 instantiations failing puts the
+  **whole pool** on wasm3 (one log line). Never a mixed pool: tiers may differ in speed only. Too little memory for 16
+  wasm3 instances stays a load error that fails the mod closed (§4.3). `"compile": "never"` on the script keeps its
+  pool on wasm3 too.
+- **Per call:** reset `__stack_pointer`, the gas global and the depth global, and zero the 4 KB stack region, through
+  the instance's memory base (`wasm_runtime_addr_app_to_native`) on AOT, through `m3_GetMemory` on wasm3.
+- **Tests owed with it:** P2's 32-thread x 1e6-call stress on both tiers, with results equal to a single-threaded
+  wasm3 reference; and a module near the gas cap that stops at the same call on both tiers.
+
+## 14. G1, Stage P and C4 built: pure functions on both tiers (2026-12-02, Opus, proxy writer)
+
+**G1, the shared injection pass (`bh_wasminject.h`, reference `tools/hodlib/wasminject.py`):**
+- `wasm_inject(bytes, len, pure, ...)`: normal mode (the C2 AOT copy) is unchanged byte for byte, so existing `.aot`
+  keys stay valid (0 differences over the 24 dev modules). Pure mode adds `__hod_depth` (an i32 global: +1 at each
+  function entry, `unreachable` past 64, -1 at every exit; the body is wrapped in one `block` so every exit passes
+  the decrement) and checks every store against the window `[SP_init - 4096, SP_init)` of the first defined global
+  (wasm-ld's `__stack_pointer`, exported as `__hod_sp`); a module with no such global traps on every store. A data
+  segment inside the window is refused.
+- `hodwasmprep [--pure]` runs the pass as a command (the Mod Loader's prep). The differential test
+  (`test_wasminject.py`, C side `work/behaviour_dev/test_bh_inject.cpp`): 26 dev modules plus 10,000 fuzz mutants,
+  3,545 accepted by the precheck, all 7,090 outputs byte-identical between C and Python, the same refusals, and the
+  precheck accepts every output.
+
+**P1, the pure profile (`bh_wasmpure.h` `wasm_pure_check`; Mod Loader copy `tools/hodlib/wasmpure.py`):** over the
+static call graph from the export (`call_indirect`: the whole table): the export's signature is
+its kind's, no import is reachable, no `global.set` but the stack pointer (the first defined global, a mutable i32
+whose `i32.const` start is above 0: exactly what the injection pass recognizes and the pool resets), no `memory.grow`,
+no start function, no export name with a NUL byte, initial memory at most 8 pages with the stack pointer inside it,
+and at most 64 parameters + locals per reachable function (so 64 frames fit wasm3's 256 KB pool
+stack and the compiled tier's native stack alike: the depth and gas caps decide every stop on both tiers). Stores are confined by
+G1, so data and the heap are read-only (a static counter's store traps at its first call).
+
+**The kinds (`kPureKinds`, `wasmpure.KINDS`):** only `damage_formula` is live; the others are declared and refused at
+load ("not yet", with the reason), since each needs a game fact or a call site we don't have:
+
+| Kind | Signature | Range | Status |
+| --- | --- | --- | --- |
+| `damage_formula` | (f64 amount, i32 element bits, i32 status bits) -> f64 | 0 .. 1e9 | **live:** `ev_hurt`, players only, after the damage rules, before the hurt chain |
+| `cell_height` | (i32 x 0-14, i32 y 0-15) -> i32, baked | 0 .. 16 | not yet: collision_shapes v1 takes only empty / full / half columns |
+| `stat_curve` | (i32 stat 0-15, i32 level 1-99, f64 scale) -> f64, baked | ±1e9 | not yet: the stat hooks don't read the player's level |
+| `hit_filter` | (i32 0-255, i32 0-255, i32 0-7) -> i32, baked | 0 .. 1 | not yet: the collision lists' attacker / target kinds are not established |
+| `shot_path` | (f64 ×4) -> (f64, f64) | ±1e9 | not yet: two results need multi-value (not WebAssembly 1.0) |
+
+`damage_formula` takes the inputs `ev_hurt` has (amount, `bits & 0x1FE0`, `bits & 0xE000`), not §4.4's sketch
+(attacker/target stats), which would need reads the hurt site doesn't make.
+
+**P2/P4, the pool and the live call (`bh_pure.h`):**
+- **Manifest:** `behaviour.pure: [{"id", "script", "export", "kind", "default"}]` (0-8; `default` "native" or a number
+  in the kind's range) -> behaviour.txt `pure <id> <script> <kind> <default> <export>` after the script and
+  nocompile lines. The Mod Loader refuses a bad entry, an unavailable kind and a profile failure when the mod is read
+  (`behaviourmod.parse_pure`, `check_files`); the proxy checks it all again (`bh_loader.h manifest_pure`, `pure_load`).
+- **Load** (after the mod's WASM scripts): per script, the pure copy and a pool of **16 instances**, all at once,
+  booked in the mod's 16 MB (initial memory at most 8 pages); too little memory refuses the mod. wasm3 instances
+  link every import to a trapping stub and never arm wasm3's own gas: **the injected gas (1,000,000 units a call)
+  and depth (64) decide every stop on both tiers.**
+- **A call** (any worker, no lock, never under a mod lock): a CAS claim over the 16 (all busy: `SwitchToThread`, no TLS,
+  no thread-id keying), reset SP, gas and depth, call, zero the 4 KB window, release. Less than 192 KB of native stack
+  left: the default, not a failure.
+- **A failure** (a trap, the gas cap, the depth cap, a NaN or infinite answer): that call answers the default, the
+  function is off (an atomic byte the hot path reads), and the mod fails closed at its next queued point (`ev_drain`
+  -> `pure_drain` under the mod's lock, which logs). A finite answer out of range is clamped. Debug mods: every 64th
+  call runs again on another instance and must give the same bits; a call past 75% of the gas is logged once. Live
+  calls are counted per function.
+- **`ev_hurt`:** with a live `damage_formula` anywhere, `ev_wants(EV_HURT)` is true; each mod that is on, in load
+  order, applies its functions to the amount so far. A failed or skipped call answers the default ("native": the
+  amount unchanged).
+
+**P3, baking:** a bake kind is called at load for every input of its domain (at most 2^20) and kept as a table
+(`pure_baked`); the machinery is tested through the tests' `test_kinds` switch only, since no bake kind is live.
+
+**C4, the pool on the compiled tier:** with the tier on and the script not `"compile": "never"`, the Mod Loader preps
+the script a second time with `hodwasmprep --pure` (its own index entry; `aotcache.txt` names it `<script>+pure`) and
+compiles it. The proxy loads that `.aot` once (`aot_read_key`; the same key and `.fnv` check) and instantiates it 16
+times (the code shared; each instance its own memory, globals and exec env). Anything short of all 16 puts the
+**whole pool** on wasm3 with one log line. `wm_aot_tramp` refuses a call from a pure instance (null user data).
+
+**Offline results:** `test_bh_pure` (run_all's `pure`, 112 checks; `run_aot.sh pure`): the profile refusals, native-bit
+answers for 2,000 calls, the window zeroed after calls, the gas cap (spin stops at n=2100 on both tiers, 760,550 gas
+left after spin(500) on both), the depth cap (n=62 on both), trap / NaN / static-store failures, the drain, the debug
+check and warning, the three bake kinds, the manifest lines, `ev_hurt` end to end, and **32 threads × 1,000,000
+calls with every answer equal to the single-threaded reference** (4.8 s on wasm3). The AOT build with a made `.aot`:
+115/115, the pool on the compiled tier, the same stops as wasm3, and a tampered `.aot` falls back as a whole pool with
+the same answers. All 22 suites pass; `test_behaviourmod` 386, `test_aotcache` 55 (with a real `--pure` compile under
+the proxy's key).
+
+**Known limits:** the release's `tools/bin/wamr/hodwasmprep.exe` predates `--pure`; until the next release rebuilds it,
+a pure script's copy fails prep (one log line, "runs on wasm3") and its pool runs on wasm3. An older proxy refuses a
+mod with a `pure` line ("unknown line"); the proxy and the Mod Loader ship together.
+
+**Owed in game (user's OK, the test lock):** the boot check of the next proxy build first; then a `damage_formula` mod
+that doubles damage, checked on a hit; one whose function traps on some hit (the default answered, no stall, the mod
+off at the next drain, logged); and, with the compiled tier on, the log line "AOT: pure pool <script> on the compiled
+tier (16 instances)".
+
+## 15. The other four kinds: game facts, `stat_curve` live, `shot_path`'s form (2026-12-03, Opus, proxy writer)
+
+Status: **`stat_curve` is live** (beside `damage_formula`); `cell_height`, `hit_filter` and `shot_path` stay refused
+"not yet", each with its new reason below. The table in §14 is updated by these rows:
+
+| Kind | Signature | Range | Status |
+| --- | --- | --- | --- |
+| `stat_curve` | (i32 stat 0-15, i32 total 0-1023) -> f64, baked | ±1e9 | **live:** the stat getters and the status summary, before the modifiers |
+| `cell_height` | unchanged | 0 .. 16 | not yet: needs collision_shapes v2 (plan K10) |
+| `hit_filter` | unchanged (the arguments' meaning settles with the census) | 0 .. 1 | not yet: an in-game census of the request flags is owed |
+| `shot_path` | (f64 t, f64 p0, f64 p1, f64 p2, i32 axis 0/1) -> f64 | ±1e9 | not yet: the call site is designed below but not built |
+
+### 15.1 `stat_curve`: the game has no levels, so the curve takes the game's total
+
+**Fact:** Harmony of Despair has no character levels and no EXP. The save's per-character rows hold none
+(`MOD_SAVE_DATA_DESIGN.md` 8a.1: the online profile builder 82477D00 copies exactly seven rows per character, none a
+level), and base LCK never grows (`LUCK.md`). §4.4's `(stat, level, base)` therefore can't be built: no stat hook can
+read a level, because there is none.
+
+**Decision (Opus):** the curve's input is the game's own total for that stat, the value the getter has just computed.
+A curve over the total can do what modifiers can't (they are linear: `value * scale + add`): diminishing returns, caps
+with a soft knee, a table. The scale argument is gone (a baked kind can't take a free f64).
+
+- **Signature:** `(i32 stat, i32 total) -> f64`, baked over stat 0-15 x total 0-1023 (16,384 inputs, about 16,000
+  calls at load). The stat numbers are the modifiers' (`bh_rules.h` ModStat): 2 STR, 3 INT, 4 DEF, 5 LCK, 6 ATK. Only
+  these five are asked; the rest of the domain is baked and never read.
+- **Call site:** `features.h` `behaviour_stat_after`, the shared tail of the five stat getters (r3 the player object,
+  f1 the game's total): STR 82452658, INT 824526D0, physical DEF 82451AA8, LCK 822300F0, a weapon's physical attack
+  824519C8 (which already holds STR's share). Also the status summary 8245D9A0 (the shown STR, each hand's ATK, DEF,
+  INT), as the modifiers already are. Players only (the engine's player handle for r3).
+- **The answer:** with `n = floor(total)` and `frac = total - n`: `T[n] + (T[n+1] - T[n]) * frac` (n < 1023), else
+  `T[n]`; a total below 0, at 1024 or above, or NaN is left as it is. Every mod that is on, in load order, each on the
+  total so far; **then** the modifiers (`bh_events.h` `ev_stat_chain` = `ev_pure_curve` + `ev_modifiers`). Answers are
+  clamped to ±1e9 at the bake.
+- **Threads and locks:** the getters run on any thread, DEF and LCK also inside the collision lock (incoming damage,
+  `COLLISION_LOCK_ANALYSIS.md` §2). A baked answer is a table read: no WebAssembly call, no lock, no allocation. The
+  counter `g_pure_curve` (counted only once a function's table is baked) lets the getters skip the walk when no mod
+  has a curve.
+- **Not checked in game yet:** whether 824519C8 calls the STR getter internally (then the STR curve is inside the ATK
+  total before the ATK curve), and the summary's shown values against the getters'. Owed (HOD_PROXY_START_HERE).
+
+### 15.2 `hit_filter`: what the collision lists really compare
+
+Read from the recompiled code (`recomps/wrexxial/HarmonyRecomp/generated/default`, harmonyrecomp_recomp.16.cpp:
+sub_823C4C40, sub_823C4EC8, sub_823C5098). Statically settled:
+
+- **A request record** (823C4C40: r3 shape, r4 flags, r5 a byte, r6 source handle, r7 owner handle, r8): `+4` flags
+  (r4), `+8` byte (r5), `+12` the shape, `+16` r6 (the source handle), `+20` r7 (the owner handle), `+24` r8. The
+  query's own request (823C5098's r5) has the same layout.
+- **Who is the attacker:** 823C5098 (r3 the lists, r5 the querying request, r6 a mode, r7 an owner-handle filter)
+  calls `823C4EC8(r3 = the querying request, r4 = a listed entry, r5 = the mode)` for each candidate, then 823C5528.
+  The listed entry must have `flags & 0x18` (0x8 can be hit, 0x10 guard) or there is no hit, so **the query is the
+  attacking side and the listed entry the target**. On the first hit, the query's owner gets `vtable+0x28(owner, 1,
+  result)` and the entry's owner `vtable+0x28(owner, 2, result)`.
+- **823C4EC8's rules, in order:** no hit when the two `+16` handles are equal, when the query's `+20` is the entry's
+  `+16`, or the entry's `+20` is the query's `+16`, each test only for a non-zero handle (nothing hits itself, its
+  owner or its own shots). Then, per flags
+  word: bits 0-2 are categories, bits 24-27 a mask of categories the record ignores, bits 30-31 the side
+  (`flags & 0xC0000000`), bits 3-4 the hittable/guard pair. If the entry's categories are not all ignored by the
+  query, the mode bits (r5: 0x1 ... 0x80) decide by side, comparing it to 0x80000000 and 0x40000000; two of them look
+  up the entry's owner in the handle table (`[0x8291D9F0] + 0xAC`, 16-byte entries) and test its entity `+8` bit 0x20.
+  Otherwise the entry needs a hittable/guard bit and `query categories & ~entry ignore-mask` non-zero.
+- **Known values:** the held shield's guard registers `0x80000010` (`features.h` behaviour_guard_shape); enemy hurt
+  records carry 0x8 and not 0x2 (the Familiars filter, `bh_boxes.h`); 0x1 body, 0x2 an attack (`FIELD_CATALOGUE.md`).
+  Of the 228 register/query calls in the recompiled code, 82 registrations pass the collider's `+0xB0` word (set at
+  run time) and most of the rest build the flags with `lis` + `ori` (0x40000000 at 8 sites).
+
+**What stays open, and why the kind is not wired:** the game has no "attacker kind / target kind" numbers. It has
+these flag words, and the values each object kind (player body, player weapon, sub-weapon shot, enemy body, enemy
+melee, enemy shot, guard) uses are mostly set at run time. Without that table a mod could only filter on raw bits nobody
+has named. **Owed: an in-game census** (a dev build, not built yet): at 823C4EC8, record each distinct tuple (query
+flags, entry flags, mode, query owner's `+8`, entry owner's `+8`) into a fixed lock-free table, and log the table from
+the frame tick, never inside the collision lock. Play: whip and a sub-weapon on an enemy, an enemy's melee and shot
+on the player, a shield guard.
+
+**The shape once the census names them** (to confirm then): attacker kind and target kind = one byte each from a
+flags word, `((flags >> 24) & 0xC0) | (flags & 0x1F)` (the side, then the five role bits); the third argument (0-7)
+from the census (the owners' entity kinds are the likeliest). The site is a hook after the game's own 823C4EC8 (above
+`hubcore::request_guard`, order 10): when the game says hit and the baked table says 0, answer 0. It only ever
+removes a hit, never adds one, and costs one table read inside the collision lock.
+
+### 15.3 `cell_height`: blocked on collision_shapes v2, not on a fact
+
+The probes already answer any mask: `collshapes.h` `build_shape` keeps per-pixel run tables (top, bottom, left,
+right) and the four probe ports read them. What limits v1 to empty / full / top-half / bottom-half columns is the
+**stand-in code** every other caller of the cell read 823C31D8 gets: code that classifies cells itself (82454AA8,
+82456150, the enemies' edge checks) sees a stock code per column, and stock codes have only those profiles (and the
+slopes: `offset + x / 1, 2 or 4`). A `cell_height` today could only produce masks a mod can already write. It becomes
+useful with v2 (free heights: `COMPILED_MODS_TO_LUA_PLAN.md` K10, RE of those callers, Opus), which is its own task.
+Its reason now says so.
+
+### 15.4 `shot_path`: two calls with an axis argument (decision, Opus)
+
+The kind has two answers (dx, dy). The choice was between multi-value results, a packed result and two calls:
+
+- **Multi-value: no.** It isn't WebAssembly 1.0: the validator refuses it on both sides (`bh_wasmcheck.h` and
+  `wasmcheck.py`: "more than one result (multi-value) is not MVP"), and the pure profile is built on that MVP check.
+  Allowing it would change the validator for every script, not only pure ones.
+- **Packed (two f32 in one i64 or f64): no.** It loses precision (24-bit mantissas: about 1/16 px past 100,000 px),
+  needs bit casts in every mod and in the engine, and a NaN pattern in one half would poison the whole answer.
+- **A store through a pointer: no.** Pure functions can't store outside the 4 KB shadow window (G1), and the window is
+  zeroed after each call.
+- **Two calls: yes.** `(f64 t, f64 p0, f64 p1, f64 p2, i32 axis) -> f64`, axis 0 for x and 1 for y. It is WebAssembly
+  1.0, one f64 result like `damage_formula` (the pool's result path is unchanged), and full precision on both axes.
+  Purity makes the two calls consistent (same inputs, same answer on every tier). The cost is two calls per shot per
+  frame: fine on the compiled tier, about 2-6 µs per shot on wasm3 (**guess**, from §5). A failed call (trap, gas,
+  NaN) answers the default for both axes that frame and turns the function off, as for `damage_formula`.
+
+**The call site still to build** (a design note first; not done tonight): the declared shots' think thunk
+(`features.h` `behaviour_shot_think`, for a mod's `shot` lines: clones of the game's shot modules, which the rules
+allow, not base-game AI). Open there: which wrapper fields are the declared shot's position and velocity, whether
+(dx, dy) is an offset from the spawn point (the likely choice: no drift) or a velocity, what `t` is (the shot's age in
+seconds, summed from the thunk's dt), and where p0-p2 come from (a `path` option on the shot line, or the
+`hod.spawn_shot` call). The kind keeps this signature so mods can be written against it now.
+
+**Offline results (2026-12-03):** test_bh_pure 126/126 on wasm3 (the old 112 plus `test_curve`: two mods in load
+order, interpolation, the domain's edges, NaN, a mod off, the count; the bake's 16,384 inputs); `run_aot.sh pure`
+129/129 with the pools compiled (3 compiled-tier loads, 0 fallbacks); all 22 run_all suites; test_behaviourmod 386,
+test_wasmcheck 191, test_wasminject 20,748, test_aotcache 55; the release proxy builds. Two clean Sonnet review rounds.
+
+## 16. `shot_path` live; the hit-flags census build (2026-12-03, Opus, proxy writer)
+
+**`shot_path` is live** (beside `damage_formula` and `stat_curve`). The open points of §15.4, decided (Opus):
+
+- **Which shot:** a shot line's option, so a function is tied to a declared shot (a clone of a game shot module,
+  never base-game AI): `option <shot id> path <pure id>` names one of the mod's pure lines of kind `shot_path`
+  (refused otherwise, at load); `option <shot id> path_args <p0>,<p1>,<p2>` gives p0-p2 (each within ±1e9; 0,0,0
+  without). Enemy lines refuse both. Manifest: a shot's `"path": {"pure": <id>, "args": [p0, p1, p2]}`
+  (`behaviourmod._shot_path`, `check_shot_paths`; written as those option lines, at most 47 characters).
+  Per-shot arguments from Lua (`hod.spawn_shot`) are left for later; the line's constants serve every shot of the line.
+- **What the answer is:** an **offset from where the shot started** (no drift): the position +0x5C/+0x60 read before
+  the shot's first update. **t** is its age in seconds, summed from the think's dt (the first frame's t is that dt).
+  **Facing:** the x answer is mirrored for a shot whose velocity +0x64 was negative before its first update.
+- **The call site:** `features.h` `behaviour_shot_path`, from `behaviour_shot_think` after the template's update (or
+  in place of it, `instead`) and before the mod's `shot_think` handlers (which may still move it): two calls
+  (`bh_events.h` `ev_pure_path`, axis 0 then 1), then the position = origin + (mirror·dx, dy) and the velocity
+  +0x64/+0x68 = the step from the position before this update (the path's last point) / dt. Not while the shot is
+  ending (`hod.shot_end`), its mod is off, or a `hod.spawn_shot` runs on this worker.
+- **Failure:** a failed call (trap, gas, depth, NaN) with a number default answers that number for both axes (then
+  the function is off: the default every frame until the drain turns the mod off); with `native` there is no answer,
+  nothing is written, and the shot goes on by its own update along the last velocity (the path's tangent).
+
+**The hit-flags census (§15.2), a dev-only build:** `work/behaviour_dev/build_proxy_hitcensus.cmd` (the dev AOT proxy
+plus `-DHOD_HIT_CENSUS=1`) -> `out/proxy_hitcensus/dxgi.dll`. Feature `hitcensus`, implied in that build (always on):
+at 823C4EC8 (order 11, inside the request guard) each distinct tuple (query flags +4, entry flags +4, mode r5, the
+game's answer, and per side the owner (+20) and source (+16) objects' vtable and +8 word through the handle table) goes
+into a 1024-slot lock-free table (no lock, log or allocation inside the collision lock); the player update (order 1)
+logs new tuples every 2 s (`hitcensus: q ... e ... mode .. hit ..`). `proxyrelease.py` refuses its marker, so it can't
+ship. Queued with runner 22 (boot check, then a run with melee, a sub-weapon, enemy melee and shots on the player, a
+shield guard). `hit_filter` stays "not yet" until the census names the kinds.
+
+**Offline results:** test_bh_pure 152/152 on wasm3 (the old 126 plus `test_path`: 13 manifest cases, the option's
+fields, two mods' paths, a shot without path_args, a trap with a number default and with native, the drain, a mod off);
+`run_aot.sh pure` 155/155 with the pools compiled (4 compiled-tier loads, 0 fallbacks); fields golden 109 (the call
+site: origin, mirror, summed age, velocity, no answer); all 22 run_all suites (game 768);
+test_behaviourmod 399 (`shot_path_key`); test_wasmcheck 191; test_aotcache 55; the release proxy builds and
+`proxyrelease.mod_specific` finds nothing in it (and finds `hitcensus` in the census DLL).
+**Owed in game (runner):** the boot check of the next dev proxy, then a declared shot with a `shot_path` (a sine wave)
+and one whose function traps.
+
+**Game 7d (runner 26, proxy_8b452a9, 2026-12-03):** the trap mod passes: one trap line, the mod is turned off, and
+the shot keeps its own path. The **sine mod crashed the game in 2 of 2 runs.** One crash was a read of guest
+0x442A6DBA, which is the float 681.7 used as a pointer; the other was a read of guest 0. Both went through exe+0x10CFACB,
+just after the first shot_think. **Cause:** `behaviour_shot_path` read and wrote the position (+0x5C/+0x60) and the
+velocity (+0x64/+0x68) on the shot's **wrapper** entity. Those offsets belong to the shot's **module object**, as for
+`hod.shot`'s x/y/vx/vy (INVENTORY_FAMILIARS_CATACOMBS.md: shot object +0x5C pos, +0x64 velocity). The wrapper keeps its
+own position at +0x2C/+0x30 (HOD_PROXY_FINAL_REVIEWS), and its +0x5C..+0x68 are other fields, which the path overwrote
+with floats. **Fixed** (the module object, guarded, no write of a non-finite point). **Owed:** the sine rerun.
+
+## 17. `cell_height`: the design on collision_shapes v2 (2026-12-03, Opus, proxy writer; not built)
+
+K10's proxy side (cdb21ca, `hodkinds 2`) builds any v2 body from a 16-row mask (`collshapes::build_shape`), so the
+blocker of §15.3 is gone. Decisions (Opus; the user asleep):
+
+- **Signature: `(i32 x 0-15) -> i32 top 0-16`, baked (16 calls).** The body of column x is rows top..15 (16: an empty
+  column). A height function is what the name promises and what authors want (curves, ramps, steps from parameters);
+  bodies that hang or float are written as masks. `kPureKinds`/`wasmpure.KINDS` change from `(x 0-14, y 0-15)`.
+  The v2 rule decides what passes: tops 0-4 read F, 5-12 read B, 13-15 are refused (seen empty with a body), and the
+  quantised profile may change only at column 8 (so x 0-7 must all be F or all B, the same for x 8-15).
+- **Where it is declared:** a `collision_shapes` entry with `"height": "<pure id>"` in place of `mask` / `rects` (the
+  same mod's `behaviour.pure` entry of kind `cell_height`). `kinds.py` checks the kind and writes the shape line with
+  `pure:<pure id>` in the mask field; the start needs a proxy mark for it (a new `hodkinds 3`, refused otherwise).
+- **Where it is baked: in the proxy, at load.** `install_hooks` already runs `cs_prepare` (the kind file) before
+  `bh::boot` (the mods and their bakes) and `collshapes_boot` after both. `parse_kinds` keeps a `pure:` shape unbuilt;
+  after `bh::boot` each one is filled from its mod's baked table (`pure_baked`) into a mask, then `build_shape`; a
+  refused body (the v2 rule's `why`), a missing or failed function, or its mod off makes that one shape **act like its
+  stock code** (as without the engine), with one log line naming the shape and the reason. Other shapes are untouched.
+- **The editor:** it can't run the function, so a pure shape is drawn as a placeholder (its cell hatched, "made by
+  <pure id>"); the Mod Loader's check can't apply the v2 rule ahead either (the proxy's log says why at the start).
+- **Not chosen:** baking in the Mod Loader (Python has no WebAssembly runtime; `hodwasmprep` would need wasm3 and a
+  release rebuild) and baking in the editor's browser (then it is an authoring tool, not an engine kind).
+
+Build list: `bh_wasmpure.h`/`wasmpure.py` signature; `kinds.py` parse/write + mark; `modloader` mark check; editor
+placeholder; `collshapes.h` `parse_kinds` deferred shapes + a fill pass; `hodproxy.cpp` the fill between `bh::boot` and
+`collshapes_boot`; tests in `test_bh_pure` (bake -> mask), `test_collshapes`, `test_kinds_v2`. Also (doc review): a
+`bh` accessor from (mod id, pure id) to the baked table for `hodproxy.cpp`; the kind file's header `kinds 3` when a
+start has a pure shape (`parse_kinds` takes 1 or 2 today); `test_behaviourmod`'s "a kind not yet available" case uses
+`cell_height` and moves to another kind.
+
+### 17.1 Built (2026-12-03, Opus, proxy writer)
+
+`cell_height` is **live** as designed above. What was built:
+
+- **Kind:** `(i32 x 0-15) -> i32 top 0-16`, baked over 16 inputs (`bh_wasmpure.h` kPureKinds[1], `wasmpure.KINDS`),
+  available. `hit_filter` now takes over as the "not yet" example in the tests.
+- **Manifest:** a `collision_shapes` entry's `"height": "<pure id>"` (exactly one of `rects`, `mask`, `height`) must
+  name one of the block's `pure` entries of kind `cell_height` (`kinds.parse_shape`, `pure_heights`). The parsed
+  shape has `mask` None, `pure` its id, `version` 3. `files_text` writes `pure:<id>` in the mask field and `kinds 3`
+  at the top when a used shape is such a shape; the Mod Loader refuses such a start without `hodkinds 3`
+  (`kinds.PROXY_MARK3`, `hodmods` ready id `kinds3`).
+- **Proxy:** `collshapes::parse_kinds` takes `kinds 3`; a `pure:` shape (only in a kinds 3 file) is kept unbuilt and
+  recorded in `Set::pure`. `hodproxy.cpp` `install_hooks`, after `bh::boot` and before `collshapes_boot`, runs
+  `collshapes::fill_pure` with `bh::pure_cell_tops` (the mod by id, its function by id, the 16 baked tops; nullptr
+  or why not). Each column x becomes rows top..15, then `build_shape` (the v1/v2 rules). No answer (mod not loaded or
+  off, no such function, wrong kind, failed bake) or a refused body: the shape is zeroed and its stage slots cleared,
+  so `shape_at` gives null and the cell reads as its stock code; one `kinds: warning:` line each. A proxy without the
+  behaviour engine answers every such shape with "no behaviour engine" (stock). Mark `hodkinds 3` is logged.
+- **Editor:** the server's catalogue sends `pure` instead of `mask`; `shapes.js` shows a full-cell placeholder in the
+  kind's colour, cross-hatched, named "<name> (made by <id>)".
+
+**Offline results:** test_bh_pure 170/170 (new `test_cell`: the baked tops, a built body byte-identical to the same
+mask, refused / missing / wrong-kind / mod-off shapes reading stock, the kind file's rules); `run_aot.sh pure` 173/173
+compiled (6 compiled-tier loads, 0 fallbacks); all 22 run_all suites; test_collshapes (proxy) 62; test_kinds_v2 42;
+test_kinds 111; test_behaviourmod 399; hodlib test_collshapes 33; browser suites shapes 37, collext 18.
+**Owed in game (runner):** boot check of the next dev proxy; a level with a `height` shape (a ramp-like step: F left,
+B right) standing and walking on it, and one whose function's body is refused (the cell acts like stock, the log line).
+
+## 18. The hit-flags census: what it found, and `hit_filter`'s final form (2026-12-03, Opus, proxy writer; not built)
+
+**The census (runner 23, 7a/7b PASS):** the dev census proxy (6104b54) on Ch1, Simon (149 distinct tuples) and Alucard
+(164), 226 distinct together, 0 not recorded, no crash. Logs: side notes `runner23\c1_simon.proxy.log`,
+`c2_alucard.proxy.log`, step times in `census_7b_runner23.md`. Covered: whip / sword melee, a sub-weapon, enemy contact
+and an enemy shot on the player, Alucard's Y. Not covered: a shield guard (no block was seen).
+
+**Fact 1: the entity word `+8` names the object class** (the source handle's entity, through the handle table):
+1 a stage object (vtable 821E74D0, flags 00030081; seen only touching the player: a hazard or pickup, not a candle), **2 a player** (vtable 821E9230), **4 an
+enemy** (one vtable per enemy kind: 821E2658, 821E2D68, 821E3B00, ...), **8 a player's sub-weapon** (Simon's
+821EE1E0 flags 80000802; Alucard's 821F02C0 flags 80001002, not rechecked) (**corrected in §18.2**: first named a
+weapon swing), **0x10 an enemy shot** (821EA310, 821EA258, 821EA438, 821EC8E0; owner an enemy), **0x20 a player's
+main weapon hit** (821E9B78, flags 800200C1 / 80020021; owner a player; Simon's whip: **corrected in §18.2**, first
+named a player shot or sub-weapon). Records with no source handle (+16 = 0) also take part (queries 00000008 / 00000002: stage hurt boxes and
+hazards; what weapons strike there, 00000008, is likely the candles: a guess).
+
+**Fact 2: the flags byte is not a kind.** Bits 30-31 are the side (0x80000000 player, 0x40000000 enemy), bits 0-4 the
+role (0x1 body/contact, 0x2 attack, 0x8 can be hit, 0x10 guard: an enemy's 40000011), bits 24-26 a category ignore
+mask (the player's hurt box is 80000008, 81000008, 82000008 or 87000008 over time: invulnerability), bits 11-17 vary
+by weapon / character (0x800 Simon's sub-weapon, 0x1000 Alucard's 821F02C0, 0x20000 the main-weapon hit and shots;
+relabelled after §18.2). §15.2's sketch `((flags >> 24) & 0xC0) | (flags &
+0x1F)` would give a whip and a sub-weapon the same kind: dropped.
+
+**Fact 3: the query is not always the attacker.** 823C4EC8 runs both ways, and the mode r5 says which: observed
+modes with the game's "hit":
+
+| mode | query | entry | who attacks |
+| --- | --- | --- | --- |
+| 0x01 | enemy body / hurt box (4000000x, 40000011), or a no-handle 00000008 | player weapon, player shot, the player (Alucard's Y) | entry |
+| 0x0C | player weapon / shot | enemy body / hurt box, an enemy shot (a sub-weapon cancelling it) | query |
+| 0x15, 0x40000015 | the player's hurt box (80/81/82/87000008) | enemy body, enemy shot, stage object | entry |
+| 0x03 | enemy shot | the player's hurt box, the player's weapon | query |
+| 0x40000001 | no-handle hurt box (00000008: a candle) | player weapon / shot | entry |
+| 0x40000002 | no-handle attack (00000002: a hazard) | the player's hurt box | query |
+| 0x40000008 | the player (80000000, no role bits) | enemy body | none: body push, never filtered |
+
+**Decision (Opus): `hit_filter (i32 attacker, i32 target, i32 how) -> i32 0/1`, baked over 8 x 8 x 4 (256 inputs).**
+- attacker / target: the class of each side's **source** object (+16 through the handle table, its `+8`): 0 none
+  (no handle: stage hurt boxes and hazards), 1 stage object, 2 player, 3 enemy, 4 player sub-weapon, 5 enemy shot,
+  6 player main weapon (whip), 7 anything else (meanings of 4 and 6 corrected in §18.2).
+- which side attacks: by the mode, from the table above (entry attacks in 0x01, 0x15, 0x40000015, 0x40000001; query
+  attacks in 0x0C, 0x03, 0x40000002). Any other mode (0x40000008 and modes not seen) is never filtered.
+- how: 0 the attacker's record has the attack bit 0x2, 1 it has 0x1 without 0x2 (enemy bodies, but also the main-weapon
+  hits 800200C1 (the whip, §18.2) / 80020021 / 80020041 and the enemy shot 40020901: the role bit, not "is a shot"; the guide must
+  say so), 2-3 reserved (baked, never asked). Two pairs have no hittable bit on either side (mode 0x03 enemy shot
+  40020102 vs the whip, mode 0x0C a player shot vs an enemy shot): "query attacks" there is the table's reading.
+- `kPureKinds[3]`: np 3, nd 3, dlo {0, 0, 0}, dhi {7, 7, 3}, range 0..1, available (wasmpure.KINDS the same).
+- The call site as §15.2: a hook after the game's 823C4EC8 (order > 11, inside the request guard): when the game
+  answers hit, the mode is in the table and some on mod's baked answer for (attacker, target, how) is 0, answer 0. It
+  only removes hits. A table read per call (no WebAssembly, no lock); a counter like `g_pure_curve` lets the hook
+  return at once with no hit_filter. The handle-table reads are the census build's (`[0x8291D9F0] + 0xAC`, 16-byte
+  entries), bounds-checked.
+- Owed with it: tests in test_bh_pure (bake, the mode table, class mapping from fake records), fields golden if the
+  hook reads guest fields through features.h, the changelog, start-here; in game: a mod that makes the player immune
+  to enemy shots (attacker 5, target 2 -> 0) and one that stops sub-weapons hurting enemies (4, 3 -> 0; §18.2); a shield
+  guard still owed to the census.
+
+### 18.1 Built (2026-12-03, Opus, proxy writer)
+
+`hit_filter` is **live** as decided above; all five kinds are available now.
+
+- **Kind:** `bh_wasmpure.h` kPureKinds[3] and `wasmpure.KINDS["hit_filter"]`: `(i32, i32, i32) -> i32`, clamped
+  0..1, baked over 8 x 8 x 4 (dlo {0, 0, 0}, dhi {7, 7, 3}), available. Counted in `g_pure_hit` (bh_pure.h, like
+  `g_pure_curve`: only once its table is baked; `pure_close` takes it back).
+- **The rules** (`bh_events.h`, plain functions the offline test runs): `hit_attacker_side(mode)` (1 entry in 0x01,
+  0x15, 0x40000015, 0x40000001; 0 query in 0x0C, 0x03, 0x40000002; -1 otherwise), `hit_class(has handle, found, +8)`
+  (exact words 1/2/4/8/0x10/0x20 -> 1-6; no handle 0; a handle the table doesn't hold, or another word, 7),
+  `hit_how(flags)` (0x2 -> 0, else 1), `ev_pure_hit_keep(a, t, how)` (false when any on mod's baked answer is below
+  0.5; outside the domain no answer).
+- **The hook:** `features.h` `behaviour_hit_filter`, 823C4EC8 order 12 (inside the request guard, order 10, whose
+  `when` is now strikes **or** a hit_filter; the census, order 11, sees the filtered answer). It saves r3-r5, calls the
+  game, and only when the game said hit, `g_pure_hit` > 0 and the mode names a side, probes both records (24 bytes),
+  reads each source handle +16 through `hubcore::entity_of` (the object probed 12 bytes) and the attacker's flags +4,
+  then sets r3 = 0 if `ev_pure_hit_keep` says so. Booted only when a hit_filter loaded (`behaviour_hit_when`).
+- No fields golden: the guest reads are those six words; the logic is in bh_events.h.
+
+**Offline results:** test_bh_pure 183/183 (new `test_hit`: the mode table, the classes, how, two mods with three
+filters, a clamped answer, outside the domain, a mod off, the count; `test_bake` 256 inputs; the "not yet" cases now
+use an unknown kind); test_behaviourmod 398; test_wasmcheck 191; the proxy compiles with and without the census.
+**Owed in game (runner):** boot check of the next dev proxy; a mod with `noshot` (5, 2 -> 0): enemy shots pass
+through the player, enemy contact still hurts; a mod with `nosub` (4, 3 -> 0 since §18.2; first built as 6, 3):
+sub-weapons pass through enemies, the whip still hits; the shield guard's tuple (census) still owed.
+
+### 18.2 Game check H2 and the census H2c: classes 4 and 6 were named the wrong way round (2026-12-03)
+
+H2 (runner 24, proxy_8b452a9) with `nosub` as first built, (6, 3) -> 0: Simon's **sub-weapon (B) hit still landed**
+and his **whip (X) hit was gone**. The census build of the same commit (proxy_hitcensus_8b452a9; its census at order
+11 sees the filtered answer) with B x3 / 5 s / X x3, with and without the mod (runner24 `h2c_ctrl`, `h2c_nosub`):
+
+- the **whip** hit's source is vtable 821E9B78, **+8 0x20**, flags 800200C1 (owner the player): its tuples read
+  `hit 0` with the mod (modes 0C and 01, both directions) and its HURT (22.8, elements 192) is gone;
+- the **thrown sub-weapon**'s source is vtable 821EE1E0, **+8 0x08**, flags 80000802: `hit 1` in both runs (HURT 10,
+  elements 2048).
+
+So §18's Fact 1 named them backwards (now marked there; Alucard's 821F02C0, +8 0x08, flags 80001002, was not
+rechecked: by its class it would be his sub-weapon, not his sword). The hook, the mode table and the +8 -> class numbers stay; only the meanings change: **4 = a player's
+sub-weapon (+8 0x08), 6 = a player's main weapon hit (+8 0x20: Simon's whip; other weapons not checked)**. `how` follows: the sub-weapon record
+has the attack bit (0), the whip's does not (1). Changed: the kind's site text (bh_wasmpure.h, wasmpure.py), the
+`hit_class` comment, the test mod `nosub` and puremod's `nosub` (now 4 on 3), the reference, the changelog.
+Other characters' main weapons and sub-weapons (and player spells / souls) are not checked yet: they may use other
+classes.
+
+**Game results (runner 25, proxy_8b452a9, 2026-12-03):**
+- **H2 PASS** with the new `nosub` (4, 3): in two runs the sub-weapon was thrown (MP 100 -> 57 over three throws) and never hurt the
+  penned zombie, and the whip landed twice in each; the control had 3 sub-weapon hits and 2 whip hits. (One earlier
+  run had no whip hit; it did not reproduce in 2 census runs or these 2 runs: a missed swing.)
+- **Census X-only / B-only (no mod):** the classes are disjoint per weapon: an X-only run has only 821E9B78 (+8 0x20)
+  tuples, a B-only run only 821EE1E0 (+8 0x08). With the mod, the census shows the sub-weapon's tuples at `hit 0`
+  and the whip's at `hit 1`.
+- **H1** (`noshot`): the whip and enemy contact still hurt (PASS); an enemy shot reaching the player was never seen,
+  even without the mod: **still owed** (a stage where an enemy shot hits the player).
+- **C1** (`cell_height`, zz_test_cellheight): PASS: `hodkinds 3`, one warning (toolow); step's walls and landing match
+  step-mask; toolow reads as a full 16-px block (raw code 0x13); no crash.
+
+## 19. Which of the user's own mods gain from WASM: none converted (2026-12-03, Opus)
+
+The user asked to convert any of their own mods to WASM where the compiled tier's speed helps. In scope: the
+Mod Loader's built-in mods (`tools/modloader/mods/*.hodmod`, sources in `tools/modloader/builtin/`) and the example
+mods (`examples/`). Out of scope: Dana's five CVHDmods ports, Nathan, `tools/dana_mods/`. The measured gains of the
+compiled tier (section 11, in game 2026-12-01): math 8.5x, arrays 15.6x, division about 10x, mixed 1.43x, loops that
+mostly call the host 0.88x (slower).
+
+| Script | Runs | Spends its time on | Decision |
+| --- | --- | --- | --- |
+| `hitbox-overlay` `hitbox_overlay.lua` (358 lines) | once a frame, only while shown | up to 500 quads of vertex math in Lua tables, `hod.collision_boxes` / `hod.cell_runs` / `hod.cell_mask` results, ~130 per-letter `hod.draw` calls, one `hod.draw_quads` of ~2000 vertex tables | **Kept in Lua.** Measured offline (`work/behaviour_dev/bench_overlay`, the host calls stubbed): about 0.2 ms a frame of its own Lua-side work on a busy screen (100 boxes, 400 runs; 1.2 % of a 60 fps frame; up to about 0.3 ms with shape cells, which the bench leaves out), only while the debug overlay is on; the real host cost of its draws was not measured and gets no speedup compiled (0.88x). A port would save an estimated 100-170 us of a debug tool. Its debug-view calls have been WASM imports since e0e3618 (Lua/WASM parity, the user's "All calls should be available in both lua and wasm"), so a port is possible now, but still not worth it; if a profile in game ever shows the overlay costing frames, the cheaper fix is a flat vertex buffer for `hod.draw_quads` and one text call. |
+| `music-zones` `music_zones.lua` | each local player's update | a point-in-rectangle scan over the stage's few zones, `hod.music` on a change | Kept: trivial work, host calls. |
+| `jump-boots`, `speed-boots` (shipped inside `collision-shapes`) | item events; a per-player `frame` handler while boosted | `hod.modifier` / `hod.withdraw`, one `hod.body_override` a frame | Kept: per-event, host calls. |
+| `inventory-example` `inventory_item.lua` | item events | `hod.modifier` | Kept: per-event. |
+| `charlotte-jump-kick`, `charlotte-triple-jump`, `yoko-dive-kick`, `sound-heap`, `survival-arena`, `time-limit` | (no script) | manifest data only | Nothing to convert. |
+| `examples/silly_soma_item` | each player's update | 15 `hod.get` equip reads, modifiers on a change | Kept: almost all host calls (0.88x on AOT). |
+| `examples/lua/thrown_subweapon` | each player's update, up to 4 actors | a few adds per actor, `hod.strike` / `hod.draw` / `hod.sound` per actor | Kept: host calls dominate. |
+| `examples/script_features/*` (6 small demos) | events | one or two host calls | Kept: they demonstrate the Lua API. |
+| `examples/wasm/bench`, `examples/wasm/refectio` | | | Already WASM. |
+
+So no user mod has hot, compute-heavy code that the compiled tier would speed up by a useful amount: the one
+per-frame script with real computation is a debug tool that costs about 0.2 ms of Lua work while shown. Nothing was
+converted; no file of a mod changed. (The user then asked for every call in both languages: the Lua/WASM parity work,
+BEHAVIOUR_API_SPEC.md "Debug view" and "Lua/WASM parity" sections.)

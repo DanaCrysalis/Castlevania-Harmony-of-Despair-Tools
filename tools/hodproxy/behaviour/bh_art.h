@@ -25,9 +25,14 @@ struct Art {
   SRWLOCK lock;            // the guest block and the load state below
   int name_choice;         // the spelling that resolved (-1: none yet)
   uint32_t requested_for, found_for, attempts;   // resource manager of the last request, of the find; requests sent
-  uint64_t since_ms;       // when the last request was sent (GetTickCount64: one clock, however many players update)
-  bool gave_up;            // (4 requests sent for this manager, none found)
+  uint64_t since_ms;       // when the last request was sent or the last late look made (GetTickCount64: one clock,
+                           // however many players update)
+  uint64_t stage_ms;       // when the first request for this manager was sent
+  bool gave_up;            // (4 requests sent for this manager, none found: only looked for, every kArtLateLookMs)
+  bool late_logged;        // (the "not loaded" line is written for this manager)
 };
+constexpr uint64_t kArtLateLookMs = 5000;   // how often art not found after the 4th request is looked for again
+constexpr uint32_t kFileManager = 0x8291D9E8;   // the file records (825B5568): count at +0, 0x34-byte records at +8
 // at boot: is the art there, with every frame `last` names? (logs the answer)
 static bool art_check(Art& a, uint32_t last, bool layout_ok) {
   InitializeSRWLock(&a.lock);
@@ -81,9 +86,10 @@ static uint32_t art_resource(Art& a, void* ctx, uint8_t* b, uint32_t body) {
 static void art_request(Art& a, void* ctx, uint8_t* b) {
   uint32_t manager = rd(b, kResourceManager), s = art_scratch(a, ctx, b);
   if (!manager || !rd(b, kResourceRegistry) || !s) return;
-  if (a.requested_for != manager) a.attempts = 0, a.gave_up = false;
+  uint64_t now = GetTickCount64();
+  if (a.requested_for != manager) a.attempts = 0, a.gave_up = false, a.late_logged = false, a.stage_ms = now;
   a.requested_for = manager;
-  a.since_ms = GetTickCount64();
+  a.since_ms = now;
   a.attempts++;
   size_t n = strlen(a.rel);
   if (n + 1 > kScrBytes - kScrPath) return;
@@ -92,20 +98,66 @@ static void art_request(Art& a, void* ctx, uint8_t* b) {
   hub::call(ctx, b, kFnLoadResource, args, 2);
   logf("%s: art requested (attempt %u)", a.id, (unsigned)a.attempts);
 }
+// what the game's preload registry holds for the sprite's file (82486F58: a std::map at registry+0x74 keyed by the
+// FNV-1 of the path's file name, head node at +0x78; nodes {+0 left, +8 right, +0xC hash, +0x10 entry, +0x15 is-nil},
+// entry {+0 sprite object, +4 file id}; the sprite object's file record (823D2280) is the file manager's record +4).
+// Read without the registry's lock, for a log line only: guest reads never fault, and the walk is bounded
+struct ArtRegistry {
+  bool entry, sprite;
+  int file_state;   // the file record's state (+0x18: 1 queued; 823D2520 treats 0, 5 and 7 as settled), -1: none
+};
+static ArtRegistry art_registry(Art& a, uint8_t* b) {
+  ArtRegistry r{false, false, -1};
+  uint32_t reg = rd(b, kResourceRegistry);
+  if (!reg) return r;
+  const char* name = strrchr(a.rel, '/');
+  uint32_t key = fnv1(name ? name + 1 : a.rel), head = rd(b, reg + 0x78), node = head ? rd(b, head + 4) : 0, low = head;
+  for (int i = 0; node && i < 256; i++) {
+    if (rd(b, node + 0x14) >> 16 & 0xFF) break;   // (is-nil, the byte at +0x15 of the big-endian word at +0x14)
+    if (rd(b, node + 0xC) < key) node = rd(b, node + 8);
+    else low = node, node = rd(b, node);
+  }
+  if (!head || low == head || rd(b, low + 0xC) != key) return r;
+  r.entry = true;
+  uint32_t entry = rd(b, low + 0x10), sprite = entry ? rd(b, entry) : 0;
+  r.sprite = sprite != 0;
+  uint32_t fm = rd(b, kFileManager), id = sprite ? rd(b, sprite + 4) : 0xFFFFFFFFu;
+  if (fm && id < rd(b, fm) && rd(b, fm + 8)) r.file_state = (int)rd(b, rd(b, fm + 8) + id * 0x34 + 0x18);
+  return r;
+}
 // once per player update while the glyph is equipped or its effect is up: load the sprite with the stage, and look for
 // it once a second after a request until it is found (at most 4 requests a stage: a request sent while the stage is
-// still loading can be dropped, Dana's KeepLoaded)
+// still loading can be dropped, Dana's KeepLoaded; one that got into the registry makes the next ones no-ops). Not
+// found after the 4th: logged once (with what the registry holds), then looked for every kArtLateLookMs for the rest of
+// the stage, since a busy stage's loader can still be reading it (OBJECT_HEAP.md section 12)
 static void art_keep(Art& a, void* ctx, uint8_t* b, uint32_t owner, float /*dt*/) {
   if (!a.on.load(std::memory_order_relaxed)) return;
   AcquireSRWLockExclusive(&a.lock);
   uint32_t manager = rd(b, kResourceManager);
   if (manager && a.found_for != manager) {
+    uint64_t now = GetTickCount64();
     if (a.requested_for != manager) {
       art_request(a, ctx, b);
-    } else if (!a.gave_up && GetTickCount64() - a.since_ms >= 1000) {
-      if (art_resource(a, ctx, b, rd(b, owner + 0x2C))) a.found_for = manager;
-      else if (a.attempts < 4) art_request(a, ctx, b);
-      else a.gave_up = true;   // (given up for this stage)
+    } else if (now - a.since_ms >= (a.gave_up ? kArtLateLookMs : 1000)) {
+      if (art_resource(a, ctx, b, rd(b, owner + 0x2C))) {
+        a.found_for = manager;
+        if (a.late_logged)
+          logf("%s: art %s found %u s into the stage", a.id, a.rel, (unsigned)((now - a.stage_ms) / 1000));
+      } else if (a.attempts < 4) {
+        art_request(a, ctx, b);
+      } else {
+        if (!a.late_logged) {
+          ArtRegistry r = art_registry(a, b);
+          char st[16] = "none";
+          if (r.file_state >= 0) snprintf(st, sizeof st, "%d", r.file_state);
+          logf("%s: art %s not loaded %u s into the stage (registry entry: %s, sprite object: %s, file state: %s): "
+               "still looking every %u s", a.id, a.rel, (unsigned)((now - a.stage_ms) / 1000), r.entry ? "yes" : "no",
+               r.sprite ? "yes" : "no", st, (unsigned)(kArtLateLookMs / 1000));
+          a.late_logged = true;
+        }
+        a.gave_up = true;
+        a.since_ms = now;
+      }
     }
   }
   ReleaseSRWLockExclusive(&a.lock);

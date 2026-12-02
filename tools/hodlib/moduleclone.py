@@ -194,7 +194,14 @@ TEMPLATE_WORDS = {
 SLOT_FIRST, SLOT_LAST, SLOT_SIZE = 0x86000000, 0x87F00000, 0x100000   # (clone slots: behaviourmod's, bh_enemies.h)
 NAME_RE = re.compile(r"^(DLL_[A-Za-z0-9]{5}|dllshot[A-Za-z0-9]{1,24})\Z")
 TEXT_RE = re.compile(r"^[A-Za-z0-9_./{}\\:\-]{1,200}\Z")
-CLONE_KEYS = {"template", "name", "slot", "strings", "set", "what"}
+CLONE_KEYS = {"template", "name", "slot", "strings", "set", "what", "art"}
+# "art": "template" (an enemy clone with no art of its own): the recipe also copies the template's sprite files byte for
+# byte from the player's DLC into the clone's kit sprite folder (data/enemy/<name>/ in the kit package). The game looks
+# a module's sheets up in that module's own package, so a clone left on the template's path finds nothing there (no
+# body, no hit box: runner 26, 2026-12-03). The sheet names its page and palette files, so they keep their names; the
+# clone's "sprite" string must be the copy's path. {template: (its DLC package, folder, files)}
+TEMPLATE_ART = {"DLL_FCbat": (4, "data/enemy/DLL_FCbat/", ("p_FCbat.opd", "c_FCbat.col", "f_FCbat.csr"))}
+ART_SPRITE = "data/enemy/{name}/"   # (+ the template's sheet: the "sprite" string an art clone must have)
 
 
 def _word(op, reg, value):
@@ -210,7 +217,7 @@ def template_kind(template):
 
 def clone_spec(params, what="module-clone"):
     """A generic clone's params ({"template", "name", "slot" (a number or "0x" + 8 hex digits), "strings": {name: new
-    text}, "set": {name: n}, "what"}) -> the spec clone_module takes (as a MODULES entry, no Dana base, strings counted
+    text}, "set": {name: n}, "what", "art"}) -> the spec clone_module takes (as a MODULES entry, no Dana base, strings counted
     on the template). A name or slot of the tools' compiled CotM port (MODULES, RESERVED_SLOTS) is only for that
     module itself (same name, template and slot: its generic re-make). Raises ModuleCloneError."""
     if not isinstance(params, dict):
@@ -271,8 +278,23 @@ def clone_spec(params, what="module-clone"):
     w = params.get("what", name)
     if not isinstance(w, str) or len(w) > 200:
         raise ModuleCloneError("%s: what is a short text" % what)
+    art = params.get("art")
+    if art is not None:
+        if art != "template" or t not in TEMPLATE_ART:
+            raise ModuleCloneError("%s: art is \"template\" (a clone of %s)" % (what, " or ".join(TEMPLATE_ART)))
+        want = ART_SPRITE + TEMPLATE_ART[t][2][0]
+        if strings.get("sprite") != want:
+            raise ModuleCloneError("%s: with art, strings.sprite is %s (the copied sheet)" % (what, want))
     return {"kind": kind, "template": t, "slot": slot, "renames": renames, "strings": None, "words": words,
-            "dana": None, "what": w}
+            "dana": None, "what": w, "art": art}
+
+
+def art_files(params):
+    """An art clone's copied files: [(the source as the mod's readers name it, dlc:NN/..., file name)]; [] for others."""
+    if (params or {}).get("art") != "template" or params.get("template") not in TEMPLATE_ART:
+        return []
+    pkg, folder, names = TEMPLATE_ART[params["template"]]
+    return [("dlc:%02d/%s%s" % (pkg, folder, n), n) for n in names]
 ENEMIES = tuple(n for n, m in MODULES.items() if m["kind"] == "enemy")
 KIT = tuple(n for n, m in MODULES.items() if m["kind"] == "shot")
 

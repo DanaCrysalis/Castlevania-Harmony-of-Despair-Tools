@@ -124,7 +124,7 @@ def hosts():
     TP.raises(lambda: ph.hosts_of_mod(m), "a character whose package isn't the mod's", "is not one of the mod's", E)
     TP.raises(lambda: ph.hosts_of_mod(manifest(seat=16)), "seat 16", "no seat 12-15", E)
     TP.raises(lambda: ph.hosts_of_mod(manifest(seat=None)), "no seat", "no seat 12-15", E)
-    TP.raises(lambda: ph.hosts_of_mod(manifest(host="alucard")), "an unknown template", "no character host template", E)
+    TP.raises(lambda: ph.hosts_of_mod(manifest(host="nohost")), "an unknown template", "no character host template", E)
     TP.raises(lambda: ph.hosts_of_mod(manifest(host="../x")), "a bad template name", "not a template name", E)
     info = ph.host_info(SIMON, 13)
     check(set(info) == set(ph.HOST_FIELDS) and info["host_key"] == B.host_key(SIMON, 13), "host_info")
@@ -339,7 +339,7 @@ def status_checks():
         m4["behaviour"]["characters"].append({"character": U[:-1] + "4", "host": "simon"})
         s = ph.status(m4, g.exe, g.market, "ninja", "1", installed={}, cache=g.cache)
         check(s and s[0] == "incompatible" and "more than one character" in s[1], "two hosts in one package refused")
-        s = ph.status(manifest(host="alucard"), g.exe, g.market, "ninja", "1", installed={}, cache=g.cache)
+        s = ph.status(manifest(host="nohost"), g.exe, g.market, "ninja", "1", installed={}, cache=g.cache)
         check(s and s[0] == "incompatible" and "no character host template" in s[1], "an unknown template refused")
     finally:
         st.close()

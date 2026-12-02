@@ -56,6 +56,10 @@ static void wm_aot_tramp(wasm_exec_env_t env, uint64_t* args) {
   const AotImp* d = (const AotImp*)wasm_runtime_get_function_attachment(env);
   WasmMod* wm = (WasmMod*)wasm_runtime_get_user_data(env);
   wasm_module_inst_t inst = wasm_runtime_get_module_inst(env);
+  if (!wm) {   // (a pure instance, bh_pure.h: the profile keeps it from any import; never a host call)
+    wasm_runtime_set_exception(inst, "pure: an import");
+    return;
+  }
   uint64_t sp[1 + 64];
   uint32_t k = 0;
   if (d->ret) sp[k++] = 0;
@@ -136,36 +140,33 @@ static void wm_aot_release(WasmMod* wm) {
   wm->aot_bytes = nullptr, wm->aot_fns = nullptr, wm->aot_gas = nullptr;
 }
 
-// After wasm3 loaded the module: moves it to its dev .aot when the run-time flag names one that matches (else
-// nothing changes). Run under the mod's lock at load, before hod_init.
-static void wm_aot_attach(WasmMod* wm, const uint8_t* bytes, uint32_t len) {
+// The tier is on: the run-time flag read once (logged to m when it is too long), the runtime started
+static bool aot_tier_ready(Mod& m) {
   AcquireSRWLockExclusive(&g_aot_lock);
   if (!g_aot_dir[0] && g_aot_state == 0) {
     DWORD n = GetEnvironmentVariableW(L"HOD_WASM_AOT_DIR", g_aot_dir, MAX_PATH);
     if (n >= MAX_PATH - 40)   // (its files' names need 40 more characters: the tier off, said once)
-      mod_log(*wm->mod, "AOT: HOD_WASM_AOT_DIR is %lu characters, longer than %d: the compiled tier is off, mods run on "
+      mod_log(m, "AOT: HOD_WASM_AOT_DIR is %lu characters, longer than %d: the compiled tier is off, mods run on "
               "wasm3", (unsigned long)n, MAX_PATH - 41);
     if (!n || n >= MAX_PATH - 40) g_aot_dir[0] = 0;
     if (!g_aot_dir[0]) g_aot_state = -1;   // (no flag: never again)
   }
   bool ready = g_aot_dir[0] && wm_aot_init_locked();
   ReleaseSRWLockExclusive(&g_aot_lock);
-  if (!ready) return;
-  const char* why = nullptr;
-  uint32_t plen = 0;
-  uint8_t* prepped = wasm_inject_gas(bytes, len, &plen, &why);
-  if (!prepped) {
-    mod_log(*wm->mod, "AOT: %s; runs on wasm3", why);
-    return;
-  }
-  uint64_t key = wi_fnv64(prepped, plen);
+  return ready;
+}
+
+// HOD_WASM_AOT_DIR\<key>.aot when <key>.aot.fnv matches it: malloc'd bytes (*alen), or null with *why. No .aot yet:
+// the injected copy (prepped) goes beside it as <key>.wasm, for wamr\make_aot.py.
+static uint8_t* aot_read_key(uint64_t key, const uint8_t* prepped, uint32_t plen, size_t* alen, const char** why) {
   wchar_t path[MAX_PATH + 48], hpath[MAX_PATH + 48];
   _snwprintf_s(path, _countof(path), _TRUNCATE, L"%s\\%016llx.aot", g_aot_dir, (unsigned long long)key);
   _snwprintf_s(hpath, _countof(hpath), _TRUNCATE, L"%s\\%016llx.aot.fnv", g_aot_dir, (unsigned long long)key);
-  size_t alen = 0, hlen = 0;
+  size_t hlen = 0;
+  *alen = 0;
   uint8_t* hs = wm_aot_read(hpath, 64, &hlen);
-  wm->aot_bytes = hs ? wm_aot_read(path, kAotMaxBytes, &alen) : nullptr;
-  if (!wm->aot_bytes) {   // (no .aot yet: the gas copy goes beside it as <key>.wasm, for wamr\make_aot.py)
+  uint8_t* aot = hs ? wm_aot_read(path, kAotMaxBytes, alen) : nullptr;
+  if (!aot) {
     wchar_t wpath[MAX_PATH + 48];
     _snwprintf_s(wpath, _countof(wpath), _TRUNCATE, L"%s\\%016llx.wasm", g_aot_dir, (unsigned long long)key);
     HANDLE h = CreateFileW(wpath, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -176,13 +177,31 @@ static void wm_aot_attach(WasmMod* wm, const uint8_t* bytes, uint32_t len) {
       if (!ok) DeleteFileW(wpath);
     }
   }
-  free(prepped);
   char want[24];
-  snprintf(want, sizeof want, "%016llx", wm->aot_bytes ? (unsigned long long)wi_fnv64(wm->aot_bytes, alen) : 0ull);
-  char err[128] = "";
-  if (!hs || !wm->aot_bytes) why = "no .aot for this module";
-  else if (hlen < 16 || memcmp(hs, want, 16)) why = "the .aot doesn't match its .fnv";
+  snprintf(want, sizeof want, "%016llx", aot ? (unsigned long long)wi_fnv64(aot, *alen) : 0ull);
+  if (!hs || !aot) *why = "no .aot for this module";
+  else if (hlen < 16 || memcmp(hs, want, 16)) *why = "the .aot doesn't match its .fnv";
   free(hs);
+  if (*why) free(aot), aot = nullptr;
+  return aot;
+}
+
+// After wasm3 loaded the module: moves it to its dev .aot when the run-time flag names one that matches (else
+// nothing changes). Run under the mod's lock at load, before hod_init.
+static void wm_aot_attach(WasmMod* wm, const uint8_t* bytes, uint32_t len) {
+  if (!aot_tier_ready(*wm->mod)) return;
+  const char* why = nullptr;
+  uint32_t plen = 0;
+  uint8_t* prepped = wasm_inject_gas(bytes, len, &plen, &why);
+  if (!prepped) {
+    mod_log(*wm->mod, "AOT: %s; runs on wasm3", why);
+    return;
+  }
+  uint64_t key = wi_fnv64(prepped, plen);
+  size_t alen = 0;
+  wm->aot_bytes = aot_read_key(key, prepped, plen, &alen, &why);
+  free(prepped);
+  char err[128] = "";
   if (!why && !(wm->aot_module = wasm_runtime_load(wm->aot_bytes, (uint32_t)alen, err, sizeof err))) why = err;
   if (!why && !(wm->aot_inst = wasm_runtime_instantiate((wasm_module_t)wm->aot_module, kAotStackBytes, 0, err, sizeof err)))
     why = err;

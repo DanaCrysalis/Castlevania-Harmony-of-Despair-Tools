@@ -1,30 +1,136 @@
 # HoD Map Editor: start here (main coordinator)
 
-**Coordinator now (2026-12-01 evening): coordinator 9, local_28304885-065c-4688-a7fe-cfb75c2d0232** (started by coordinator 8 local_b0e9c068, which the user retires).
-Running: none. **Game tests STOPPED by the user (2026-12-01 evening): no launches until a new OK.** Owed tests: local_b0e9c068/runner19/HANDOVER_runner19.md.
-Waiting for an Opus writer (offline work, allowed): p_wpf0 not loaded for host Nathan (local_b0e9c068/hodproxy_handover_2026-12-01_p_wpf0_not_loaded.md).
-wamrc B5 MET; C3 done 7c94dbc; left: release packaging, C4. Reserves: none; user opening Opus "Reserve 31+" (find by title). Release: 0.6.0-SUPERALPHA built 2026-12-01 (branch release/0.6.0-superalpha). Log: coordinator5_queue.md.
-
-
-**Status (2026-11-30, ~03:15 KST, coordinator 5, local_876cf27e-ebd5-4c7b-8e8d-b693e9271d95, takes over):** latest release 0.5.5-SUPERALPHA; main carries much
-Unreleased work (2b, 2c). Nothing pushed. **Game tests need the user's OK in chat** (one runner, the
-lock). Start new jobs as fresh sessions; if a start is refused (event turn, Remote Control, 5-working cap) message a
-free reserve the full brief and rename it, or put up a card when the user is at the desktop. Sessions report to the
-coordinator by SendMessage themselves (`CLAUDE.local.md`). History: `MAIN_COORDINATOR_HISTORY.md`.
-
-**State at ~22:30 KST (coordinator 5):** user at the desktop; game tests allowed this evening (one runner, the lock).
-Coordinator log: `coordinator5_queue.md` in side-session-notes\local_5827b28d-...; check notes and diagnoses in
-side-session-notes\local_876cf27e-.... Since 19:30: hub 256 + CotM D2/E (e2c5c23, c15745b, 9db8b15), item events
-(72cdaae, v0.27), speed/jump fix (3320c0a: walk + jump PASS in game, double jump not scaled), compiled mods plan +
-spec v0.28 with per-room custom collision shapes (e68f834, 2cd01db, 1a85e32, c9c7b9e), Mod Loader kinds (bc23450,
-a315903), Level Editor shapes (0858f1b, 9ba8784), host cards (55e7afa), H6 host Nathan gated (7d24b2e, 0b492d8),
-Familiars plan (6152e6a), CotM Lua enemies off (04a7f1f), Jump Boots off (7f25535), benchmark (a34d06c),
-WASM load-time compile design (ee3e2ab, ccc5ecb). **Running:** runner 5 (local_552005a1), proxy writer
-(local_4630bb55: motion-end loop, loop flag + held attack, double jump, kinds K2-K4, Familiars gaps), host package
-files (local_d74afab8: weapon art, Nathan body pages, seat-14 swing), CotM follow-ups (own_shots_only, s103,
-soul/Orb scripts). **Release switches** (flipped on main 2026-12-01, shipped in 0.6.0-SUPERALPHA): JUMP_BOOTS_IN_MOD,
-NATHAN_HOST_IN_MOD, KINDS_IN_MOD, cotmkit.SCRIPTED. **Owed by the user:** a release when wanted (Opus max review over
-all changes since 0.5.5); the wamrc ship-or-dev-only decision before WASM step C3.
+**Status 2026-12-02 late (coordinator 10, id in `CLAUDE.local.md`): latest release 0.6.1-SUPERALPHA** (not pushed;
+the user cancelled the push/release). Since then on main: **all 12 characters are hosts** (templates da5eaac Julius,
+805435d, aeac840, 7a95736, e8a4a06, 55f6688, 8a97444; proxy rows ca9e277 + b81ad8a); **Dana's five mods no longer ship**
+(72559a4; changes to them go to Dana as patches/PRs, builders write to `tools/dana_mods`); Dana's requests 4-6 (5ffe649),
+7a/7b (75082ee, 7c designed, 2 needs a capture), 8 (ca031e2, script art retried all stage); .hodmod cap 256 (a2994fc);
+PC-98 Rusty source, scaling, draw places, animation tables (c7f9860..2179ffc); weapon-index caps only Shanoa's (a5b09cb).
+Nathan player report: cause found (Simon's whip row), generic part f9c66cd, Nathan patch B + v10 in notes waiting on the
+user's call: left to Dana; patches sent as PR DanaCrysalis/CVHDmods#1 (gh signed in as diabloterrorgf). Music zones
+(f52e050: editor layer 9, built-in music-zones mod, hod.music). Player log (91371e2; proxy checks the game's guest code, 21d56b5). Dana 7c (3f80a47: remote copies keep held attacks), 9 (30b0664: cast_fire, Lua sub-weapons).
+2026-12-03 (coordinator 10 handing over to 11): guides + changelog PDFs (f71f607, 6bca799; `tools/make_changelog_pdfs.py`);
+PR #1 also carries 7c + request 9 notes; WASM `compile` key (5c8511e), G1/pure pool/C4 being committed by wasm-compile-c4;
+Enemy Maker finish = card task_cd48bc19 (user asked). Owed too: compile-never vs auto log check.
+**2026-12-03 ~00:30 KST, coordinator 11 (local_a372b2e4):** done: WASM G1/pure pool/C4 c84667a, Enemy Maker own-enemy
+boss 796c6d3, test fix f9a2956. **User asleep: game tests allowed until they say stop** (one runner: runner22
+local_9f63a6e3); running: equip-move-scripts local_1410ea91 (Dana: jump/dive kick/backdash API), wasm-pure-kinds
+local_d33fc59b. Reserves (idle, brief by SendMessage + rename): r1 local_8f524c7f, r2 local_94fb0c1f, r3 local_57109f14,
+r4 local_c85f117c, r5 local_bb58c486, r6 local_de761f81, r7 local_ef242d47, r8 local_f45921e0, r9 local_976a5ffc,
+r10 local_c34f2f71, r11 local_a17900ea, r12 local_a6bd8bea, r13 local_5be0d865, r14 local_e4eaad87, r15 local_dfcdd7ac,
+r16 local_205b3069, r17 local_cfbe9ef0, r18 local_15240e10, r19 local_fdcc581f, r20 local_de363c0a. Reserves start on
+Opus: set_session_model to Sonnet before briefing Sonnet-grade work (checklists, docs, builds, inventories).
+Night of 12-03 so far: dce38b8 equip moves (Dana answer in coordinator notes, not sent), 70a03f0/fa01275/6104b54 pure
+kinds (stat_curve, shot_path live; cell_height designed, live later in 6f50e98), 7fb472c+cdb21ca K10 v2, 79c106e+5731f51 examples/script_features,
+45de71e runner22 results (no FAILs; 233 boss bar/stage clear unverified). Reserves used: r1 (retired), r2 K10 (done),
+r3 K10 proxy, r4 examples (done), r5 Dana PR review, r6 pure kinds 2, r7 runner 23 (only game runner now).
+Later: cdb21ca K10 proxy (r3 done), 01075e0 Dana PR #1 rebased to her main (head 10dbbd8, open), f9eec8d can_kick +
+air_backdash, f17c690 yoko-dive-kick built-in mod (equip-move-scripts local_1410ea91, done). Working: r6 local_de761f81
+(cell_height, hit_filter on census, shot_path test mod), r7 runner 23 local_ef242d47 (queue: 233 retry, EM1-15, YK1-6,
+K10-G1..7, census, pure kinds), r8 local_f45921e0 Character Viewer tab in the Mod Loader (user; future Character Maker),
+r9 local_976a5ffc hitbox/hurtbox/collision overlay mod with key toggles (user: SHIPS next version). Free reserves:
+r11-r20 (r10 became coordinator 12). Deletable: r1, r2, r3, r4, runner22, ai-limit-check, wasm-compile-c4. Queue empty -> one Opus max review since 0.6.1, fix MAJORs.
+**2026-12-03 ~03:40 KST, coordinator 12 (local_c34f2f71) hands over to coordinator 13 (r20 local_de363c0a).** Details
+of the night: `MAIN_COORDINATOR_HISTORY.md` "Coordinator 12". User asleep-ish (answers over Remote Control now and then);
+game tests allowed until they say stop, ONE runner. Done and on main tonight: cell_height 6f50e98, hit_filter 8b452a9,
+EM2 fde7c57 + EM7 60e9c8e + EM13 525cd3f (all game PASS), K10-G2 fef5edd (game PASS), Character Viewer 426b963/adfac08,
+equipment effects + tint + "Prismatic Plodders" example 1cf56f1, hitbox overlay mod bbdde37 (SHIPS next version), Fuma
+trio warning cbe34d7, Fuma trio clones 65315e9 + Fixed Clones (boss/mini-boss) 9969f85, packages 21-99 5acbfe8.
+Finding: custom variants of the Fuma trio never activate outside their stage (wait for partners at fixed points); Legend
+of Fuma has ONE real boss (Ryukotsuki), the trio are optional mini-bosses (docs/research/MULTI_BOSS.md, r18).
+**Working:** RUNNER 25 r19 local_fdcc581f (Sonnet; queue in runner24_HANDOVER.md: H1, C1, 7d, FT1-3/6, 238, K10 G5/G6,
+TINT-1..5, hitbox overlay, CV-G1..3, EM 237/163/236, YK2 close-up/YK3-6); r11 local_a17900ea fixing FAIL H2 (hit_filter
+nosub: census shows class (6,3) is the whip hit, not the sub-weapon); r18 local_15240e10 (Opus, user asked) false boss
+tags + multiple real final bosses: proxy kind boss_rules + editor checkboxes, replaces r16's fuma_hold (FT5 waits on
+it); r16 local_205b3069 waits for FT results / boss_rules. Idle and finished (reply to their testers only): r3 K10,
+r8 Character Viewer (waits on the user: add Dana's upstream Nathan v8 from work/dana_nathan_upstream/?), r9 overlay,
+r12 equipment, r13 moves, r17 packages. Free reserves: none (r20 = coordinator 13). Deletable: r1, r2, r4, r6, runner22,
+runner 23, runner 24, ai-limit-check, wasm-compile-c4, equip-move-scripts, wasm-pure-kinds. Open: shield-guard census
+tuple; EM11 (2nd local player); EM5 (triple-jump mod). Queue empty -> one Opus max review since 0.6.1 (main 9c7d782),
+fix MAJORs. No release, push or deletions.
+**Coordinator 13 (r20 local_de363c0a) from ~03:45 KST.** H2 fixed cd58e4e (classes 4/6 swapped in names only; proxy
+proxy_8b452a9 still valid); r11 owes game reruns via runner 25: H2 (nosub md5 36043b17), H1, C1, 7d; results go to r11.
+Boss rules 5cf44c8 (r18: Target tag / Must be beaten / More boss rooms, proxy kind boss_rules; round-3 fixes unreviewed
+after the cap); game checks MB-0..7 queued with runner 25; r16 drops fuma_hold, sends FT5. Release: rebuild the
+collision-shapes .hodmod.
+Fuma trio (r16): 74d66a9 boss form on boss rules, ecc7e51 partner-search freeze (FT1.1 FAIL) + duplicate mini-boss
+entries fixed; runner 25 reruns FT1.1, FT2/3, FT6 kills, FT5. r16 also asked to add a ReadScope to apply_gravity (same
+slow readable() pattern): done 902c22d, game check GC1 queued with runner 25.
+User 2026-12-03: Dana's upstream Nathan v8 stays OUT of the Mod Loader (r8 told).
+User: convert own mods to WASM where AOT helps -> r13 local_5be0d865 (not Dana's mods; checks via runner 25).
+Secret bosses 8f1ae84 (r18, user asked; last fix after the review cap); MB-8 queued with runner 25.
+r13: no user mod worth converting (overlay ~200 us/frame, revisit); user told r13 "All calls should be available in both
+lua and wasm" -> Lua/WASM API parity in 3 stages (debug view+set/grounded/ceiling_push; charhost calls+events; enemy/shot
+calls+think events).
+Level Editor Guide + PDF: Fuma trio Fixed Clones section fd0c02d (r16, user asked).
+**User ~04:00 KST: RELEASE + PUSH APPROVED** once every task is done and the Opus max review (since 0.6.1, main
+9c7d782) and its MAJOR fixes are complete: build **0.7.0** (user; -SUPERALPHA suffix as before) (RELEASES_START_HERE recipe), push its snapshot to
+the USER's GitHub (diabloterrorgf/Castlevania-Harmony-of-Despair-Tools, publish_snapshot.py) and make the GitHub
+release. Never Dana's repo. Memory: github-publish.
+**~07:30 KST: queue nearly empty.** OPUS MAX REVIEW running: r1 local_8f524c7f (max effort) -> findings file
+opus_max_review_0.7.0.md in the coordinator notes folder; coordinator routes MAJOR fixes, then 0.7.0 build + push.
+MB-4 PASS (runner 26): boss rules fully game-checked. Runner 26 queue empty (idle).
+**Opus max review DONE (r1): 5 MAJOR, 0 CRITICAL** (opus_max_review_0.7.0.md). Fixing: #1 solo/co-op-only must-beat
+never clears + #3 l-boss-more listener -> r18; #2 wasm examples lack builds + package check, #5 publish_snapshot
+excludes Dana's code (decided: exclude by prefix) -> r12; #4 resizeLevel skips music zones -> r9. Then 0.7.0 build+push.
+#2 + #5 DONE 0b77494 (r12). #4 DONE 9578563 (r9). #1 + #3 DONE a3c5068 (r18: solo/co-op-only must-beat refused at build). ALL 5 FIXED.
+**RELEASE 0.7.0-SUPERALPHA in progress: r12 local_a6bd8bea (Sonnet)** builds from a clean worktree, pushes the snapshot to
+the user's repo, creates the GitHub release. Open user question: leave Dana's code in GitHub history (0.6.1 snapshot)? NOTE for the release: work/publish holds a TEST snapshot 1ba53f3 (from 55df854) on top of
+origin/main 71c8f7d: drop it (reset work/publish to origin/main) before the real --ref release/0.7.0 --push. The
+0.6.1 snapshot already on GitHub contains Dana's folders (shipped with her OK then); 0.7.0 removes them going forward.
+Unchecked-in-game release risks: music zones, six newer host templates, boss rules online. Minor shot_path note (r6): a right-moving pathed shot outlives the room
+(game cull only left/top?); mods should end it (hod.shot_end / bounded path); mention in the spec when next touched. Blocked on the user/2 PCs: 236 JP + loopback, YK6, net delivery, online.
+Runner 25 (a67fe63): Fuma rounds 1+2, H2 rerun/H1/C1, GC1 done; next hit census, MB-0..8, 238, K10 G5/G6, TINT, overlay,
+CV-G, EM 237/163/236, YK. TRAP: play_chapter fast start overwrites the copy's dxgi.dll with tools\bin's BF240EF3; copy
+the test proxy in after it (runner 25 auditing tonight's PASSes for this). Fix of play_chapter -> r12 local_a6bd8bea (Sonnet).
+Fuma round 2 (r16): FT1.1/1.2/2/3/6/5 + GC1 PASS; open: third kill (Decapiclops unhittable after y writes; base point).
+Proxy audit (runner 25): behaviour runs VALID; em_boss.py runs INVALID (233, 234, 236 x3, boss1/2/3/normal of runners
+22-24 ran BF240EF3) -> requeued; FT5 to rerun with MB (Fuma ran BF240EF3). Fixed 7a4cac4: play_chapter --proxy <file> / --keep-proxy, md5 logged
+(default still replaces, for Play; r12 done, idle).
+Lua/WASM parity (r13): e0e3618, 71365db, ed4daf1 (debug view, charhost, enemy/shot calls, object/char events to WASM);
+483deb0 no mod converted. Boot check out_par3 f821883e queued. r13 doing stage 5 (input, net receive, answered events)
++ an in-game WASM test mod for the owed WASM-call checks.
+Fuma trio DONE (r16, idle): all game checks PASS incl. FT5 on boss_rules proxy; 9e550e0 guide note (Decapiclops needs a
+reachable room). Unchecked: boss chest appearing, online. Release: make sure test clone rt4jf / zz_test_* levels don't ship.
+Runner 25 (6e0ce32, 645022c): par3 boot PASS (f821883e, AOT tier live); MB-0..3,5..8 + FT5 PASS; open MB-4 (no DLC
+placement, r18), boss chest not visible in strips, H2r whip FAIL not reproduced (r11). Owed: WASM-call checks (r13 mod).
+Pure kinds (r11, cb14d98): H2 nosub PASS, C1 PASS, H1 partly (no enemy shot reached the player). Owed: noshot vs a
+real enemy shot, shield-guard census tuple, 7d shot_path (runner 25 queue).
+**RUNNER 26 = r17 local_cfbe9ef0 (Sonnet)** takes the queue from runner25_HANDOVER.md (coordinator notes folder);
+runner 25 local_fdcc581f hands it the lock, then retires. H2 rerun PASS x2; MB-8c: Puppet Master face close-up still
+plays (to r18).
+Boss rules game checks DONE (r18 ddcdf36): MB-0..3,5..8,8c + FT5 PASS; empty-slot experiment reverted (Puppet Master
+close-up is its own entrance, can't be fully secret). r18 now looks at: no boss chest on clear in the test level (even
+unflagged). MB-4 owed (runner 26).
+Parity stage 5 b0ffb97 (r13): answered events via answer() import, input, draw_body, net_on; proof mods wasm-parity +
+wasm-host queued with runner 26 (out_par5 CFF84713). r13 adding a WASM enemy proof mod; net delivery owed (2 PCs). Done fcac5d3 (zz-wasm-enemy, queued with runner 26;
+start via Loader Start/Play for HOD_BEHAVIOUR). r13 finished, idle.
+Boss chest: not a bug (gimmick x whole px vs enemy x half px; runner looked at the wrong spot); MB-CH PASS e92d729.
+r18 done apart from MB-4 (runner 26).
+Runner 26 (e9d1905..73b06eb): EM 233/234/238 PASS, 236+237 PARTIAL, 163 FAIL (walls-off clones fall through floor) ->
+r16; WASM parity/host PASS, wasm-enemy PASS to kill, dying INVALID (clone art path missing) + debug view n=0 -> r13.
+r16: 163 = designed (walls off + gravity on falls; doc 8f43670, recheck with gravity off queued); 237 harness offset
+(recheck queued); 236 only recorder gap. No engine bug.
+r13 3db08e6: module-clone "art": "template" (Bat sheets copied from player's DLC 04) fixes wasm-enemy's invisible bat;
+rerun queued. Debug view n=0 is by design (500 ms arm; README fix 53f8b9c) = PASS. r13 done; wasm-enemy rerun PASS 5ca555f (parity fully game-checked except net delivery, 2 PCs).
+EM rechecks 9be9c0c: 237 PASS; 163 (walls+gravity off) matches the landing-wait warning, nothing to fix. Owed: Glasya
+state 4/5 near the player, 236 recording + JP twin. r16 idle.
+Hitbox overlay (r9 local_976a5ffc): F9/F1 FAILs fixed 968c9a8 (hod.key counts quick taps; pad toggle = 1 s left-stick
+hold); recheck ALL PASS (runner 26). Owed: F2 frame time, shield guard box; hurtboxes now drawn over the fill 890dab0: ALL PASS incl. F2 (no cost) + shield guard box. Overlay DONE (r9 idle).
+Character Viewer CV-G1..3 results 0fe3126 (r8). Open: game draws a hurtbox on 365/415 Soma frames with no art box ->
+RE of 8244A450 by r3 local_57109f14 (Opus): solved d14da54 (per-character default box entity+0x980, ctrl entry 164,
+standing/crouched); viewer draws it 2a60740 (all 12 incl. Richter, r8); runner 26 size check queued.
+Yoko dive kick (f17c690; owner equip-move-scripts, retired): YK2-5 PASS 0ac0e91, YK6 needs 2 PCs. Nothing to fix.
+CV-G2 partial, G3 skipped (r8). Runner 26 left: hurtbox size check, H1 enemy shot, 7d, MB-4, 236 loopback/JP.
+Runner 26 (03a3f00, f8ac28b, cb81b61): H1 noshot PASS, default hurtbox idle/crouch PASS. **7d shot_path "sine" CRASHES
+the game (2/2, exe+0x224EE3 / +0x1AE81CD) FIXED fb15572 by r11 (wrapper vs module object offsets); 7d rerun ALL PASS on proxy_e35a94c (421da9eb)**; also hitfilter-noshot.hodmod has an empty builds list.
+Runner 26: TINT-1..5 PASS 0bc643b, K10 G5/G6 PASS, overlay b085aef PASS. To r12: prismatic-plodders manifest lacks
+"builds" (Loader refuses it); play_chapter.py:536 sets HARMONY_MNK_MODE=true (breaks the no-mnk rule). Fixed 152b436 + 736a6db (builds lists in 9
+examples, pack_hodmod default; play_chapter --no-mnk, test launches must pass it). r12 done. Pre-existing: test_cotm_enemies_mod 1 FAIL from an uncommitted
+make_hodmods.py version bump (someone else's).
+**Game tests need the user's
+OK:** boot check of toolsin proxy bf240ef3 (b81ad8a), host checks per `HOD_PROXY_START_HERE.md`, D7-1..5, guest-code boot on game_setup_v060, 7c two-PC online, R9-1..6, Ch6 art, music zones (MUSIC_SWITCH.md),
+solid cells, glyphs/nathan v9. History: `MAIN_COORDINATOR_HISTORY.md`.
 
 This is the entry point for any AI that picks up this project. Read the area handover for your task (section 3).
 
@@ -44,98 +150,19 @@ is built from the player's own copy.
 
 ## 2. Current state
 
-- **Latest release: 0.5.5-SUPERALPHA** (2026-11-27).
-  - Release branch `release/0.5.5-superalpha` (c97b2f6); on main, 553acb9.
-  - Outputs in `dist/`: `HoD-Editor-0.5.5-SUPERALPHA.zip/.7z`, `github-release-0.5.5-SUPERALPHA/` (ready to drag onto
-    GitHub's release page: zip without Dana's five ported mods, the two .hodmod guides, `RELEASE_DESCRIPTION.md`,
-    `HOW_TO_UPLOAD.md`), `DISCORD_` and `RELEASE_NOTES_0.5.5-SUPERALPHA.md`.
-  - Releases since 0.5.4 are built from a branch cut from the **previous release's tree**, not from main. Main
-    carries dev-only work under `## Unreleased`, which includes the behaviour engine.
-- **License: GNU GPLv3 or later** since 2026-11-29 (user: anyone using our code must open-source their project).
-  Docs and research data (`docs/`, `tools/hodlib/ai_originals/`) are CC BY-SA 4.0 (`LICENSE-docs`); the two `.hodmod`
-  guides' examples are free to copy. Releases up to 0.5.5 stay 0BSD. Content made with the tools isn't covered. `NOTICE.md`:
-  the parts ported from Dana's (danacrysalis) CVHDmods are under Dana's MIT License (added 2026-11-25). The GitHub
-  release leaves Dana's five ported `.hodmod` files out (nathan, cotm-enemies, glyphs, shield-rod, familiars); the
-  Charlotte triple jump (our code, Dana's idea) stays. `tools/make_github_release.py` does this.
-- **Working tree:** `projects/test_level.json` is a local test level; leave it.
+- **Releases:** 0.6.1-SUPERALPHA (2026-12-02, branch `release/0.6.1-superalpha` 1d70318, worktree `work/release061`;
+  main 9c7d782) and 0.6.0-SUPERALPHA (2026-12-01, branch 37e0760; main 1af2bc0). Outputs in `dist/` (zip, 7z,
+  `github-release-*`, `RELEASE_NOTES_*`, `DISCORD_*`). Details and the recipe: `RELEASES_START_HERE.md`.
+  0.6.0 was built from main (the whole Unreleased list); 0.6.1 is 0.6.0 plus cherry-picks.
+- **Nothing pushed.** GitHub gets a cleaned snapshot per release (`publish/publish_snapshot.py`) only when the user
+  says to push.
+- **License: GNU GPLv3 or later** for code (since 2026-11-29); docs and research data CC BY-SA 4.0 (`LICENSE-docs`);
+  releases up to 0.5.5 stay 0BSD. `NOTICE.md`: Dana's (danacrysalis) ported parts are under Dana's MIT License. The
+  GitHub release leaves Dana's five ported `.hodmod` files out (`tools/make_github_release.py`).
+- **Working tree:** `projects/test_level.json` is a local test level; leave it. `projects/ch1_remake.json`, the
+  `zz_test_*` / `feat_test_*` projects and `tilesets/collision_shapes/`, `tilesets/zz_layout_test/` are local test
+  files, never committed.
 - **Test lock:** `C:\Users\<you>\Desktop\COMPUTER_TEST_LOCK.md`.
-
-## 2b. Work since 2026-11-28 (all committed locally, nothing pushed)
-
-- **License:** GPLv3-or-later for code (450e685); docs and research data CC BY-SA 4.0 (afb1ae8); Dana's ports MIT
-  (cb03eff). Mod Loader **Credits & License** button with `tools/modloader/static/credits.json` (ec55f4e, e2c3487).
-- **GitHub publishing:** `publish/publish_snapshot.py` (6703e87, 3f66ac3: AI license notice files); repo
-  `github.com/diabloterrorgf/Castlevania-Harmony-of-Despair-Tools`; push only at the next release, when the user says.
-- **New built-in mods:** More object memory (`object-heap`, c2ed335, game-tested), Custom time limit (`time-limit`,
-  8d43e52, with a Level Editor setting and Mod Loader checks). Mod Loader warns for Bigger sound memory (b70ab31).
-- **Bosses:** Legion copies fixed, DLC mini-boss clones, copies don't count toward the one-DLC-boss rule (367e32c,
-  c8804f9, 6e358e8, 39535fd); boss settings for every custom enemy and base-game boss copies (5c73896, 34ae575).
-  Findings: `docs/research/BOSS_STAGE_DEPENDENCIES.md`.
-- **Enemy Maker AI copies:** every "its own AI" rewritten, engine 3, bytecode format 2, the Imp with its own attacks
-  (2150dc1).
-- **Online:** research `NETPLAY_WREXXIAL_VS_DOJUTSU.md`, `LOCAL_COOP.md`, `ONLINE_SYNC_AND_DESYNC.md`; Steam tunnel
-  (App ID 480, SDK 1.65 downloaded; spec `STEAM_TUNNEL_SPEC.md`, handover `MODLOADER_DLC_START_HERE.md` section 8);
-  Mod Loader Online: desync check, setup differences shown as information only, steadier Steam rooms (41284e2,
-  da87582, f870fe9). Still owed: a real two-PC test over Steam with the user and a friend. User decisions: steadiness
-  through Steam only, never touching Wrexxial's server; automatic resync researched, not built.
-
-## 2c. Night of 2026-11-29/30 (coordinator 3; all committed locally)
-
-- **Done:** boss copies Astarte/Dracula (475af40); custom enemy sounds + attack own for 18 classes (0577b24); Mod
-  Loader behaviour groundwork + budget meter (1a41713); mod list import with the player's own files and per-player
-  missing / "not fully configured for play" lists in online rooms (421963c); behaviour proofs 2-3 (4002681, 1220962);
-  Shield Rod on the behaviour API (3240fcc, ae305f2, ac11f15); item slots (f7740f4, game-tested c1cc43c); Start-wait
-  and Skeleton Bomber bomb fixes (30eeda8); hidden warp mirror in "Enhanced Level Editor Features" (fcc9283);
-  Survival arenas: game mod (04aafe5), Level Editor Survival layer + Mod Loader arena picker (1ce6955, 7d9e952);
-  offline leftovers: Level Editor (2469cc8), Music/Play (6875585), Enemy Maker (76bca78); re-save asks for a new UUID
-  + randomness audit (df68550).
-- **Designs/research:** mod save data (af23197, 9a59b4d; R1-R7 76f0b9e, open point §9 item 6 for the user); UUID
-  identity (a2e7b84; D1-D5 settled); Survival stages (4f066ba); character slots (3f8db06, 163581f, CS-1..CS-4 settled);
-  save number-keyed fields (9d9c3a5).
-- **UUID build:** A1 0d1faea, P0 9d9c3a5, B1 0c92204, B2 ef3eb97, B3+B4 f5813c0, C1 c7ca43d.
-- **Running at hand-over (S0+S1 since done, 674d814):** UUID C2 save remap (local_f89f5ea3, in `modloader.py` Start hook + `saveremap.py`);
-  UUID C5 level references (local_25e8e960); character slots S0+S1 (local_46483cc2, commits plan task 10's text
-  too); behaviour engine next step (local_844c9283: CotM enemies on the behaviour API, then the proxy minors; the
-  only proxy writer).
-- **Queue (start each when its dependency is committed):** Mod Loader offline fixes after C2 releases `modloader.py`
-  (Cancel for a waiting Start, longer first CotM build wait, content-folder wording, pane headers under 650 px,
-  icon-sheet note, `status()` with a placed library, `resrecipes.VERSION`, Music/Play items 4 and 7 in
-  `EDITOR_MUSIC_AND_PLAY_START_HERE.md`, Charlotte water-flag clamp in `make_hodmods.py`); C3 mod lists after C2;
-  mod save data build after the location rewrite (proxy part after the behaviour session releases the proxy), then
-  C4; character slots S8 (Nathan's souls/whip on item slots + the triple jump's online text) after S2 (both edit
-  `make_hodmods.py`); S6 after C2; S7 last. S5 + CotM parts B, F: a fresh proxy session (card; the behaviour session finished 842946a, 5b67e61 and is gone).
-- **Reserves** (idle, for when the user is away and a start is refused; message the full brief, then rename):
-  reserve-2 local_7a532fa4, reserve-3 local_9a0114b8, reserve-4 local_aa54afd4, reserve-5 local_9b386e7c.
-- **Settled 2026-11-30:** mod save §9 item 6: stores go next to the game save (content root), see §9 item 1; the
-  Wrexxial long-names issue is dropped (not filed); the old worktrees were already removed on 2026-11-28.
-- **Coordinator 4** (local_5827b28d) from 2026-11-30 ~01:00 KST. Started: S1 hooks + S2 (local_230a4687), S3
-  (local_8e0801b3, Sonnet), S4 (local_adf113df), mod save location rewrite (local_11bf90ba, docs).
-- **Night 2026-11-30 01:00-07:00 (user asleep):** decisions without the user go to Opus medium+ and are written in
-  the area docs for the morning report; no game tests (BG3 "Playable Creatures" holds the lock from 01:00 and
-  messages the coordinator on release). Also started: S8 (local_81a6e23b; `make_hodmods.py` after S2), Mod Loader
-  offline fixes (local_92c18bef, Sonnet; `modloader.py` after C2), proxy S5 + CotM B/F (local_73ad8900). S3 done
-  499a1fb. Extra reserves were refused (5 working at once); when reserves 2-5 are used, finished sessions take the
-  next piece (C3 to the C2 session first). Proxy: S5 9c75e06, CotM B+F ceaec0e; proxy session continues with CotM
-  C+D, then the mod save proxy part (brief from the mod save build, local_20c30e60). Queued: CotM part G (Mod Loader
-  writes the `behaviour.txt` option lines) after the Mod Loader fixes and C2 release `modloader.py`.
-- **By 01:10 KST committed:** C2 7b98a79, C5 31d4e3a, C4 (inside the store build), S2+hooks 5e01d34, S4 a731d3a,
-  S5 9c75e06, CotM B+F ceaec0e, Mod Loader fixes bd256f4/fd2ab4e, mod save Loader side 106b1a7/7b0ee60 (stores stay
-  off until a proxy build carries `hodstores 1`). Running: S8 (local_81a6e23b, review), proxy CotM C+D then mod save
-  proxy part (reserve-2 local_7a532fa4), C3 then CotM part G (reserve-3 local_9a0114b8), S6 after C3 (reserve-4
-  local_aa54afd4). Left: S7 after S6 (reserve-5 or a finished session). Sessions done and deletable: S2, S3, S4,
-  Mod Loader fixes, mod save design, mod save build, old proxy (local_73ad8900).
-- **01:45 KST:** S8 done (7f0b74e, 46c0e63). S10 designed: `docs/research/CHARACTER_HOST_DESIGN.md` (752d3eb; user
-  settled CH-1..CH-6: Simon template, Nathan = H6 on the host, S9 dropped); H1 Simon RE running (reserve-10
-  local_60fab038); H0 waits for v0.22's merge. Game tests allowed tonight (user, 01:40): one runner, reserve-9
-  local_ea5f3362. Also running: S7 + test store (local_9b386e7c), behaviour Loader items (local_3a582bc7), Nathan
-  bugs analysis (local_e2ca2a93). Free reserves: 11 local_a4276ab6, 12 local_89295f19, 14 local_e8ccd010.
-- **02:30 KST:** Enemy Maker M5 built (82e9a24; its session deleted). Waiting: the runner's M5 attack-box result
-  (to the coordinator, notes file `m5_attack_box_results.md`; checks 2/4 failing = box flag bits wrong, fallback in
-  FROM_SCRATCH_ENEMY_DESIGN "M5"); after the proxy commits the `dll/shot/dllshot<5>` modules.txt rule, start a
-  fresh Enemy Maker session for M5's shot game checks (same M5 section + ENEMY_MAKER §5). Character host: H2
-  1d7007a; H3 (local_508a8e90) and H4 (local_16850e84) running; H5 queued in the proxy session (local_e6efd4ab).
-- **Branches:** old `release/0.4.1`, `0.5.1`, `0.5.3` and `fix/*` deleted, kept as `archive/*` tags (user OK,
-  2026-11-30). The `feature/*` and `preview/all-features` branches remain.
 - **Shared index:** private-index commits leave git's shared index stale ("MM"/"D " in `git status`); ignore it and
   always build a private index from HEAD.
 
@@ -143,9 +170,9 @@ is built from the player's own copy.
 
 | File | Area | State |
 |---|---|---|
-| `RELEASES_START_HERE.md` | how releases are built, 0.5.x fixes, worktrees | the release recipe that works; 0.5.0-0.5.2 investigation log in `releases/` |
+| `RELEASES_START_HERE.md` | how releases are built, 0.5.x fixes, worktrees | releases up to 0.6.1 and the recipe; 0.5.0-0.5.2 investigation log in `releases/` |
 | `CVHDMODS_START_HERE.md` | Dana's mods ported into the Mod Loader; the **Lua/WebAssembly behaviour API** spec | spec v0.2-v0.17 settled; v0.18-v0.20 pending v0.21 (majors listed at the spec's end), in `docs/research/behaviour_api/` |
-| `HOD_PROXY_START_HERE.md` | `dxgi.dll`: redirects, feature hub, Nathan/glyph/rod/familiar features, behaviour engine | engine step 1 (682dcb1) committed with **3 unfixed review MAJORs** (its section 5); boot check passed 2026-11-26 (38a5238) |
+| `HOD_PROXY_START_HERE.md` | `dxgi.dll`: redirects, feature hub, Nathan/glyph/rod/familiar features, behaviour engine | engine, WASM AOT tier, character host; release proxy boot check owed (its status block) |
 | `EDITOR_MUSIC_AND_PLAY_START_HERE.md` | the save's per-chapter music key, Mod Loader "to update", Play's start setup, the "plain mod" rule | done; 4 game tests owed |
 | `LEVEL_EDITOR_START_HERE.md` | the editor itself, Extended collision, Hard strength | done; accepted limits listed |
 | `ENEMY_MAKER_START_HERE.md` | clones, from-scratch enemies, the clone kit | M5 (own projectiles, sounds, bosses) open |
@@ -153,6 +180,8 @@ is built from the player's own copy.
 | `SOUND_MEMORY_START_HERE.md` | the Bigger sound memory mod | release-build test pending |
 | `CHARLOTTE_MODS_START_HERE.md` | triple jump and jump kick mods | the two mods together never tried |
 | `MODLOADER_DLC_START_HERE.md` | DLC codes DLC-0..10, names over 42 chars, the content-folder box | upstream Wrexxial issue drafted; dropped by the user 2026-11-30 (not filed) |
+| `DANA_REQUESTS_START_HERE.md` | Dana's notes after 0.6.0: bug A and item B done (0.6.1), open requests 1-7 | answers not sent yet |
+| `TIME_LIMIT_START_HERE.md` | the Custom time limit mod | see its file |
 
 The guides for mod makers ship in the package's `docs\` folder: `docs/HODMOD_REFERENCE_FOR_AI.md` (every field, rule
 and error of a `.hodmod`) and `docs/MARKUP_AND_BUILD.md`. Dana's hand-back is `docs/research/DANA_HANDBACK.md`
@@ -160,71 +189,24 @@ and error of a `.hodmod`) and `docs/MARKUP_AND_BUILD.md`. Dana's hand-back is `d
 
 ## 4. Open tasks, in rough priority order
 
-1. **Behaviour engine (proxy):** the 3 MAJORs are fixed (484e7ec), spec v0.21 is settled with icon-sheet merging
-   (ad93e0a), and step 2 (mod loading, `hod.*` API, events, deferred calls, snapshots, budgets) is committed up to
-   235f107 / 905f827. Next steps are in `HOD_PROXY_START_HERE.md` (status block and section 8). The Mod Loader side
-   is task 5.
-2. **Game tests owed** (each needs the user's OK to launch; section 5):
-   - 0.5.2's Sword Card arrows, familiar card icon and chest rates;
-   - a Nathan clone build from a packaged install, and on a PC with a long user name (0.5.5);
-   - the music-reinstall fix with a save that used the music menu;
-   - Play with a level using mod enemies;
-   - the triple jump + jump kick together;
-   - Music Packs edits after import;
-   - Sound memory's release-build test;
-   - from 2026-11-29/30: Shield Rod compiled vs Lua; hidden warp boot check + in-game; Survival arena (solo,
-     two-arena pick, swap back to co-op Chapter 1, online, under 6 starts); glyphs at their numbers after C1;
-     Skeleton Bomber bomb and Start-wait; Ectoplasm rows 7/8 look; mod save R1-R7's five checks (§8b.9);
-     character slots G1-G5; behaviour proofs' open checks (Lua plume quads, stage-end budget lines, body override).
-3. **Known bugs listed for players** (CHANGELOG, Known bugs):
-   - Nathan's Tackle stops dashing after an MP refusal (probably in Dana's original too);
-   - Nathan's shots near slopes and walls;
-   - (fixed in 30eeda8, game checks owed: the Skeleton Bomber's thrown bomb 8 px low; Start waiting for a build
-     dropped if HoD Tools closes).
-
-   The proxy's collision lock isn't proven deadlock-free (watch for a hang, not a crash: `docs/research/proxy_notes/KNOWN_BUGS.md`).
-4. **Small leftovers:**
-   - the triple jump's description still says "Everyone playing online together needs this mod", which contradicts
-     the no-online-restriction rule (fix the text in `tools/make_hodmods.py` and rebuild that mod);
-   - minor items in each area handover's open list.
-5. **Mod Loader side of the behaviour engine** (whenever the Mod Loader or `.hodmod` build work runs next): two
-   contract additions from the engine (34c3a8f, 235f107) are written up in
-   `docs/research/behaviour_api/LOADER_CONTRACT_2026-11-29.md`. The start build must write `row` lines into
-   `behaviour.txt`, and the Mod Loader should show a budget meter parsed from the `budget` lines in `hodproxy.log`.
-6. **Mod save data (user, 2026-11-29: add to the plan):** the game's `savedata.dat` is a fixed 15,104 bytes with
-   fixed arrays (32 chapters, kill counters, one inventory byte per item id) and no free room, and behaviour mods can
-   only read it (`hod.save_slot`). Mods that keep their own progress need a separate per-save, per-mod file kept by
-   the Mod Loader or the proxy. Needs a design first (Opus): where it lives, which save slot it follows, size caps,
-   the `hod.*` calls (a spec addition after v0.21), what happens online and when a mod is removed.
-   **Design done** (`docs/research/behaviour_api/MOD_SAVE_DATA_DESIGN.md`; stores next to the game save at
-   `<content root>\hodmods\<uuid32>-SAVES\<xuid>\` since 4db4736, user 2026-11-30). **Mod Loader side built**
-   (106b1a7, 7b0ee60; off until a proxy build has `hodstores 1`). Left: the proxy part (brief
-   `mod_save_proxy_brief.md` in the coordinator's notes folder, proxy session), C2's `numbers.json` move under
-   `store.lock` (given to the S6 session), Debug mode's "Use a test store", game checks §8b.9 1-6.
-7. **Housekeeping:** done 2026-11-30 (old branches kept as `archive/*` tags; ~10 GB of old captures and test game copies deleted).
-8. **Catacombs stage:** the level was not recreated (user's choice). The deliverable is the mod enemies and items in
-   the editor. The stage is REDRUM's, who allows his compiled maps, but the file hasn't been obtained.
-9. **UUID identity (user, 2026-11-29):** every thing a creator makes (mods, items of every kind, characters, levels,
-   custom and library enemies, music packs, lists) gets a UUID minted by its tool; code keys everything by UUID and
-   names are display text only; the tools map UUIDs to the game's numbers per install and remap the save when a
-   number moves. **Design done:** `docs/research/UUID_IDENTITY_DESIGN.md` (build plan §13: A1 identity core first,
-   then B1-B4, C1 item slots' name keys -> UUIDs, C2 save remap, C3-C5). D1-D4 accepted as recommended (user, 2026-11-29). **All mods
-   change to UUIDs** (user, 2026-11-29): old name ids are accepted as legacy in the next release only, then dropped.
-   Done: A1 0d1faea, P0 9d9c3a5, B1 0c92204, B2 ef3eb97, B3+B4 f5813c0. Next: C1 (card proposed), then C2 and C5,
-   then C3/C4. C5 also takes ITEM_SLOTS_SPEC §10b (the Level Editor places item-slot items, by UUID not name).
-   ITEM_SLOTS and MOD_SAVE_DATA changes are listed in §11 for their owners.
-10. **Character slots** (from the item-slots session, 2026-11-29): a second new character beside Nathan, per
-    `docs/research/ITEM_SLOTS_SPEC.md` §10c: character ids 12-16 handed out by a registry (by UUID), more than one
-    player module per start, Nathan's souls and whip onto item slots, martial arts as a kind. Needs Opus (proxy,
-    player modules). **Design done:** `docs/research/CHARACTER_SLOTS_DESIGN.md` (seats are 12-15, not 12-16: id 16
-    is the base game's hidden Axe Armor; select list holds 16 rows; build plan S0-S8 §8; decisions CS-1..CS-4 §9
-    settled by the user 2026-11-30: seats per start, save move yes, Nathan treated like the others (pinned 12 for
-    the next release only, then per start: S9), mods never bring a module: a built-in character host runs Lua/WASM
-    characters (S10); owed game checks G1-G5).
+1. **Dana's requests** (`DANA_REQUESTS_START_HERE.md`): all built except 2 (Defensive Gear card slot: needs a game
+   capture, D7-5), 3 (Nathan's per-frame whip boxes: Dana's mod, left to her) and 7's Charm crash (waiting for Dana's
+   log). Fixes for her mods go to PR DanaCrysalis/CVHDmods#1; `answers_for_dana.md` not sent yet.
+2. **Game tests owed** (each needs the user's OK and the test lock): the 0.6.x release proxy's boot check first (every
+   proxy build gets one); then the lists in local_b0e9c068's runner19 handover and local_876cf27e's
+   `release_game_check_2026-12-01.md`; built-in mod updates with Dana's v8 files; scripted CotM v4.
+3. **WASM step C4** and the manifest `compile` key: session wasm-compile-c4 started 2026-12-02.
+4. **CotM enemies to the Enemy Maker** (later; they ship scripted and untested in game).
+5. **Online:** a real two-PC test over Steam with the user and a friend (`MODLOADER_DLC_START_HERE.md` section 8).
+6. **Known bugs listed for players:** Nathan's Tackle stops dashing after an MP refusal; Nathan's shots near slopes and
+   walls; the proxy's collision lock isn't proven deadlock-free (`docs/research/proxy_notes/KNOWN_BUGS.md`).
+7. **Catacombs stage:** not recreated (user's choice); the deliverable is the mod enemies and items in the editor.
 
 ## 5. Standing rules (from the user; Claude Code also keeps these in its project memory)
 
 - **No pushing.** Commit locally only, and only when the task calls for it or the user asks.
+- **Dana's mods are no longer shipped (user, 2026-12-02):** nathan, cotm-enemies, glyphs, shield-rod, familiars. A
+  change they need goes as a PR to `github.com/DanaCrysalis/CVHDmods`; generic engine/loader features stay ours.
 - **Shared checkout, partial commits:** use a private index (`GIT_INDEX_FILE=<temp>`, `git read-tree HEAD`, stage only
   your files or hunks, a plain `git commit`, then `git restore --staged -- <paths>`). Never `git commit -- paths`,
   never amend or reset the shared index.

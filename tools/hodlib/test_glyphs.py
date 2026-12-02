@@ -419,7 +419,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
 
     # 5. the built glyphs.hodmod against the dev Wrexxial game, when it is here (read only)
-    built = os.path.join(TOOLS, "modloader", "mods", "glyphs.hodmod")
+    built = os.path.join(TOOLS, "dana_mods", "glyphs.hodmod")
     exe = os.path.join(REPO, "recomps", "wrexxial", "game", "harmonyrecomp.exe")
     dlc_root = os.path.join(REPO, "recomps", "wrexxial", "game", "user", "0000000000000000", "58410A7A", "00000002")
     if os.path.isfile(built) and os.path.isfile(exe) and os.path.isdir(dlc_root):

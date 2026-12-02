@@ -761,75 +761,77 @@ static int char_extra_of(const char* s, size_t n) {
 static const char* const kScaleField[3] = {"walk_base", "jump_vy", "jump_g"};
 static const double kVelMax = 3000;   // (v0.3 A: px/s)
 
+// A host field of the mod's character p (hod.get / WASM get_num): 1 read into *v (*ty 0 a number, 1 a bool, 2 an
+// integer), 0 unreadable now, -1 not a host field of the mod's character p (the caller goes on to its own fields)
+static int char_field_get(Mod& m, uint64_t h, const char* name, size_t n, double* v, int* ty) {
+  if (!m.nchars) return -1;
+  uint32_t g = 0;
+  HostChar* c = char_of_player(m, h, &g);
+  const charhost::Template* t = c ? char_template(*c) : nullptr;
+  const charhost::Field* f = t ? charhost::field_named(*t, name, n) : nullptr;
+  int x = t && !f ? char_extra_of(name, n) : CX_NONE;
+  if (!f && x == CX_NONE) return -1;
+  bool ok = false, is_bool = false, is_int = false;
+  *v = 0;
+  if (f) {
+    ok = char_read(g, *f, v);
+    is_int = f->type != charhost::FT_F32;
+  } else if (x == CX_VX || x == CX_VY) {
+    ok = game_host_rd(g, charhost::FO_BODY, x == CX_VX ? 336 : 340, charhost::FT_F32, v);
+  } else if (x == CX_GROUNDED) {
+    bool on = false;
+    ok = char_grounded(g, *t, &on), *v = on, is_bool = true;
+  } else if (x == CX_CROUCHING) {
+    ok = char_read_named(g, *t, "state", v), *v = charhost::in_list(t->crouch, t->ncrouch, (int)*v), is_bool = true;
+  } else if (x == CX_SEAT) {
+    ok = true, *v = c->seat, is_int = true;
+  } else if (x >= CX_WALK && x <= CX_GRAVITY) {
+    const charhost::Field* sf = charhost::field_named(*t, kScaleField[x - CX_WALK], strlen(kScaleField[x - CX_WALK]));
+    ok = sf && sf->def != 0 && char_read(g, *sf, v), *v = ok ? *v / sf->def : 0;
+  } else if (x == CX_AIR_JUMPS) {
+    int8_t a = c->air_jumps_now.load();
+    ok = true, *v = a < 0 ? t->aj_native : a, is_int = true;
+  }
+  *ty = is_bool ? 1 : is_int ? 2 : 0;
+  return ok ? 1 : 0;
+}
 // hod.get(p, name) for a host field: pushes 1 value (nil: unreadable now) and returns 1; -1 when name is not a host
 // field of the mod's character p (the caller goes on to its own fields)
 static int char_get_field(lua_State* L, uint64_t h, const char* name, size_t n) {
   LuaMod* lm = lm_of(L);
   if (!lm->mod->nchars) return -1;
   bh_engine_enter(L);
-  uint32_t g = 0;
-  HostChar* c = char_of_player(*lm->mod, h, &g);
-  const charhost::Template* t = c ? char_template(*c) : nullptr;
-  const charhost::Field* f = t ? charhost::field_named(*t, name, n) : nullptr;
-  int x = t && !f ? char_extra_of(name, n) : CX_NONE;
   double v = 0;
-  bool ok = false, is_bool = false, is_int = false;
-  if (f) {
-    ok = char_read(g, *f, &v);
-    is_int = f->type != charhost::FT_F32;
-  } else if (x == CX_VX || x == CX_VY) {
-    ok = game_host_rd(g, charhost::FO_BODY, x == CX_VX ? 336 : 340, charhost::FT_F32, &v);
-  } else if (x == CX_GROUNDED) {
-    bool on = false;
-    ok = char_grounded(g, *t, &on), v = on, is_bool = true;
-  } else if (x == CX_CROUCHING) {
-    ok = char_read_named(g, *t, "state", &v), v = charhost::in_list(t->crouch, t->ncrouch, (int)v), is_bool = true;
-  } else if (x == CX_SEAT) {
-    ok = true, v = c->seat, is_int = true;
-  } else if (x >= CX_WALK && x <= CX_GRAVITY) {
-    const charhost::Field* sf = charhost::field_named(*t, kScaleField[x - CX_WALK], strlen(kScaleField[x - CX_WALK]));
-    ok = sf && sf->def != 0 && char_read(g, *sf, &v), v = ok ? v / sf->def : 0;
-  } else if (x == CX_AIR_JUMPS) {
-    int8_t a = c->air_jumps_now.load();
-    ok = true, v = a < 0 ? t->aj_native : a, is_int = true;
-  }
+  int ty = 0, r = char_field_get(*lm->mod, h, name, n, &v, &ty);
   bh_engine_leave(L);
-  if (!f && x == CX_NONE) return -1;
-  if (!ok) lua_pushnil(L);
-  else if (is_bool) lua_pushboolean(L, v != 0);
-  else if (is_int) lua_pushinteger(L, (lua_Integer)v);
+  if (r < 0) return -1;
+  if (!r) lua_pushnil(L);
+  else if (ty == 1) lua_pushboolean(L, v != 0);
+  else if (ty == 2) lua_pushinteger(L, (lua_Integer)v);
   else lua_pushnumber(L, v);
   return 1;
 }
 
-// hod.set(h, name, v) -> bool: a host character's writable field (the mod's own character, this machine's player):
-// the template's owner_write fields (range-checked), velocity.x/y, move.* (scales of the native value)
-static int api_set(lua_State* L) {
-  LuaMod* lm = lm_of(L);
-  uint64_t h = lm_to_handle(L, 1, K_PLAYER);
-  size_t n = 0;
-  const char* name = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &n) : nullptr;
-  if (!h) return luaL_error(L, "hod.set: the first argument must be a player handle");
-  if (!name) return luaL_error(L, "hod.set: the field must be a name");
-  double v = luaL_checknumber(L, 3);
-  if (!std::isfinite(v)) return luaL_error(L, "hod.set: the value must be a finite number");
-  bh_engine_enter(L);
+// hod.set / WASM set: a host character's writable field (the mod's own character, this machine's player): the
+// template's owner_write fields (range-checked), velocity.x/y, move.* (scales of the native value). The write's
+// result, or false with *refuse (the call raises / traps) when the field or value is never allowed.
+static bool char_field_set(Mod& m, uint64_t h, const char* name, size_t n, double v, const char** refuse) {
   uint32_t g = 0;
-  HostChar* c = lm->mod->nchars ? char_of_player(*lm->mod, h, &g) : nullptr;
+  HostChar* c = m.nchars ? char_of_player(m, h, &g) : nullptr;
   const charhost::Template* t = c ? char_template(*c) : nullptr;
   const charhost::Field* f = t ? charhost::field_named(*t, name, n) : nullptr;
   int x = t && !f ? char_extra_of(name, n) : CX_NONE;
-  const char* refuse = nullptr;
   bool ok = false;
   bool owner = c && char_owner(g) && !c->fallen.load();
-  if (!c) refuse = "only a host character's fields of this mod's own characters";
-  else if (f && f->access != charhost::FA_OWNER_WRITE) refuse = "that field is read-only";
-  else if (f && !(v >= f->lo && v <= f->hi)) refuse = "the value is out of the field's range";
-  else if (!f && (x == CX_VX || x == CX_VY) && !(v >= -kVelMax && v <= kVelMax)) refuse = "velocity is -3000..3000 px/s";
-  else if (!f && x >= CX_WALK && x <= CX_GRAVITY && !(v >= t->move_lo && v <= t->move_hi)) refuse = "a move scale is out of range";
-  else if (!f && x == CX_AIR_JUMPS && !(v == std::floor(v) && v >= 0 && v <= t->aj_max)) refuse = "move.air_jumps_max is out of range";
-  else if (!f && (x == CX_NONE || x == CX_GROUNDED || x == CX_CROUCHING || x == CX_SEAT)) refuse = "not a writable host field";
-  if (!refuse && owner) {
+  *refuse = nullptr;
+  if (!c) *refuse = "only a host character's fields of this mod's own characters";
+  else if (f && f->access != charhost::FA_OWNER_WRITE) *refuse = "that field is read-only";
+  else if (f && !(v >= f->lo && v <= f->hi)) *refuse = "the value is out of the field's range";
+  else if (!f && (x == CX_VX || x == CX_VY) && !(v >= -kVelMax && v <= kVelMax)) *refuse = "velocity is -3000..3000 px/s";
+  else if (!f && x >= CX_WALK && x <= CX_GRAVITY && !(v >= t->move_lo && v <= t->move_hi)) *refuse = "a move scale is out of range";
+  else if (!f && x == CX_AIR_JUMPS && !(v == std::floor(v) && v >= 0 && v <= t->aj_max)) *refuse = "move.air_jumps_max is out of range";
+  else if (!f && (x == CX_NONE || x == CX_GROUNDED || x == CX_CROUCHING || x == CX_SEAT)) *refuse = "not a writable host field";
+  if (!*refuse && owner) {
     if (f) {
       ok = game_host_wr(g, f->obj, f->off, f->type, v);
     } else if (x == CX_VX || x == CX_VY) {   // (the x/y velocity and its acceleration: Q5)
@@ -843,6 +845,21 @@ static int api_set(lua_State* L) {
       ok = true;
     }
   }
+  return ok;
+}
+// hod.set(h, name, v) -> bool
+static int api_set(lua_State* L) {
+  LuaMod* lm = lm_of(L);
+  uint64_t h = lm_to_handle(L, 1, K_PLAYER);
+  size_t n = 0;
+  const char* name = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &n) : nullptr;
+  if (!h) return luaL_error(L, "hod.set: the first argument must be a player handle");
+  if (!name) return luaL_error(L, "hod.set: the field must be a name");
+  double v = luaL_checknumber(L, 3);
+  if (!std::isfinite(v)) return luaL_error(L, "hod.set: the value must be a finite number");
+  bh_engine_enter(L);
+  const char* refuse = nullptr;
+  bool ok = char_field_set(*lm->mod, h, name, n, v, &refuse);
   bh_engine_leave(L);
   if (refuse) return luaL_error(L, "hod.set('%s'): %s", name, refuse);
   lua_pushboolean(L, ok);
@@ -1067,4 +1084,141 @@ m3ApiRawFunction(wapi_char_facing) {
 m3ApiRawFunction(wapi_char_is_replay) {
   m3ApiReturnType(int32_t);
   m3ApiReturn(((WasmMod*)m3_GetUserData(runtime))->cur_event == EV_DISPLAY ? 1 : 0);
+}
+
+// --- Lua/WASM parity (user 2026-12-03): the host-character calls that were Lua-only ------------------------------------
+//   set(p, name ptr, len, f64 v) -> i32: hod.set (1 written, 0 not now); a field or value never allowed traps
+//   character(p, dst, cap) -> i32: the mod's local name of p's character, its length (copied when it fits), 0 nil
+//   grounded(p) -> i32: 1 / 0, -1 nil
+//   native_off(p, group ptr, len, off) -> i32: hod.native_off; a group the host lacks traps
+//   motion_map(p, entries ptr, n) -> i32: hod.motion_map with n (0-16) i32 pairs {motion id, anim}; n 0 is nil (all back)
+//   mute_native_voice(p, on) -> i32
+// get_num reads the host fields too (bh_game_api.h, char_field_get), as hod.get does.
+static bool char_field_known(Mod& m, const char* name, size_t n) {   // (a stale handle's get_num: some character's field)
+  if (char_extra_of(name, n) != CX_NONE) return m.nchars > 0;
+  for (int i = 0; i < m.nchars; i++)
+    if (charhost::field_named(*char_template(m.chars[i]), name, n)) return true;
+  return false;
+}
+m3ApiRawFunction(wapi_char_set) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArgMem(const char*, name);
+  m3ApiGetArg(int32_t, len);
+  m3ApiGetArg(double, v);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (len < 1 || len > 48) m3ApiTrap("hod.set: a field name of 1-48 bytes");
+  m3ApiCheckMem(name, (size_t)len);
+  if (!std::isfinite(v)) m3ApiTrap("hod.set: the value must be a finite number");
+  if (!wh) m3ApiTrap("hod.set: the first argument must be a player");
+  uint64_t h = wg_player(wh);
+  if (!h) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  const char* refuse = nullptr;
+  bool ok = char_field_set(*wm->mod, h, name, (size_t)len, v, &refuse);
+  if (refuse) {
+    mod_log(*wm->mod, "hod.set('%.*s'): %s", len, name, refuse);
+    m3ApiTrap("hod.set: refused (the mod's log says why)");
+  }
+  m3ApiReturn(ok ? 1 : 0);
+}
+m3ApiRawFunction(wapi_character) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArgMem(char*, dst);
+  m3ApiGetArg(int32_t, cap);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (cap < 0) m3ApiTrap("hod.character: negative buffer length");
+  m3ApiCheckMem(dst, (size_t)cap);
+  if (!wh) m3ApiTrap("hod.character: the argument must be a player");
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t h = wg_player(wh);
+  HostChar* c = h ? char_of_player(*wm->mod, h) : nullptr;
+  if (!c) m3ApiReturn(0);
+  size_t len = strlen(c->name);
+  if (len <= (size_t)cap) memcpy(dst, c->name, len);
+  m3ApiReturn((int32_t)len);
+}
+m3ApiRawFunction(wapi_grounded) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (!wh) m3ApiTrap("hod.grounded: the argument must be a player");
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  uint64_t h = wg_player(wh);
+  uint32_t g = 0;
+  HostChar* c = h ? char_of_player(*wm->mod, h, &g) : nullptr;
+  bool on = false, ok = c && char_grounded(g, *char_template(*c), &on);
+  m3ApiReturn(ok ? (on ? 1 : 0) : -1);
+}
+m3ApiRawFunction(wapi_native_off) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArgMem(const char*, name);
+  m3ApiGetArg(int32_t, len);
+  m3ApiGetArg(int32_t, off);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (len < 1 || len > 40) m3ApiTrap("hod.native_off: a group name of 1-40 bytes");
+  m3ApiCheckMem(name, (size_t)len);
+  if (off != 0 && off != 1) m3ApiTrap("hod.native_off: off is 1 (off) or 0 (on)");
+  if (!wh) m3ApiTrap("hod.native_off: the first argument must be a player");
+  uint64_t h = wg_player(wh);
+  if (!h) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  uint32_t g = 0;
+  HostChar* c = char_of_player(*wm->mod, h, &g);
+  int grp = c ? charhost::group_index(*char_template(*c), name, (size_t)len) : -1;
+  if (c && grp < 0) m3ApiTrap("hod.native_off: the host has no such group");
+  bool ok = grp >= 0 && char_owner(g) && !c->fallen.load();
+  if (ok && !off && char_template(*c)->off[grp].required) ok = false;   // (a required group stays off)
+  if (ok) {
+    uint32_t bit = 1u << grp;
+    if (off) c->off_now.fetch_or(bit);
+    else c->off_now.fetch_and(~bit);
+  }
+  m3ApiReturn(ok ? 1 : 0);
+}
+m3ApiRawFunction(wapi_motion_map) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArgMem(const int32_t*, ents);
+  m3ApiGetArg(int32_t, n);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (n < 0 || n > kMaxMotionMap) m3ApiTrap("hod.motion_map: at most 16 entries");
+  if (n) m3ApiCheckMem(ents, (size_t)n * 8);
+  if (!wm->mod->nchars) m3ApiTrap("hod.motion_map: this mod has no host character");
+  if (!wh) m3ApiTrap("hod.motion_map: the first argument must be a player");
+  uint64_t h = wg_player(wh);
+  if (!h) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGetCost * (1 + (uint64_t)n))) m3ApiTrap(wm_pay_trap(runtime));
+  HostChar* c = char_of_player(*wm->mod, h);
+  const charhost::Template* t = c ? char_template(*c) : nullptr;
+  uint32_t ent[kMaxMotionMap] = {};
+  for (int i = 0; t && i < n; i++) {
+    int32_t pair[2];
+    memcpy(pair, ents + 2 * i, sizeof pair);
+    if (pair[0] < 0 || pair[0] >= t->motion_count || pair[1] < 0 || pair[1] > 65535)
+      m3ApiTrap("hod.motion_map: entries are {motion id, anim}: ids within the template's motion table, anims 0-65535");
+    ent[i] = ((uint32_t)(pair[0] + 1) << 16) | (uint32_t)pair[1];
+  }
+  bool ok = c && t && !c->fallen.load();
+  if (ok)
+    for (int i = 0; i < kMaxMotionMap; i++) c->mmap[i].store(ent[i], std::memory_order_relaxed);
+  m3ApiReturn(ok ? 1 : 0);
+}
+m3ApiRawFunction(wapi_mute_native_voice) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, on);
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  if (on != 0 && on != 1) m3ApiTrap("hod.mute_native_voice: on is 1 or 0");
+  if (!wm->mod->nchars) m3ApiTrap("hod.mute_native_voice: this mod has no host character");
+  if (!wh) m3ApiTrap("hod.mute_native_voice: the first argument must be a player");
+  uint64_t h = wg_player(wh);
+  if (!h) m3ApiReturn(0);
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  HostChar* c = char_of_player(*wm->mod, h);
+  bool ok = c && !c->fallen.load() && char_template(*c)->voice_entry > 0;
+  if (ok) c->mute_voice.store(on != 0);
+  m3ApiReturn(ok ? 1 : 0);
 }

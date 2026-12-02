@@ -105,7 +105,7 @@ try:
     ok("… which names the game mod", chapterpack.needable("hidden-warp").startswith("Enhanced Level Editor Features"))
     ok("hidden-warp is optional for its mod (an older proxy: Extended collision still runs)",
        "hidden-warp" in hodmod.OPTIONAL_FEATURES and hodmod.proxy_checked("hidden-warp"))
-    ok("chapters may need only known game mods", set(chapterpack.NEEDABLE_HODMODS) == {"collision-shapes", "hidden-warp", "time-limit"})
+    ok("chapters may need only known game mods", set(chapterpack.NEEDABLE_HODMODS) == {"collision-shapes", "hidden-warp", "time-limit", "music-zones"})
 
     # the built-in game mod
     mod = os.path.join(TOOLS, "modloader", "mods", "collision-shapes.hodmod")

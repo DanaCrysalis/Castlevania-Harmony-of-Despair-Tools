@@ -5,7 +5,7 @@ caller; a package's made file is not (give table-row `check` rows so another ver
 
 Kinds (params checked by parse(kind, params), run by run(kind, params, read)):
 
-  chest-items      a stage set file (data/stage/stage*_set*.dat) with items added to its treasure chests
+  chest-items      a stage set file (data/stage/stage*_set*.dat) with items added to its treasure chests, or taken out
                    {"style": 4, "pools": [w2, w3] (optional), "expect_chests": n (optional),
                     "add": [[category, index, weight], ...]}
                    chests are treasureBox gimmicks whose first word is `style` (4: the boss chest) and, when given,
@@ -33,7 +33,9 @@ Kinds (params checked by parse(kind, params), run by run(kind, params, read)):
                    the seat's bit only, the template character's sprite ids also in the seat's slot and its name and
                    description at index 0 of the package's own text bank (groups 0 and 1); first is no official or
                    pinned weapon index (itemslots), and the item the def's weapon fields name is 0x33 + first. The seat
-                   follows the start's (reseat).
+                   follows the start's (reseat). "utility": n (optional) adds n rows after it (first + 1 ...): the same
+                   row with no attack, stats or sprites, an item that only fills a slot (Nathan's Card Swap), named at
+                   index k of the bank (_host_table_row).
                    or, for several rows, "rows": [{"row", "check", "set", "fill"}, ...] (1 to 32, numbered from
                    `first` in order) instead of row/check/set/fill. "from" may also be an official DLC's file
                    (dlc:NN/data/...); "from_sha256" (optional) is the source table the mod was made with: another
@@ -242,14 +244,27 @@ def parse(kind, p):
     if not isinstance(p, dict):
         raise RecipeError("%s: params are an object" % kind)
     if kind == "chest-items":
-        add = p.get("add")
-        if not isinstance(add, list) or not 1 <= len(add) <= 16:
-            raise RecipeError("chest-items: add is a list of 1 to 16 [category, index, weight]")
+        add, remove = p.get("add", []), p.get("remove")
+        if not isinstance(add, list) or len(add) > 16:
+            raise RecipeError("chest-items: add is a list of up to 16 [category, index, weight]")
+        if remove is not None and (not isinstance(remove, list) or not 1 <= len(remove) <= 16):
+            raise RecipeError("chest-items: remove is a list of 1 to 16 [category, index]")
+        if not add and not remove:
+            raise RecipeError("chest-items: add (1 to 16 [category, index, weight]) or remove (1 to 16 [category, "
+                              "index]) is required")
         out = {"style": _int(p.get("style"), "chest-items style", 0, 0xFFFFFFFF),
                "add": [[_int(a[0], "category", 0, 0xFFFF), _int(a[1], "index", 0, 0xFFFF),
                         _int(a[2], "weight", 0, 0xFFFFFFFF)] if isinstance(a, list) and len(a) == 3 else
                        (_ for _ in ()).throw(RecipeError("chest-items: add entries are [category, index, weight]"))
                        for a in add]}
+        if remove:   # (entries taken out of the matched chests: the game's own or another mod's, wherever they are)
+            out["remove"] = [[_int(a[0], "category", 0, 0xFFFF), _int(a[1], "index", 0, 0xFFFF)]
+                             if isinstance(a, list) and len(a) == 2 else
+                             (_ for _ in ()).throw(RecipeError("chest-items: remove entries are [category, index]"))
+                             for a in remove]
+            both = {tuple(a) for a in out["remove"]} & {tuple(a[:2]) for a in out["add"]}
+            if both:
+                raise RecipeError("chest-items: [%d, %d] is in both add and remove" % min(both))
         if p.get("pools") is not None:
             pl = p["pools"]
             if not isinstance(pl, list) or len(pl) != 2:
@@ -502,14 +517,27 @@ def _host_def(p):
     return out
 
 
-HOST_ROW_KEYS = {"from", "seat", "first"}   # (a table-row from a character host template: its weapon row)
+HOST_ROW_KEYS = {"from", "seat", "first", "utility", "sprites"}   # (a table-row from a character host template: its
+#                                                                    weapon row)
+# A host table's "utility" rows (an item that only fills an equipment slot, such as Nathan's Card Swap in Y): the
+# template's weapon row with its attack and stats cleared and no sprites (the compiled Nathan's utility row, Simon's
+# weaponset_dlc15 row 0, nathan_weapon_params). Offsets of the WEPN record (itemslots weapon, 150 bytes).
+HOST_UTILITY_FILL = [[0x0C, 4, 0], [0x12, 0x18, 0], [0x44, 0x10, 0], [0x54, 0x40, 0xFF]]
 
 
 def _host_table_row(p):
     """A table-row `from: {"host": <template>}` (CHARACTER_HOST_DESIGN.md §12g): a one-row weapon table holding a copy
     of the template character's starting weapon (the template's "equipment" weapon) for the seat's character: its
     permission mask the seat's bit only, and the template character's sprite ids also in the seat's sprite slot (the
-    game's rows leave ids 12-16 at 0). As the plain recipe it stands for, plus "host", "seat" and "missing"."""
+    game's rows leave ids 12-16 at 0). "utility": n (optional, 0 to 31) appends n rows after it (indexes first + 1 to
+    first + n), each the same template row with HOST_UTILITY_FILL (no attack, stats or sprites), the seat's bit as its
+    mask and text index k (its name and description at index k of groups 0 and 1 of the package's bank; the weapon is
+    k = 0). "sprites" (optional, a u32): the sprite ids the weapon row gets in the seat's slot instead of the template
+    character's (the mod's own weapon sprites, as the compiled Nathan's invisible whip 0xFFF2F1F0 = p_wpf0-2: the hit
+    clips are the sprite's, so a mod whose body art draws its weapon names its own). The game looks for a DLC row's
+    weapon sprites in the package that holds the row (CHARACTER_HOST_DESIGN.md 12j), so that package must carry their
+    p/f/c files in data/opd/weapon/wp/. As the plain recipe it stands for, plus "host", "seat", "missing" and, when
+    given, "utility" (n > 0) and "sprites"."""
     from . import behaviourmod   # (the templates' one loader)
     src = p["from"]
     if set(src) != {"host"}:
@@ -535,18 +563,32 @@ def _host_table_row(p):
     if first in itemslots.LEGACY["weapon"]:
         raise RecipeError("table-row first: weapon %d is pinned to another mod (%s)" % (
             first, ", ".join(map(str, sorted(itemslots.LEGACY["weapon"])))))
+    utility = _int(p.get("utility", 0), "table-row utility", 0, MAX_TABLE_ROWS - 1)
+    if first + utility > kind.count - 1:
+        raise RecipeError("table-row: first + utility past weapon %d" % (kind.count - 1))
+    if any(i in itemslots.LEGACY["weapon"] for i in range(first + 1, first + utility + 1)):
+        raise RecipeError("table-row utility: a weapon index from first + 1 to first + %d is pinned to another mod "
+                          "(%s)" % (utility, ", ".join(map(str, sorted(itemslots.LEGACY["weapon"])))))
     w = e["weapon"]
+    sprites = w["sprites"] if p.get("sprites") is None else _int(p["sprites"], "table-row sprites", 0, 0xFFFFFFFF)
     magic, version, size, mask_at, _spr = template.WEAPON_ROW
     own, mine = template.sprite_offset(w["slot"]), template.sprite_offset(seat)
+    rows = [{"row": w["row"], "check": [[mask_at, "u32", w["mask"]], [own, "u32", w["sprites"]]],
+             "set": [[mask_at, "u32", template.seat_bit(seat)], [mine, "u32", sprites]] +
+                    [[o, "u32", 0] for o in kind.text]}]   # (its name and description: index 0 of the package's own
+    #                    bank, groups 0 and 1: a row's text indexes are its package's)
+    rows += [{"row": w["row"], "check": [[mask_at, "u32", w["mask"]]], "fill": HOST_UTILITY_FILL,
+              "set": [[mask_at, "u32", template.seat_bit(seat)]] + [[o, "u32", k] for o in kind.text]}
+             for k in range(1, utility + 1)]   # (a utility row: text index k)
     plain = {"from": w["from"], "from_sha256": w["sha256"], "magic": magic, "version": version, "size": size,
-             "first": first, "rows": [{"row": w["row"], "check": [[mask_at, "u32", w["mask"]], [own, "u32", w["sprites"]]],
-                                       "set": [[mask_at, "u32", template.seat_bit(seat)],
-                                               [mine, "u32", w["sprites"]]] +
-                                              [[o, "u32", 0] for o in kind.text]}]}   # (its name and description:
-    #                    index 0 of the package's own bank, groups 0 and 1: a row's text indexes are its package's)
+             "first": first, "rows": rows}
     out = parse("table-row", plain)
     out.update(host=src["host"], seat=seat,
                missing=t["module"].get("missing") or "needs the DLC of character host %s" % src["host"])
+    if utility:
+        out["utility"] = utility
+    if p.get("sprites") is not None:
+        out["sprites"] = sprites
     return out
 
 
@@ -677,7 +719,8 @@ def reseat(kind, p, seat):
     its mask, the sprite ids in the new seat's slot. Params without a seat are returned as they are. Raises
     RecipeError."""
     if kind == "table-row" and p.get("host") and "seat" in p:
-        return _host_table_row({"from": {"host": p["host"]}, "seat": seat, "first": p["first"]})
+        return _host_table_row({"from": {"host": p["host"]}, "seat": seat, "first": p["first"],
+                                "utility": p.get("utility", 0), "sprites": p.get("sprites")})
     if kind != "def-clone" or "seat" not in p:
         return p
     seat = _int(seat, "def-clone seat", SEAT_MIN, SEAT_MAX)
@@ -744,8 +787,20 @@ def _chest_items(data, p, base=None):
         items = _chest_list(g.params)
         off = official[n] if official else None
         # the official entries stay where they are (only a weight may differ: a mod's in place); the rest are added
-        k = len(off) if off is not None and [it[:2] for it in items[:len(off)]] == [it[:2] for it in off] else len(items)
+        if off is None:
+            k = len(items)
+        elif [it[:2] for it in items[:len(off)]] == [it[:2] for it in off]:
+            k = len(off)
+        else:   # (official entries a mod removed: the ones left, in the game's order, are still the head)
+            keys, k, j = [it[:2] for it in off], 0, 0
+            while k < len(items) and items[k][:2] in keys[j:]:
+                j = keys.index(items[k][:2], j) + 1
+                k += 1
+            if any(it[:2] in keys for it in items[k:]):
+                k = len(items)   # (an official entry out of its place: not the game's order, all kept as they are)
         head, added = items[:k], items[k:]
+        gone = {tuple(r) for r in p.get("remove", ())}
+        head, added = [it for it in head if it[:2] not in gone], [it for it in added if it[:2] not in gone]
         for cat, idx, weight in p["add"]:
             at = next((j for j, it in enumerate(head) if it[:2] == (cat, idx)), None)
             if at is not None:

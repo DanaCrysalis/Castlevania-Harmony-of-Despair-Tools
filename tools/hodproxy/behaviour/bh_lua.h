@@ -269,14 +269,15 @@ enum EventId : uint8_t {
   EV_REMOVE, EV_DEATH, EV_REVIVE, EV_INPUT, EV_CAST, EV_CAST_PRELOAD, EV_EQUIP, EV_HURT, EV_HIT, EV_ATTACK, EV_MP_GAIN,
   EV_MASTERY, EV_SUBWEAPON_COST, EV_ANIM, EV_DRAW_BODY, EV_MENU, EV_NET, EV_THINK, EV_DYING, EV_SHOT_THINK, EV_STORE,
   EV_CHARACTER_SPAWN, EV_CHARACTER_OFF, EV_STATE_ENTER, EV_STATE_EXIT, EV_LAND, EV_DISPLAY, EV_ITEM_USE, EV_PICKUP,
-  EV_COUNT
+  EV_CAST_FIRE, EV_COUNT
 };
 static const char* const kEventNames[EV_COUNT] = {
     "-",      "frame", "tick",  "before_update", "after_update", "stage_start", "stage_end",      "spawn",
     "remove", "death", "revive", "input",        "cast",         "cast_preload", "equip",         "hurt",
     "hit",    "attack", "mp_gain", "mastery",    "subweapon_cost", "anim",       "draw_body",      "menu",
     "net:",   "think", "dying", "shot_think", "store",
-    "character_spawn", "character_off", "state_enter", "state_exit", "land", "display", "item_use", "pickup"};   // (net: hod.net.on only, bh_net.h; think, dying, shot_think: a mod's own
+    "character_spawn", "character_off", "state_enter", "state_exit", "land", "display", "item_use", "pickup",
+    "cast_fire"};   // (net: hod.net.on only, bh_net.h; think, dying, shot_think: a mod's own
                                              //  enemies and shots, bh_enemies.h; character_spawn .. display: a mod's
                                              //  host characters, bh_character.h, v0.23 E)
 

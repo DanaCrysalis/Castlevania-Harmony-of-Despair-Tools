@@ -45,6 +45,12 @@ A game code from the loader's ROM table (one entry per release whose readers are
 | --- | --- | --- | --- |
 | `YR9E` | Castlevania: Order of Ecclesia (USA) | `nds-rom` | each source's files by ROM filesystem path, palettes by range |
 | `AAME` | Castlevania: Circle of the Moon (USA) | `gba-rom` | the whole 8 MB ROM as one range `{offset: 0, size: 8388608}` (sources follow pointers anywhere) |
+| `PC98-RUSTY` | Rusty (PC-98, C-Lab), either release | `pc98-hdi` | each source's `.TBL`, `.DAT` and `.RGB` by path (capability `pc98-convert`) |
+
+A PC-98 disk has no game code: `PC98-RUSTY` is the name the resources block's `pc98-hdi` accept entries give the game,
+and the release (Japanese, or the English patch: the same art and sound files, in another folder) is the accept entry
+whose files' sha256 match; its `folder` puts the paths under the release's game folder, or `"*"` finds each file by
+name anywhere on the disk (`PC98_RUSTY_FORMATS.md` 7).
 
 The resources block must take every input from one source accepting that game code (`resrecipes.source_of`,
 `hodmod._disc_source`: unchanged rules). The block's sha256 pins (one on every taken file: `resources.py` requires it) are the only version check: a recipe names frame
@@ -58,6 +64,7 @@ added when someone needs it; nothing in a mod can name a reader that isn't in th
 | `ooe-sprite` | NDS | `sprite` (an `so/*.dat`), `texture` (its `sc2/*.dat` 4-bit page, 128 wide), `palettes` `{at, size, skip}` (a ROM range; 16-colour palettes from byte `skip`) | the sprite's frame table; `anim`/`step` look a frame up in its animation table | `index` k: the k-th 32 bytes after `skip` |
 | `cotm-enemy` | GBA | `enemy` (index in CotM's enemy tables) | the enemy's OAM part frames (tiles LZ77-unpacked from its graphics row) | `index` k: the k-th palette bank its parts use |
 | `cotm-sheet` | GBA | `parts`, `script` (part block bounds), `tiles`, `tiles_size`, `tile_base`, `palette` (ROM offsets, hex strings), optional `lz77` | the block's frames (a part with flag bit 0 ends one) | `index` 0: the palette at `palette` |
+| `pc98-tbl` | PC-98 | `tbl` (a `.TBL`), `dat` (default: the `.TBL`'s name as `.DAT`), `rgb` (a `.RGB`), `black` (1-15, default the lowest colour the sheet never draws), `origin` (`bottom-center` default, `center`, `top-left`, or `game`: where the game draws each frame, PAGE0 (Rusty) and PAGE1 (her whip) from `exe`, the game's `JO.EXE`, any other sheet at the game's draw point with no `exe`), `exe`, `scale` (default `aspect`: the PC-98's 1.2-tall pixels corrected; `none`, a HoD character's height (`shanoa`, ...), `match` pixels or `factor` x/y: `PC98_RUSTY_FORMATS.md` 4) | the sheet's frames (`frame` n), one image each: `pack` `rows` only; opaque colour 0 drawn as `black` | `index` 0: the `.RGB` (4 to 5 bits a channel), slot `black` = its colour 0 |
 | `png-pages` | the mod | `pages`: carried indexed PNGs (`files/...`, 128x128, at most 16 colours) | only `raw` frames (below) | `index` 0: the first page's PNG palette (8-bit channels >> 3) |
 
 `png-pages` is for the fallback (2.7): a mod's own art, carried, written into the same container.
@@ -211,6 +218,8 @@ The user: "Not just sprites, consider sounds too". Code `tools/hodlib/romsound.p
 | `m4a-song` | AAME | `song` (m4a song number), `seconds` | gba_m4a's render (44.1 kHz stereo), box-averaged to `rate` 44100 / 22050 / 11025 |
 | `sdat-strm` | YR9E | `sdat` (ROM path), `strm` (symbol name: OoE's voices are `STRM_SHA_*`, enemy voices `STRM_EN_*`), `seconds` | the stream (PCM8 / PCM16 / IMA-ADPCM, mono or stereo), resampled linearly to `rate` |
 | `sdat-wave` | YR9E | `sdat`, `swar` (wave archive symbol), `wave` (index), `seconds` | one SWAV (its loop region played once), resampled |
+| `pc98-voice` | PC98-RUSTY | `ppl` (`VOICES.PPL`), `ppt` (`VOICES.PPT`), `index` (a voice, 0-71 in Rusty), `seconds` | 4-bit linear PCM, high nibble first, 16 kHz mono (`pc98.pcm4`): the PPT row's bytes of the unpacked PPL; resampled |
+| `pc98-pps` | PC98-RUSTY | `pps` (a `.PPS`), `index` (slot 0-13), `seconds` | the same 4-bit PCM, one PPS slot (its tone byte, PMD's drum pitch, not applied); resampled |
 | `sotn-sound` | SLUS_00067 | `id` (DRA.BIN sound table id 0x600-0xFFF, a number or "0x..."), `bank` (`common`: DRA.BIN's VAB, slot 0; else a `SERVANT/<bank>.VH/.VB`, slot 2), `seconds` | `sotn_audio.build_clip`: the row (or its script) as SPU register writes, pitch from the disc's own `_spu_note2pitch`, rendered by ps1audio at 44.1 kHz stereo and trimmed 20 ms after the last audible frame; resampled |
 
 The SotN row is a PS1 disc: its "game code" is the disc's volume id `SLUS_00067`, which the resources block's

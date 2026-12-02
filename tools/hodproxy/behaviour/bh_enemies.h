@@ -42,6 +42,13 @@ struct EnemyOptions {
   uint8_t tmpl;          // a bhtmpl::kTemplates row (>= 2), 0 none
   uint16_t opts;         // EnemyOptionBit
   char bank[32];
+  // (shot lines, WASM_LOADTIME_COMPILE.md 15.4: `option <shot id> path <pure id>` names the mod's shot_path function;
+  //  `option <shot id> path_args <p0>,<p1>,<p2>` its constants (0,0,0 without); path_fn: its index among the mod's
+  //  pure lines, set by the manifest's check)
+  char path[41];
+  int8_t path_fn;
+  bool has_args;
+  double path_args[3];
 };
 
 static const int kMaxPreloads = 4;   // per enemy
@@ -68,7 +75,36 @@ static inline bool enemy_option_parse(EnemyOptions* o, const char* name, const c
   static const char* const kRemoved[] = {"poison_touch", "floor_walker", "no_collision_dying", "hide_layers", "no_corpses"};
   for (const char* r : kRemoved)
     if (!strcmp(name, r)) return snprintf(why, whyn, "option %s: use field lines (spec v0.30)", name), false;
-  if (shot && strcmp(name, "template")) return snprintf(why, whyn, "option %s: shots take only option template", name), false;
+  if (!strcmp(name, "path") || !strcmp(name, "path_args")) {   // (a shot's shot_path function, 15.4)
+    if (!shot) return snprintf(why, whyn, "option %s is for shot lines", name), false;
+    if (name[4] == 0) {
+      size_t n = strlen(value);
+      bool ok = n >= 1 && n < sizeof o->path;
+      for (size_t i = 0; ok && i < n; i++) {
+        char c = value[i];
+        ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+      }
+      if (!ok) return snprintf(why, whyn, "option path: a pure function's id"), false;
+      if (o->path[0]) return snprintf(why, whyn, "option path given twice"), false;
+      memcpy(o->path, value, n + 1);
+      o->path_fn = -1;
+      return true;
+    }
+    if (o->has_args) return snprintf(why, whyn, "option path_args given twice"), false;
+    const char* p = value;
+    for (int i = 0; i < 3; i++) {
+      char* e = nullptr;
+      double v = strtod(p, &e);
+      bool ok = e != p && v == v && v >= -1e9 && v <= 1e9 && *e == (i < 2 ? ',' : 0);
+      if (!ok) return snprintf(why, whyn, "option path_args: three numbers <p0>,<p1>,<p2> (each within 1e9)"), false;
+      o->path_args[i] = v;
+      p = e + 1;
+    }
+    o->has_args = true;
+    return true;
+  }
+  if (shot && strcmp(name, "template"))
+    return snprintf(why, whyn, "option %s: shots take only option template (and path, path_args)", name), false;
   auto flag = [&](uint16_t bit) {
     if (*value) return snprintf(why, whyn, "option %s takes no value", name), false;
     if (o->opts & bit) return snprintf(why, whyn, "option %s given twice", name), false;
@@ -106,6 +142,7 @@ static inline bool enemy_options_check(const EnemyOptions& o, char* why, size_t 
   if (o.tmpl && bhtmpl::kTemplates[o.tmpl].kind == bhtmpl::TK_SHOT && o.opts)
     return snprintf(why, whyn, "shots take only option template"), false;
   if ((o.opts & EOPT_OWN_SHOTS_ONLY) && !o.tmpl) return snprintf(why, whyn, "option own_shots_only needs an option template"), false;
+  if (o.has_args && !o.path[0]) return snprintf(why, whyn, "option path_args needs an option path"), false;
   return true;
 }
 // One field line's tail ("<moment>[:side] <name> <op> [<value>]") into d, after its option lines (a template field

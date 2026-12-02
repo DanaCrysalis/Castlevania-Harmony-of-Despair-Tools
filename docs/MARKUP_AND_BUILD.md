@@ -40,7 +40,7 @@ Limits (`hodmod.py:134-137`, checked in `Patch.__init__`, `hodmod.py:1168-1195`)
 
 - the zip: at most 64 MB (`MAX_ZIP`);
 - unpacked: at most 128 MB in all (`MAX_UNPACKED`);
-- at most 64 zip entries, `hodmod.json` and any folder entries included (`MAX_ENTRIES`);
+- at most 256 zip entries, `hodmod.json` and any folder entries included (`MAX_ENTRIES`);
 - every entry except `hodmod.json` must be under `files/`, with no `..` part and no leading `/`;
 - a carried overlay file must match its `sha256` exactly.
 

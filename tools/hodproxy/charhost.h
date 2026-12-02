@@ -86,9 +86,24 @@ struct HostPlayer {
   uint64_t rec_ms;         // when it came (0: none waiting)
   int await_base;          // a script state this remote copy entered with no record yet (0: none)
   int await_updates;       // after-updates since (6: display runs without args)
+  // the held record (request 7c, bh_character.h char_held_send): this machine's player, what it sent
+  int held_rule1;          // the rule (+1) its last held-1 record named (0: none, nothing to release)
+  uint64_t held_sent_ms;   // that record's time (the keep-alive's base)
+  uint8_t held_seq;        // the next record's sequence number
+  uint64_t held_times[6];  // the last sends (at most kHeldPerSecond a second)
+  // a remote copy: the last held record it took
+  int got_rule;
+  bool got_held;
+  uint8_t got_seq;
+  uint64_t got_ms;         // when it came (0: none)
 };
 static const uint64_t kRecFreshMs = 1000;   // a record older than this at the enter is not this enter's
 static const int kRecWaitUpdates = 6;       // a display waits this many updates (~0.1 s) for its record
+static const uint64_t kHeldKeepMs = 500;    // the held record's keep-alive while the hold lasts
+static const uint64_t kHeldFreshMs = 1000;  // a copy keeps a held record this long (the fail-safe: the stock change after)
+static const int kHeldPerSecond = 6;        // held records per player per second (a tap costs two: held 1, then 0)
+static uint64_t g_ms_skew;                  // (the offline tests move the held record's clock with it)
+static uint64_t held_ms() { return GetTickCount64() + g_ms_skew; }
 static SRWLOCK g_lk = SRWLOCK_INIT;
 static SeatClone g_seat[4];
 static HostPlayer g_hp[kMaxHostPlayers];
@@ -113,6 +128,66 @@ static int character_id(uint8_t* b, uint32_t ctrl) {
   if ((w0 & 0xFFFF0000u) != 0x38600000u || w1 != 0x4E800020u) return -1;
   int id = (int16_t)(w0 & 0xFFFF);
   return id >= 0 && id < 64 ? id : -1;
+}
+
+// The template of an ordinary (base-game) player's module (the air_jumps modifier, features.h): the ctrl vtable sits
+// at a template's vtable_rva in a 64 KB-aligned module whose state-object constructor and TryHurt match that
+// template's fingerprints. nullptr for a host character's seat (ids 12-15; it has move.air_jumps_max) or a module no
+// template matches. A small cache by vtable address (a module's base can change between stages: each new vtable is
+// checked again; a full cache checks every time)
+struct BaseTmplCache {
+  uint32_t vt;
+  const Template* t;   // (nullptr: checked, none matched)
+};
+static BaseTmplCache g_base_tmpl[16];
+static SRWLOCK g_base_tmpl_lk = SRWLOCK_INIT;
+static const Template* base_template(uint8_t* b, uint32_t ctrl) {
+  uint32_t vt = ctrl && hubcore::block_ok(b, ctrl, 4) ? hubcore::rd(b, ctrl) : 0;
+  if (!vt) return nullptr;
+  int id = character_id(b, ctrl);
+  if (id >= 12 && id <= 15) return nullptr;
+  AcquireSRWLockShared(&g_base_tmpl_lk);
+  const Template* hit = nullptr;
+  bool seen = false;
+  for (const auto& e : g_base_tmpl)
+    if (e.vt == vt) hit = e.t, seen = true;
+  ReleaseSRWLockShared(&g_base_tmpl_lk);
+  if (seen) return hit;
+  const char* code = "plain";
+  for (int i = 0; i < kNumTemplates && !hit; i++) {
+    const Template& t = kTemplates[i];
+    uint32_t base = vt - t.vtable_rva;
+    if (base & 0xFFFF) continue;
+    if (sig_ok(b, base, t.ctor) && sig_ok(b, base, t.tryhurt)) {
+      hit = &t;
+      break;
+    }
+    // (the six modules the title update patches run their TU2 code: other rvas, the same data and vtable rva;
+    //  kBaseTu2, gen_charhost.TU2. The plain fingerprints above stay for clones made from the plain module)
+    for (int k = 0; k < kNumBaseTu2; k++)
+      if (kBaseTu2[k].tmpl == i && sig_ok(b, base, kBaseTu2[k].ctor) && sig_ok(b, base, kBaseTu2[k].tryhurt)) {
+        hit = &t, code = "TU2";
+        break;
+      }
+  }
+  bool stored = false;
+  AcquireSRWLockExclusive(&g_base_tmpl_lk);
+  for (auto& e : g_base_tmpl)
+    if (!e.vt || e.vt == vt) {
+      stored = !e.vt;
+      e = {vt, hit};
+      break;
+    }
+  ReleaseSRWLockExclusive(&g_base_tmpl_lk);
+  if (stored) {   // (one line per new ctrl vtable; a full cache checks every time and says nothing)
+    if (hit)
+      logf("behaviour: player module (character %d, ctrl vtable %08X): base template %s (%s code)", id, (unsigned)vt,
+           hit->name, code);
+    else
+      logf("behaviour: player module (character %d, ctrl vtable %08X): no base template matches: air_jumps, can_kick "
+           "and air_backdash modifiers skip its players", id, (unsigned)vt);
+  }
+  return hit;
 }
 
 // The clone of seat s behind ctrl, checked against template t (under g_lk): false = fail closed
@@ -231,6 +306,16 @@ static HostPlayer* player_by_ctrl(uint8_t* b, uint32_t ctrl) {
     if (p.entity && p.ctrl == ctrl && rec_live(b, p)) return &p;
   return nullptr;
 }
+// A remote copy's fresh held record (held 1, at most kHeldFreshMs old): its rule index, else -1
+static int held_got(uint8_t* b, uint32_t ctrl) {
+  int k = -1;
+  AcquireSRWLockShared(&g_lk);
+  uint64_t now = held_ms();   // (read under the lock: a record stored meanwhile is never newer than now)
+  if (HostPlayer* p = player_by_ctrl(b, ctrl))
+    if (p->got_ms && p->got_held && now - p->got_ms <= kHeldFreshMs) k = p->got_rule;
+  ReleaseSRWLockShared(&g_lk);
+  return k;
+}
 
 // The slots' objects and their vtable (the first update of a player object); false: the character fails closed
 static bool make_slots(void* c, uint8_t* b, const Template& t, SeatClone& sc, uint32_t ctrl, uint32_t th_enter,
@@ -319,6 +404,84 @@ static void charhost_idle(uint8_t* b, uint32_t ctrl, const ::charhost::Template&
   gc::wr(b, ctrl + chg::kNextArgAt, 0);
 }
 static bool charhost_local(uint8_t* b, uint32_t ctrl) { return gc::rd(b, ctrl + chg::kLocalAt) == 1; }
+
+// The held record (request 7c), this machine's player p at its update: want = the rule whose hold it is in now (-1
+// none). Held 1 when a hold starts (or moves to another rule) and every kHeldKeepMs while it lasts; held 0 once when
+// it ends (retried each update while the pacing or the game call refuses, until the copies' own fail-safe has run).
+static void charhost_held_out(void* c, uint8_t* b, uint32_t p, int seat, int want) {
+  if (want < 0 && !bh::char_held_declared(seat)) return;   // (a character without held rules: nothing to send)
+  AcquireSRWLockExclusive(&chg::g_lk);
+  uint64_t now = chg::held_ms();
+  chg::HostPlayer* hp = chg::player_rec(b, p, false);
+  int was = hp ? hp->held_rule1 - 1 : -1, rule = -1, slot = 0;
+  bool send = false, on = false;
+  uint8_t seq = 0;
+  if (hp) {
+    if (want >= 0 && (want != was || now - hp->held_sent_ms >= chg::kHeldKeepMs)) send = on = true, rule = want;
+    else if (want < 0 && was >= 0) {
+      if (now - hp->held_sent_ms > chg::kHeldFreshMs) hp->held_rule1 = 0;   // (the copies have let go by themselves)
+      else send = true, rule = was;
+    }
+    for (int i = 1; i < chg::kHeldPerSecond; i++)
+      if (hp->held_times[i] < hp->held_times[slot]) slot = i;   // (the oldest of the last sends)
+    if (send && hp->held_times[slot] && now - hp->held_times[slot] < 1000) send = false;
+    seq = hp->held_seq;
+  }
+  ReleaseSRWLockExclusive(&chg::g_lk);
+  if (!send) return;
+  bool sent;
+  {
+    bh::GameScope scope(c, b);
+    sent = bh::char_held_send(seat, p, rule, on, seq);
+  }
+  if (!sent) return;
+  AcquireSRWLockExclusive(&chg::g_lk);
+  if ((hp = chg::player_rec(b, p, false))) {
+    hp->held_times[slot] = now ? now : 1, hp->held_seq = (uint8_t)(seq + 1);
+    if (on) hp->held_rule1 = rule + 1, hp->held_sent_ms = now;
+    else hp->held_rule1 = 0;
+  }
+  ReleaseSRWLockExclusive(&chg::g_lk);
+}
+// A remote copy at its update (request 7c): in a rule's state playing the rule's motion with nothing asked for, it keeps
+// going while the owner's held record is fresh and lets go (the rule's release, as the owner's let-go) otherwise: a
+// lost release or a stale record ends the spin, at worst early, never one that goes on for ever
+static void charhost_held_copy(uint8_t* b, uint32_t ctrl, int seat) {
+  bh::CharHeld hr[bh::kMaxCharHeld];
+  int nh = bh::char_held(seat, hr, bh::kMaxCharHeld);
+  if (nh <= 0 || !hubcore::block_ok(b, ctrl + chg::kNextArgAt, 4)) return;
+  int next = (int)gc::rd(b, ctrl + chg::kNextAt), cur = (int)gc::rd(b, ctrl + chg::kStateAt),
+      mo = (int)gc::rd(b, ctrl + ::charhost::kMotionAt), got = chg::held_got(b, ctrl);
+  for (int k = 0; k < nh && !next; k++) {
+    if (cur != hr[k].state || mo != hr[k].motion) continue;
+    if (got == k) {
+      if (hr[k].phase_at) gc::wr(b, ctrl + hr[k].phase_at, (uint32_t)hr[k].phase_held);
+    } else {
+      gc::wr(b, ctrl + chg::kNextAt, (uint32_t)hr[k].release), gc::wr(b, ctrl + chg::kNextArgAt, 0);
+      if (hr[k].phase_at) gc::wr(b, ctrl + hr[k].phase_at, (uint32_t)hr[k].phase_release);
+      next = hr[k].release;
+    }
+  }
+}
+// The spawn-event hook saw an engine held record (kind 11 / sub 1, r9 0, r10 a mod tag) on player p: a remote host
+// copy keeps it when it is newer than the last one (the sequence number; any record once the last is stale)
+static void charhost_held_record(uint8_t* b, uint32_t p, uint32_t r4, uint32_t r7, uint32_t r8, uint32_t r10) {
+  AcquireSRWLockShared(&chg::g_lk);
+  chg::HostPlayer* q = chg::player_rec(b, p, false);
+  chg::HostPlayer hp = q ? *q : chg::HostPlayer{};
+  ReleaseSRWLockShared(&chg::g_lk);
+  if (!hp.entity || !hp.ctrl || !hubcore::block_ok(b, hp.ctrl + chg::kStateAt, 4) || charhost_local(b, hp.ctrl)) return;
+  int rule = -1;
+  if (!bh::char_held_check(hp.seat, r4, r10, &rule)) return;
+  AcquireSRWLockExclusive(&chg::g_lk);
+  uint64_t now = chg::held_ms();
+  if ((q = chg::player_rec(b, p, false)) && q->ctrl == hp.ctrl) {
+    uint8_t seq = (uint8_t)r8;
+    if (!q->got_ms || now - q->got_ms > chg::kHeldFreshMs || (int8_t)(uint8_t)(seq - q->got_seq) > 0)
+      q->got_rule = rule, q->got_held = (r7 & 1) != 0, q->got_seq = seq, q->got_ms = now ? now : 1;
+  }
+  ReleaseSRWLockExclusive(&chg::g_lk);
+}
 
 // Before the game's update (the player update hook, outside the engine's scope): the first update's set-up, then
 // native_off and the fallback. Returns the host player's seat (-1: not a host player).
@@ -432,7 +595,10 @@ static int charhost_before(void* c, uint8_t* b, uint32_t p) {
     }
   }
   bool fallen = bh::char_seat_off(seat), local = charhost_local(b, ctrl);
-  if (!local) return seat;
+  if (!local) {   // (request 7c: a remote copy's spin lasts while the owner's held record says so)
+    if (!fallen && chg::held_on(b, seat, *t)) charhost_held_copy(b, ctrl, seat);
+    return seat;
+  }
   int next = (int)gc::rd(b, ctrl + chg::kNextAt), cur = (int)gc::rd(b, ctrl + chg::kStateAt);
   if (fallen) {   // (CH-2: out of the script states, to the template's idle state)
     if (::charhost::slot_index(*t, next) >= 0 || (!next && ::charhost::slot_index(*t, cur) >= 0)) charhost_idle(b, ctrl, *t);
@@ -440,10 +606,13 @@ static int charhost_before(void* c, uint8_t* b, uint32_t p) {
   }
   uint32_t off = bh::char_off_groups(seat), mask = 0;
   uint32_t input = chg::g_seat[seat - 12].input_off ? gc::rd(b, ctrl + chg::g_seat[seat - 12].input_off) : 0;
+  int hold = -1;   // (request 7c: the rule whose hold this player is in, for the held record)
   if (chg::held_on(b, seat, *t) && input && hubcore::block_ok(b, input, 8)) {   // (`held`: let go -> release)
     bh::CharHeld hr[bh::kMaxCharHeld];
     int nh = bh::char_held(seat, hr, bh::kMaxCharHeld), mo = (int)gc::rd(b, ctrl + ::charhost::kMotionAt);
     uint32_t held = gc::rd(b, input);
+    for (int k = 0; k < nh && hold < 0; k++)
+      if (cur == hr[k].state && (held & hr[k].mask) && (mo == hr[k].swing || mo == hr[k].motion)) hold = k;
     for (int k = 0; k < nh; k++)
       if (cur == hr[k].state && mo == hr[k].motion && !next) {
         if (held & hr[k].mask) {
@@ -455,6 +624,7 @@ static int charhost_before(void* c, uint8_t* b, uint32_t p) {
         }
       }
   }
+  charhost_held_out(c, b, p, seat, hold);
   for (int g = 0; g < t->noff; g++) {
     if (!(off >> g & 1)) continue;
     const ::charhost::NativeOffGroup& og = t->off[g];
@@ -759,8 +929,9 @@ static void charhost_thunk_setstate(void* c, uint8_t* b) {
   int seat = ctrl && hubcore::block_ok(b, ctrl + chg::kCtrlProbeAt, 4) ? chg::character_id(b, ctrl) : -1;
   uint32_t stock = seat >= 12 && seat <= 15 ? chg::g_seat[seat - 12].setstate_stock : 0;   // (kept per image check)
   bool local = stock && charhost_local(b, ctrl);
+  int got = stock && !local ? chg::held_got(b, ctrl) : -1;   // (request 7c: a remote copy's fresh held record)
   bh::CharHeld hr[bh::kMaxCharHeld];
-  int nh = local ? bh::char_held(seat, hr, bh::kMaxCharHeld) : 0;
+  int nh = local || got >= 0 ? bh::char_held(seat, hr, bh::kMaxCharHeld) : 0;
   if (seat >= 12 && seat <= 15) {   // (diagnostics: the first call since each install, and each silent exit once)
     chg::SeatClone& sc = chg::g_seat[seat - 12];
     if (!InterlockedExchange(&sc.first_call_said, 1)) {
@@ -770,23 +941,25 @@ static void charhost_thunk_setstate(void* c, uint8_t* b) {
            (int)gc::rd(b, ctrl + ::charhost::kMotionAt), (unsigned)(input && hubcore::block_ok(b, input, 4) ? gc::rd(b, input) : 0),
            local ? 1 : 0, nh);
     }
-    int ex = !stock ? 0 : !local ? 1 : nh <= 0 ? 2 : -1;
+    int ex = !stock ? 0 : !local && got < 0 ? 1 : nh <= 0 ? 2 : -1;
     if (ex >= 0 && !InterlockedExchange(&sc.exit_said[ex], 1))
       logf("behaviour: seat %d: setState thunk: %s", seat,
            ex == 0 ? "no stock function known for this seat: a bare state write"
-           : ex == 1 ? "not this machine's player (ctrl+556): the stock function" : "no held rules now: the stock function");
+           : ex == 1 ? "not this machine's player (ctrl+556), no fresh held record: the stock function"
+                     : "no held rules now: the stock function");
   } else {
     static volatile LONG s_noseat;
     if (!InterlockedExchange(&s_noseat, 1))
       logf("behaviour: setState thunk: ctrl %08X has no host seat (character id %d): a bare state write", (unsigned)ctrl, seat);
   }
-  if (local && nh > 0) {
+  if ((local || got >= 0) && nh > 0) {
     int cur = (int)gc::rd(b, ctrl + chg::kStateAt), mo = (int)gc::rd(b, ctrl + ::charhost::kMotionAt);
-    uint32_t off = chg::g_seat[seat - 12].input_off, input = off ? gc::rd(b, ctrl + off) : 0,
-             held = input && hubcore::block_ok(b, input, 4) ? gc::rd(b, input) : 0;
+    uint32_t off = chg::g_seat[seat - 12].input_off, input = off && local ? gc::rd(b, ctrl + off) : 0,
+             pad = input && hubcore::block_ok(b, input, 4) ? gc::rd(b, input) : 0;
     for (int k = 0; k < nh; k++) {
       const bh::CharHeld& h = hr[k];
       if (cur != h.state || st != h.release) continue;
+      uint32_t held = local ? pad : got == k ? h.mask : 0;   // (a copy: the owner's record stands for the button)
       if (!(held & h.mask) || (mo != h.swing && mo != h.motion)) {
         if (k < 4 && !InterlockedExchange(&chg::g_seat[seat - 12].refusal_said[k], 1))
           logf("behaviour: seat %d held rule %d: setState(%d) in state %d passed on: held %08X (mask %08X), motion %d "

@@ -6,6 +6,14 @@ docs/research/behaviour_api/LOADER_CONTRACT_2026-11-29.md).
 
     "behaviour": {"api": 1,
                   "scripts": [{"id": "rod", "lua": "files/behaviour/rod.lua"}, {"id": "beam", "wasm": "files/behaviour/beam.wasm"}],
+                  (a wasm script may say "compile": "auto" (the default) or "never": "never" keeps it on wasm3, the
+                   interpreter, even where the Mod Loader compiles WASM: a "nocompile" line, WASM_LOADTIME_COMPILE.md §13)
+                  "pure": [{"id": "dmg", "script": "beam", "export": "damage", "kind": "damage_formula",
+                            "default": "native"}],
+                  (0-8 pure functions, WASM_LOADTIME_COMPILE.md §14: an export of a wasm script of the block, of an
+                   engine kind (wasmpure.KINDS: today damage_formula, stat_curve, shot_path and cell_height, §15-17), checked against the pure
+                   profile; "default":
+                   "native" (the default) or a number in the kind's range, the answer when a call fails)
                   "data": {"spells": "files/behaviour/spells.json",
                            "art": {"build": {"kind": "sotn-familiar-art", "params": {"behaviour": true}, "output": "art.json"},
                                    "sha256": "..."}},
@@ -52,7 +60,8 @@ options that need it; "options" are the proxy's named options (never raw pokes):
 dies beside its template, the template's own shot requests are cut to its preloaded shots), bank <name>;
 "preload_shots" the shots it fires ({"category" 0-11, "id" 0-0xFFFF}, at most 4), preloaded when it is made. "shots"
 (part D): shot module clones whose update (`shot_think`) runs beside or instead of the template's, "base" legion_body
-or zombie_soul (the souls' and spells' template, CotM plan part D2; or none); they share the enemies' 16 per mod, 48
+or zombie_soul (the souls' and spells' template, CotM plan part D2; or none), and "path" an optional {"pure": the id
+of the block's shot_path pure function, "args": [p0, p1, p2]} (WASM_LOADTIME_COMPILE.md 15.4); they share the enemies' 16 per mod, 48
 in all and slot space. The spec's other enemy keys (stats, drops, soul, compendium,
 sprites, voice_bank, script, touch) are refused until built.
 
@@ -87,13 +96,14 @@ all), which row_clashes and enemy_clashes find before the start.
 import collections
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import struct
 import uuid
 
-from . import kinds, wasmcheck
+from . import kinds, wasmcheck, wasmpure
 
 API = 1                                              # the behaviour API these tools write for (bh_api.h kApiVersion)
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")   # (script ids, data names, mod ids: the .hodmod id rule)
@@ -115,8 +125,9 @@ ITEMS_DATA = "items"                                 # the data file the loader 
 ASSETS_DATA = "assets"                               # the block's "assets" by id (assets_data)
 CHARACTERS_DATA = "characters"                       # the block's "characters" with this start's seats (hodmod.check)
 LOADER_DATA = (ITEMS_DATA, ASSETS_DATA, CHARACTERS_DATA)   # (data names only the loader writes; in this order)
+COMPILE = ("auto", "never")   # (a wasm script's "compile": never keeps it on wasm3; WASM_LOADTIME_COMPILE.md §13)
 BLOCK_KEYS = {"api", "scripts", "data", "bins", "rows", "families", "store_from", "enemies", "shots", "assets",
-              "characters", "collision_shapes", "gimmick_tags", "menu_icons"}   # (the last three: engine kinds,
+              "characters", "pure", "collision_shapes", "gimmick_tags", "menu_icons"}   # (the last three: engine kinds,
 #                                                                                   hodlib/kinds.py)
 # "data" and "bins" values: a file the mod carries, or {"build": {kind, params, output}, "sha256"}: a resource recipe's
 # output made at each start (audit C3; hodmod checks the build: a data build's output must be a "data" output of its
@@ -158,7 +169,7 @@ CATALOGUE_SCHEMA = "hod-enemy-catalogue/1"
 FIELDS_MARK = b"hodfields 1"   # (in a HoD proxy build that reads field lines; without it the old option lines are
 #                                written and a mod with its own "fields" can't be on)
 ENEMY_KEYS = {"id", "slot", "module", "think", "base", "options", "preload_shots", "fields"}
-SHOT_KEYS = {"id", "slot", "module", "think", "base"}
+SHOT_KEYS = {"id", "slot", "module", "think", "base", "path"}
 ENEMY_LATER = {"stats", "drops", "soul", "compendium", "sprites", "voice_bank", "script", "touch"}
 MAX_PRELOADS, MAX_SHOT_CATEGORY, MAX_SHOT_ID = 4, 11, 0xFFFF   # (kMaxPreloads, kMaxShotCategory, kMaxShotId)
 FLAG_OPTIONS = ("poison_touch", "no_collision_dying", "no_corpses", "own_shots_only")
@@ -513,8 +524,8 @@ def parse_enemies(v, what="behaviour.enemies", shots=None, kit_slots=None):
                 raise BehaviourError("%s.base: %s (the shot template; leave it out for another)" % (
                     w, " or ".join(templates("shot"))))
             out.append({"id": eid, "slot": slot, "instead": think == "instead", "shot": True,
-                        "options": [("template", base)] if base else [], "preload": [], "fields": [],
-                        "own_fields": 0, "translated": []})
+                        "options": ([("template", base)] if base else []) + _shot_path(e.get("path"), w + ".path"),
+                        "preload": [], "fields": [], "own_fields": 0, "translated": []})
             continue
         if base is not None and base not in templates("enemy"):
             raise BehaviourError("%s.base: %s (the template, for its options and fields; leave it out for another)" % (
@@ -569,6 +580,45 @@ def parse_enemies(v, what="behaviour.enemies", shots=None, kit_slots=None):
     return out
 
 
+def _path_number(v):
+    """A path_args number as the proxy reads it back (strtod), shortest form."""
+    return repr(float(v)) if v != int(v) else "%d" % int(v)
+
+
+def _shot_path(v, w):
+    """A shot's "path": {"pure": <id of a shot_path pure function>, "args": [p0, p1, p2] (optional, each within 1e9)}
+    (WASM_LOADTIME_COMPILE.md 15.4) -> its option lines [("path", id)[, ("path_args", "p0,p1,p2")]]. The pure id's
+    kind is checked against the block's pure list (check_shot_paths). Raises BehaviourError."""
+    if v is None:
+        return []
+    if not isinstance(v, dict) or set(v) - {"pure", "args"} or "pure" not in v:
+        raise BehaviourError("%s: {pure: <a shot_path pure function's id>, args: [p0, p1, p2]}" % w)
+    pid = v["pure"]
+    if not isinstance(pid, str) or not ID_RE.match(pid):
+        raise BehaviourError("%s.pure: the id of one of the block's pure functions (kind shot_path)" % w)
+    out = [("path", pid)]
+    if "args" in v:
+        a = v["args"]
+        if not isinstance(a, list) or len(a) != 3 or any(
+                isinstance(x, bool) or not isinstance(x, (int, float)) or not -1e9 <= x <= 1e9 for x in a):
+            raise BehaviourError("%s.args: three numbers [p0, p1, p2], each within 1e9" % w)
+        text = ",".join(_path_number(x) for x in a)
+        if len(text) > 47:   # (bh_loader.h reads an option's value as one word of at most 47 characters)
+            raise BehaviourError("%s.args: too long written out (%s): use fewer digits" % (w, text))
+        out.append(("path_args", text))
+    return out
+
+
+def check_shot_paths(enemies, pure):
+    """Raises BehaviourError when a shot's path names no pure function of kind shot_path (parse_pure's entries)."""
+    kinds = {p["id"]: p["kind"] for p in pure}
+    for e in enemies:
+        for name, val in e["options"]:
+            if name == "path" and kinds.get(val) != "shot_path":
+                raise BehaviourError("behaviour.shots: %s.path.pure: %s is not one of the block's pure functions of "
+                                     "kind shot_path" % (e["id"], val))
+
+
 def _enemy_lines(enemies, fields=False):
     """behaviour.txt's enemy and shot lines, each followed by its option, field and preload lines (parse_enemies'
     entries). fields: the proxy reads field lines (FIELDS_MARK): the old options go as their field lines; without, as
@@ -586,8 +636,10 @@ def _enemy_lines(enemies, fields=False):
         lines.append("%s %s %08X %s" % ("shot" if shot else "enemy", e["id"], e["slot"],
                                         "instead" if e["instead"] else "beside"))
         for name, val in e["options"]:
-            if (name not in ("template",) + ENEMY_OPTIONS) or (shot and (name != "template" or
-                                                                         val not in templates("shot"))):
+            if shot and name in ("path", "path_args"):
+                pass
+            elif (name not in ("template",) + ENEMY_OPTIONS) or (shot and (name != "template" or
+                                                                           val not in templates("shot"))):
                 raise BehaviourError("bad %s option %r" % ("shot" if shot else "enemy", name))
             if fields and name in FIELD_OPTIONS:
                 continue
@@ -654,15 +706,69 @@ def _store_lines(store):
     return lines
 
 
+EXPORT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\Z")   # (a pure function's export: bh_loader.h manifest_pure)
+
+
+def _pure_default(v, kind, what):
+    """A pure entry's default -> its manifest word: "native" or the number (in the kind's range)."""
+    lo, hi = wasmpure.KINDS[kind][4:6]
+    if v == "native":
+        return "native"
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
+        raise BehaviourError('%s.default: "native" or a number from %g to %g' % (what, lo, hi))
+    return "%d" % v if isinstance(v, int) else repr(float(v))
+
+
+def parse_pure(v, scripts, what="behaviour.pure"):
+    """behaviour.pure (§14) against the block's scripts [{"id", "kind"}] -> [{"id", "script", "export", "kind",
+    "default"}] (default: its manifest word). Raises BehaviourError."""
+    if v is None:
+        return []
+    if not isinstance(v, list) or len(v) > wasmpure.MAX_PURE:
+        raise BehaviourError("%s: a list of at most %d pure functions" % (what, wasmpure.MAX_PURE))
+    wasm = {x["id"] for x in scripts if x["kind"] == "wasm"}
+    out, ids = [], set()
+    for i, e in enumerate(v):
+        w = "%s[%d]" % (what, i)
+        if not isinstance(e, dict) or set(e) - {"id", "script", "export", "kind", "default"} or \
+                not {"id", "script", "export", "kind"} <= set(e):
+            raise BehaviourError("%s: {id, script, export, kind, and an optional default}" % w)
+        pid = e["id"]
+        if not isinstance(pid, str) or not ID_RE.match(pid):
+            raise BehaviourError("%s.id: lower-case letters, digits and - (up to 40)" % w)
+        if pid in ids:
+            raise BehaviourError("%s: id %s used twice" % (w, pid))
+        ids.add(pid)
+        if not isinstance(e["script"], str) or e["script"] not in wasm:
+            raise BehaviourError("%s.script: the id of one of the block's wasm scripts" % w)
+        if not isinstance(e["export"], str) or not EXPORT_RE.match(e["export"]):
+            raise BehaviourError("%s.export: a function export's name (letters, digits, _; up to 64)" % w)
+        k = wasmpure.KINDS.get(e["kind"]) if isinstance(e["kind"], str) else None
+        if k is None:
+            raise BehaviourError("%s.kind: one of %s" % (w, ", ".join(sorted(wasmpure.KINDS))))
+        if not k[3]:
+            raise BehaviourError("%s.kind: %s is %s" % (w, e["kind"], k[6]))
+        out.append({"id": pid, "script": e["script"], "export": e["export"], "kind": e["kind"],
+                    "default": _pure_default(e.get("default", "native"), e["kind"], w)})
+    return out
+
+
+def pure_lines(block):
+    """manifest_text's pure: (id, script, kind, default, export) of a parsed block."""
+    return [(p["id"], p["script"], p["kind"], p["default"], p["export"]) for p in block.get("pure") or ()]
+
+
 def manifest_text(api, scripts, data=(), rows=(), debug=False, store=None, enemies=(), characters=(), item_rows=(),
-                  fields=False, bins=()):
-    """behaviour.txt's text (ASCII, LF). scripts: [(id, "lua" | "wasm")] in order; data: [name]; bins: [name] (the
+                  fields=False, bins=(), pure=()):
+    """behaviour.txt's text (ASCII, LF). scripts: [(id, "lua" | "wasm")] in order, or (id, "wasm", "never") for a
+    script that stays on wasm3 (a "nocompile" line after the script lines); data: [name]; bins: [name] (the
     "bin" lines, hod.bytes: bh_loader.h); rows: [(kind, index,
     native)] (parse_rows); debug: the Debug switch; store: the mod save lines (_store_lines; None: none, for a proxy
     without stores); enemies: parse_enemies' entries; characters: [(name, seat, template)] (host_lines); item_rows:
     [(type, index)] of the consumable item_slots rows the mod adds this start (spec v0.27 "item" lines: refused natively
-    unless its own script answers); fields: the proxy reads field lines (FIELDS_MARK, _enemy_lines). Raises
-    BehaviourError on anything the proxy would refuse."""
+    unless its own script answers); fields: the proxy reads field lines (FIELDS_MARK, _enemy_lines); pure: [(id,
+    script, kind, default word, export)] (pure_lines: "pure" lines after the nocompile lines). Raises BehaviourError
+    on anything the proxy would refuse."""
     api = _int(api, "api", 1, 99999)
     scripts, data, rows = list(scripts), list(data), list(rows)
     if not 1 <= len(scripts) <= MAX_SCRIPTS:
@@ -675,16 +781,41 @@ def manifest_text(api, scripts, data=(), rows=(), debug=False, store=None, enemi
     mv = (store or {}).get("mod_version")   # (the mod's .hodmod version, only for a proxy that guards: hodstores 2)
     if mv is not None:
         lines.append("mod_version %d" % _int(mv, "mod_version", 1, 1000000))
-    ids = set()
-    for sid, kind in scripts:
+    ids, never = set(), []
+    for s in scripts:
+        sid, kind, comp = (tuple(s) + ("auto",))[:3]
         if not isinstance(sid, str) or not ID_RE.match(sid):
             raise BehaviourError("bad script id %r" % (sid,))
         if kind not in ("lua", "wasm"):
             raise BehaviourError("script %s: lua or wasm" % sid)
         if sid in ids:
             raise BehaviourError("script id %s used twice" % sid)
+        if comp not in COMPILE or (comp == "never" and kind != "wasm"):
+            raise BehaviourError("script %s: compile is auto or never (a wasm script's)" % sid)
         ids.add(sid)
         lines.append("%s %s" % (kind, sid))
+        if comp == "never":
+            never.append(sid)
+    lines += ["nocompile %s" % sid for sid in never]   # (after every script line: the proxy wants the wasm line above)
+    pure = list(pure)
+    if len(pure) > wasmpure.MAX_PURE:
+        raise BehaviourError("at most %d pure functions" % wasmpure.MAX_PURE)
+    wasm_ids = {tuple(x)[0] for x in scripts if tuple(x)[1] == "wasm"}
+    pids = set()
+    for pid, script, kind, default, export in pure:
+        ok = (isinstance(pid, str) and ID_RE.match(pid) and pid not in pids and script in wasm_ids and
+              kind in wasmpure.KINDS and isinstance(export, str) and EXPORT_RE.match(export))
+        if ok and default != "native":
+            try:
+                dv = float(default)
+            except (TypeError, ValueError):
+                dv = None
+            lo, hi = wasmpure.KINDS[kind][4:6]
+            ok = dv is not None and math.isfinite(dv) and lo <= dv <= hi
+        if not ok:
+            raise BehaviourError("pure function %r: a bad entry" % (pid,))
+        pids.add(pid)
+        lines.append("pure %s %s %s %s %s" % (pid, script, kind, default, export))
     names = set()
     for name in data:
         if not isinstance(name, str) or not ID_RE.match(name):
@@ -1126,8 +1257,8 @@ def parse_block(b, names, families, kit_slots=None):
     scripts, ids = [], set()
     for i, s in enumerate(sc):
         w = "behaviour.scripts[%d]" % i
-        if not isinstance(s, dict) or set(s) - {"id", "lua", "wasm"} or ("lua" in s) == ("wasm" in s):
-            raise BehaviourError("%s: {id, and lua or wasm (one of them)}" % w)
+        if not isinstance(s, dict) or set(s) - {"id", "lua", "wasm", "compile"} or ("lua" in s) == ("wasm" in s):
+            raise BehaviourError("%s: {id, and lua or wasm (one of them), and for wasm an optional compile}" % w)
         sid = s.get("id")
         if not isinstance(sid, str) or not ID_RE.match(sid):
             raise BehaviourError("%s.id: lower-case letters, digits and - (up to 40)" % w)
@@ -1135,7 +1266,12 @@ def parse_block(b, names, families, kit_slots=None):
             raise BehaviourError("%s: script id %s used twice" % (w, sid))
         ids.add(sid)
         kind = "lua" if "lua" in s else "wasm"
-        scripts.append({"id": sid, "kind": kind, "file": _file(s[kind], "%s.%s" % (w, kind), "." + kind, names)})
+        comp = s.get("compile", "auto")
+        if "compile" in s and (kind != "wasm" or comp not in COMPILE):
+            raise BehaviourError("%s.compile: \"auto\" or \"never\", on a wasm script only (never: it stays on wasm3, "
+                                 "the interpreter, and is not compiled on the player's PC)" % w)
+        scripts.append({"id": sid, "kind": kind, "file": _file(s[kind], "%s.%s" % (w, kind), "." + kind, names),
+                        "compile": comp})
     data = _named_files(b.get("data", {}), "data", MAX_DATA, ".json", names)
     for d in data:
         if d["name"] in LOADER_DATA:
@@ -1153,10 +1289,16 @@ def parse_block(b, names, families, kit_slots=None):
            "characters": parse_characters(b.get("characters"), scripts=[x["id"] for x in scripts],
                                           data=[d["name"] for d in data],
                                           sounds=[x["id"] for x in (assets or {}).get("sounds", [])]),
-           "kinds": kind_rows}
+           "kinds": kind_rows, "pure": parse_pure(b.get("pure"), scripts)}
+    check_shot_paths(enemies, out["pure"])
     if scripts:   # (a kinds-only block writes no behaviour.txt: HOD_BEHAVIOUR doesn't list it)
         fits(out)
     return out
+
+
+def script_lines(block):
+    """manifest_text's scripts from a parsed block: (id, kind, compile)."""
+    return [(s["id"], s["kind"], s.get("compile", "auto")) for s in block["scripts"]]
 
 
 def fits(block, rows=None, items=False):
@@ -1164,12 +1306,12 @@ def fits(block, rows=None, items=False):
     with its rows (or the given ones: the derived rows merged), the loader's data files (items: it has "items") and
     the store lines at their longest, written with field lines and (unless an enemy has its own) with option lines."""
     for fields in (True, False) if not any(e.get("own_fields") for e in block["enemies"]) else (True,):
-        manifest_text(block["api"], [(s["id"], s["kind"]) for s in block["scripts"]], data_names(block, items),
+        manifest_text(block["api"], script_lines(block), data_names(block, items),
                       block["rows"] if rows is None else rows, True,
                       {"uuid": "0" * 31 + "1", "store_from": [("%032x" % (i + 2)) for i in range(len(block["store_from"]))],
                        "debug_store": True, "mod_version": 1000000}, block["enemies"],
                       [(k, SEAT_FIRST + i, block["characters"][k]["host"]) for i, k in enumerate(host_names(block))],
-                      fields=fields, bins=[d["name"] for d in block.get("bins") or ()])
+                      fields=fields, bins=[d["name"] for d in block.get("bins") or ()], pure=pure_lines(block))
 
 
 def _file(path, what, ext, names):
@@ -1285,6 +1427,12 @@ def check_files(block, files):
             if raw[:8] != WASM_HEAD:
                 raise BehaviourError("%s: not a WebAssembly module (version 1)" % s["file"])
             _wasm(raw, s["file"])
+    files_of = {s["id"]: s["file"] for s in block["scripts"]}
+    for p in block.get("pure") or ():   # (the pure profile: wasmpure, the proxy's own check again at load)
+        try:
+            wasmpure.pure_check(files[files_of[p["script"]]], p["export"], p["kind"])
+        except wasmpure.PureError as e:
+            raise BehaviourError("behaviour.pure %s: %s" % (p["id"], e)) from None
     total = 0
     for d in block["data"]:
         if "file" not in d:   # (a recipe's output: checked when it is made, write_mods)
@@ -1423,10 +1571,10 @@ def write_mods(root, mods, stores=None, fields=False):
             raise BehaviourError("bad mod id %r" % (mid,))
         loader = loader_data(block)
         bins = block.get("bins") or []
-        text = manifest_text(block["api"], [(s["id"], s["kind"]) for s in block["scripts"]],
+        text = manifest_text(block["api"], script_lines(block),
                              [d["name"] for d in block["data"]] + list(loader), block["rows"], debug,
                              (stores or {}).get(mid), block.get("enemies") or (), host_lines(block),
-                             block.get("item_rows") or (), fields, [d["name"] for d in bins])
+                             block.get("item_rows") or (), fields, [d["name"] for d in bins], pure_lines(block))
         out = {"behaviour.txt": text.encode("ascii")}
         out.update(("%s.%s" % (s["id"], s["kind"]), files[s["file"]]) for s in block["scripts"])
         built = block.get("built") or {}   # ({"data" | "bins": {name: bytes}}: the recipes' outputs this start)

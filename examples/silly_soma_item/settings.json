@@ -1,0 +1,8 @@
+{
+ "character": 1,
+ "jump_height": 0.5,
+ "stat_change": -1,
+ "stats": ["str", "int", "def", "lck", "atk"],
+ "rainbow": ["0xFF4040", "0xFFA030", "0xFFF040", "0x50F050", "0x40C0FF", "0x7060FF", "0xF060F0"],
+ "rainbow_seconds": 1.5
+}

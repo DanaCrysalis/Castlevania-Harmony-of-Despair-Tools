@@ -1,5 +1,9 @@
 # Level editor: start here
 
+**2026-12-03, boss rules (not tried in game):** per-placement "Target tag" / "Must be beaten" and Level settings "More
+boss rooms"; the proxy's engine kind `boss_rules` (hub `boss-rules`). `docs/research/MULTI_BOSS.md` (status, design,
+owed game checks).
+
 Handover for a new session that takes over the **level editor** work of "HoD Map Editor": the browser level editor,
 its packages and share packs, the parts of the Mod Loader it needs, **Extended collision**, **Hard-mode enemy
 strength** and the **user guide**. (Written 2026-11-22 by the session "HoD map & enemy editor (continue)".)
@@ -83,6 +87,10 @@ Files this work owns (others edit some of them too: stage only your sections whe
 - Survival layer (2026-11-29): `survival` / `survival_hard` placements, built as the package's Survival set files
   (`survivalarena.py`, `docs/research/SURVIVAL_STAGES.md` 6); Mod Loader arena picker. Offline-tested
   (`test_survivallayer.py`), not tried in the game yet.
+- Music zones (2026-12-02): layer 9 in the editor (`project.music_zones`, `tools/hodlib/musiczones.py`), the
+  built-in game mod `music-zones` (a Lua behaviour mod; the Mod Loader writes its `zones` data at Start) and the
+  proxy's `hod.music` / `hod.music_now` / `hod.stage` (`docs/research/MUSIC_SWITCH.md`). Offline-tested
+  (`tools/hodlib/test_musiczones.py`, suite `musiczones.js`, test_bh_game); the game checks owed are in that doc.
 - Ideas not started: none pending from the user for this area.
 
 ## 6. Standing rules

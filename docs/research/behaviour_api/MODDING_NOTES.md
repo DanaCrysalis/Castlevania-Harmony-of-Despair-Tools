@@ -73,6 +73,20 @@ Each folder has `behaviour.txt` (the manifest), the script, and `settings.json` 
 - **`attack_speed`** (2026-11-30, not tried in the game yet), also in percent (`scale = 1.5` = 1.5x), from 0.5x to 2x:
   while the character attacks, its body animation, the weapon swing and its hit boxes, and timed attack steps run at
   that speed. Cooldowns don't change. A host character's named motion `speed` now applies too.
+- **`air_jumps`** (2026-12-03, not tried in the game yet) is a count, not a percent: it starts at the character's own
+  number of air jumps (1) and is rounded and held at 0-3. `add = 1` gives a triple jump, `scale = 0` takes the double
+  jump away (in water the game still allows jumps, as always). Base-game characters only; a host character uses
+  `move.air_jumps_max`.
+- **`backdash`** and **`kick`** (2026-12-03, not tried in the game yet), in percent like `speed`: `backdash` is the ground
+  backdash's speed (its distance follows), `kick` the dive kick's speed (its angle stays; 10 % to 400 %). The bounce
+  after a hit stays as it is.
+- **`can_kick`** and **`air_backdash`** (2026-12-03, not tried in the game yet). Ten characters already dive kick
+  (after the double jump, hold Down and press Jump); Charlotte and Yoko have the kick but the game says no.
+  `can_kick` starts at the character's own answer (1 or 0): `add = 1` lets Charlotte or Yoko kick, `scale = 0` stops
+  anyone. Without kick frames (Charlotte without the `charlotte-jump-kick` mod, Yoko) the dive moves but doesn't hit.
+  `air_backdash` is a count from 0, held at 0-3: `add = 1` gives one backdash push in the air per jump, the ground
+  backdash's push (the `backdash` percent applies), given back on landing; the character keeps the jump animation.
+  Both: base-game characters only.
 - `con`, `mnd`, `gravity` and the like are not in this build: asking for them raises an error.
 
 ## Drawing

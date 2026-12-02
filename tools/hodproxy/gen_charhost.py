@@ -33,9 +33,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from charhost import template as T   # noqa: E402
 
 OUT = os.path.join(HERE, "charhost_templates.h")
-TEMPLATES = ("simon", "soma", "maria", "charlotte", "shanoa")
+TEMPLATES = ("simon", "soma", "maria", "charlotte", "shanoa", "julius", "jonathan", "richter", "alucard", "axearmor",
+             "fuma", "yoko")
 
-# (name -> {fact: (rva, words)}): read in each module's recompiled code (generated/dllsimon, dllsoma) and the RE docs
+# (name -> {fact: (rva, words)}): read in each module's recompiled code (generated/dllsimon, dllsoma, ...) and the RE docs
 EXTRA = {
     "simon": {"ctor": (0x1C6F8, 26), "tryhurt": (0x1C760, 84), "nofloor": (0x1C8B0, 30), "startmotion": (0x1BEF8, 29)},
     "soma": {"ctor": (0x1B020, 26), "tryhurt": (0x1B088, 84), "nofloor": (0x1B1D8, 30)},
@@ -45,8 +46,34 @@ EXTRA = {
     #  word at the shared answer 0 (SHANOA_TEMPLATE_RE.md 4.4), as the other templates' donors answer)
     "shanoa": {"ctor": (0x1A6E0, 26), "tryhurt": (0x1A748, 84), "nofloor": (0x1A898, 30), "startmotion": (0x19E88, 31),
                "slotaccept": (0x1CC48, 2)},
+    # (no slotaccept: his slot donor, state 10, already answers 0; startmotion is states' vt[5] at 0x32C0/0x32D8/0x32F0;
+    #  all four match Simon's code word for word but the addresses: JULIUS_TEMPLATE_RE.md 11)
+    "julius": {"ctor": (0x1E5E8, 26), "tryhurt": (0x1E650, 84), "nofloor": (0x1E7A0, 30), "startmotion": (0x1DDE8, 29)},
+    # (the six below: no slotaccept, each slot vtable's accept is `li r3,0`; ctor/tryhurt/nofloor are Simon's code but the
+    #  module-relative words, startmotion stores what Simon's does (31-word ones: another register allocation) and is
+    #  vt[5] of three state vtables; jonathan, alucard and axearmor read in the plain images, not the TU2 recompiles)
+    "jonathan": {"ctor": (0x1BC68, 26), "tryhurt": (0x1BCD0, 84), "nofloor": (0x1BE20, 30), "startmotion": (0x1B468, 29)},
+    "richter": {"ctor": (0x1B998, 26), "tryhurt": (0x1BA00, 84), "nofloor": (0x1BB50, 30), "startmotion": (0x1B130, 31)},
+    "alucard": {"ctor": (0x1C468, 26), "tryhurt": (0x1C4D0, 84), "nofloor": (0x1C620, 30), "startmotion": (0x1BD18, 31)},
+    "axearmor": {"ctor": (0x1C638, 26), "tryhurt": (0x1C6A0, 84), "nofloor": (0x1C7F0, 30), "startmotion": (0x1BDD0, 31)},
+    "fuma": {"ctor": (0x1C6F8, 26), "tryhurt": (0x1C760, 84), "nofloor": (0x1C8B0, 30), "startmotion": (0x1BEF8, 29)},
+    "yoko": {"ctor": (0x1C800, 26), "tryhurt": (0x1C868, 84), "nofloor": (0x1C9B8, 30), "startmotion": (0x1BFA8, 31)},
 }
 MAX_FREE = 64
+# The six base-game modules the title update patches (data/player_dll/<module>.dllp, applied by the SDK at load): the
+# game runs the TU2 code, whose functions sit at other rvas (same code, re-aimed branches; TryHurt's word 65 is a code
+# address). A base player of these six is recognised by these TU2 starts and fingerprints (charhost.h base_template,
+# FAIL EM2 2026-12-03); the plain ones (EXTRA) stay for the host clones, made from the plain module. Read by
+# tools/hodproxy/find_tu2_sigs.py (`--check` re-derives them from the plain image and the TU2 recompile).
+# (name -> {fact: (rva, words, code_sig)})
+TU2 = {
+    "soma": {"ctor": (0x1B148, 26, 0xA8964A3CEC390C3A), "tryhurt": (0x1B1B0, 84, 0x6FD6A67FFE1429AB)},
+    "charlotte": {"ctor": (0x1A9D8, 26, 0xB7E95CB12D5E5D3B), "tryhurt": (0x1AA40, 84, 0xA27898CCAB462E8D)},
+    "shanoa": {"ctor": (0x1A788, 26, 0xE42BA7A95C10A186), "tryhurt": (0x1A7F0, 84, 0x7CC04AE70F68DB77)},
+    "jonathan": {"ctor": (0x1BCA0, 26, 0x5C3498725A29BC08), "tryhurt": (0x1BD08, 84, 0x5B45B48015DB6C27)},
+    "alucard": {"ctor": (0x1C610, 26, 0x01D8F801B8D478F1), "tryhurt": (0x1C678, 84, 0x766305B1EFCDA3ED)},
+    "axearmor": {"ctor": (0x1C5F8, 26, 0x33E564E646E7E029), "tryhurt": (0x1C660, 84, 0x6CE66DCB13116D2B)},
+}
 # Every template's base class keeps these at the same ctrl offsets (both base updates are the same code: Soma RE §4.1)
 DT_AT = 564      # ctrl+564: the frame's seconds, the base update's own dt (no state update gets an f1)
 STATES_AT = 92   # ctrl+92: the 54 state-object pointers
@@ -200,6 +227,20 @@ def render():
     out += tmpl_rows
     out.append("};")
     out.append("static const int kNumTemplates = %d;" % len(TEMPLATES))
+    out += ["// The TU2 starts of a base player's state-object constructor and TryHurt in the modules the title update",
+            "// patches (base_template accepts these or the template's own plain ones; gen_charhost.TU2)",
+            "struct BaseTu2 {", "  int tmpl;   // kTemplates index", "  Sig ctor, tryhurt;", "};",
+            "static const BaseTu2 kBaseTu2[] = {"]
+    for name in TEMPLATES:
+        if name in TU2:
+            c, h = TU2[name]["ctor"], TU2[name]["tryhurt"]
+            out.append("    {%d, {0x%X, %d, 0x%016XULL}, {0x%X, %d, 0x%016XULL}},   // %s" % (
+                TEMPLATES.index(name), c[0], c[1], c[2], h[0], h[1], h[2], name))
+    out.append("};")
+    missing = sorted(set(TU2) - set(TEMPLATES))
+    if missing:
+        raise SystemExit("TU2 names no template: %s" % missing)
+    out.append("static const int kNumBaseTu2 = %d;" % len(TU2))
     out += ["", "}  // namespace charhost", ""]
     return "\n".join(out)
 

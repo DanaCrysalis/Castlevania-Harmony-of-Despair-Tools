@@ -165,6 +165,8 @@ def _own_entry(own):
     out = {"name": own["name"], "image_base": own["image_base"]}
     if own.get("shots"):
         out["shots"] = [s["name"] for s in own["shots"]]
+    if own.get("boss"):   # (a boss: the level check counts it among the stage's bosses; ownkind.stage checks the build)
+        out["boss"] = True
     return out
 
 

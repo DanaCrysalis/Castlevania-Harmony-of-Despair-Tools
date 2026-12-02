@@ -178,6 +178,27 @@ def missing_build_inputs(tools_src, tools_out):
     return out
 
 
+def examples_without_builds(folder):
+    """The .hodmod files under `folder` (the shipped examples) that have a behaviour block or features but no "builds"
+    list: [path relative to folder]. The Mod Loader refuses such a mod ("made for  only", hodmod.py), so an example
+    packed before the list was added must be packed again (examples/wasm/pack_hodmod.py)."""
+    bad = []
+    for dp, _, fs in os.walk(folder):
+        for f in sorted(fs):
+            if not f.lower().endswith(".hodmod"):
+                continue
+            p = os.path.join(dp, f)
+            try:
+                with zipfile.ZipFile(p) as z:
+                    m = json.loads(z.read("hodmod.json").decode("utf-8"))
+            except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+                bad.append(os.path.relpath(p, folder) + " (unreadable)")
+                continue
+            if (m.get("behaviour") or m.get("features")) and not m.get("builds"):
+                bad.append(os.path.relpath(p, folder))
+    return bad
+
+
 def missing_tracked_data(root, tools_out):
     """The git-tracked files of the shipped tools folders (TOOL_DIRS but bin) that are data, not Python, and that
     tools_out lacks: [path relative to tools/]. Tests (test_*, test/ and tests/ folders), each folder's own skips and
@@ -312,6 +333,8 @@ def main():
     lack = [f for f in WAMR_FILES if not os.path.isfile(os.path.join(wamr, f))]
     if lack:   # (without them every WASM mod still runs, on wasm3; a release ships them: the user's rule, 2026-12-01)
         raise SystemExit("the package lacks tools/bin/wamr/%s: run python tools/build_exe.py again" % ", ".join(lack))
+    if not os.path.isfile(os.path.join(tools, "bin", "luacheck", "hodluac.exe")):   # (the Lua check at Add: hodlib/luacheck)
+        raise SystemExit("the package lacks tools/bin/luacheck/hodluac.exe: run python tools/build_exe.py again")
     if TOOLS not in sys.path:
         sys.path.insert(0, TOOLS)
     from hodlib import proxyrelease   # (the HoD proxy it ships holds no mod-specific code: HOD_RETIRED_NATHAN, user
@@ -324,6 +347,13 @@ def main():
     if dana:   # (the user's rule, 2026-12-01: no compiled Dana mods in a release)
         raise SystemExit("the package has Dana's ported module code in it: %s%s (tools/build_exe.py LEFT_OUT, TOOL_DIRS "
                          "here)" % (", ".join(dana[:8]), " ..." if len(dana) > 8 else ""))
+    from hodlib import shippedmods   # (Dana's CVHDmods ports no longer ship: the user, 2026-12-02; FORMER)
+    mods_out = os.path.join(tools, "modloader", "mods")
+    gone_dana = sorted(f for f in (os.listdir(mods_out) if os.path.isdir(mods_out) else [])
+                       if os.path.splitext(f)[0].lower() in shippedmods.FORMER)
+    if gone_dana:
+        raise SystemExit("the package has Dana's mods in modloader/mods: %s (they no longer ship: tools/make_hodmods.py "
+                         "builds them into tools/dana_mods)" % ", ".join(gone_dana))
     lack = missing_tracked_data(ROOT, tools)
     if lack:   # (a data file the tools read at run time, left out of the package)
         raise SystemExit("the package lacks these tracked data files: %s%s (tools/build_exe.py DATA or DATA_FILES, or "
@@ -393,6 +423,10 @@ def main():
     # the source checkout's tools/hodlib, its README says so)
     shutil.copytree(os.path.join(ROOT, "examples", "wasm"), os.path.join(OUT, "examples", "wasm"),
                     ignore=shutil.ignore_patterns("test_*.py", "__pycache__", "*.pyc"))
+    stale = examples_without_builds(os.path.join(OUT, "examples"))
+    if stale:
+        raise SystemExit("these example .hodmod files have no \"builds\" list, so the Mod Loader refuses them: %s "
+                         "(pack them again with examples/wasm/pack_hodmod.py)" % ", ".join(stale))
     import leakcheck   # (nothing that ships may name this PC's user folder: notes, logs, debug paths in a DLL or exe)
     leaks = leakcheck.scan([OUT])
     if leaks:

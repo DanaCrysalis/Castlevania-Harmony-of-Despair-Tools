@@ -1,3 +1,487 @@
+# Game test results 2026-12-03 07:22-07:36 KST runner 26: multi-boss MB-4 (DLC stand-in +466, proxy e35a94c)
+
+Proxy: work\behaviour_dev\out\proxy_e35a94c\dxgi.dll, md5 421da9eb58c82e183af24a510d404e79. Each start logged "proxy next to the game ... md5 421da9eb... (NOT tools/bin's)", and the copy still had 421da9eb... at the end. Fresh game_em23 (copied from game\, which has the Ryukotsu DLC: content 00000002\E939382F..., harmonyrecomp_DLL_Ryukotsu.dll), level projects\zz_test_mb_mb4.json exported as Play's copy of the fresh copy (stage09_99, HoDEditor_09; needs_hodmods ["collision-shapes"]; the package carries data\enemy\DLL_ryukotsu\* and dll\enemy\DLL_RYuKOtsu.dll) through an in-process editor server, boss_rules.txt from the export (`tag/need stage09_99 2300 735 *`) in an own feature folder, play_chapter `--stage --proxy --no-mnk` (Simon, char 9), ViGEm pad. Scripts runner26\mb4_setup.py, mb4_drive.py; files runner26\mb4\ (tries 1-3 in mb4\try1..try3).
+
+| Check | Result | Notes |
+|---|---|---|
+| MB-4 boot | **PASS** | hodproxy.log: `kinds: boss_rules on (1 tag rows, 1 need rows)`, `features: on (boss-rules: 3 hooks; ... self-check passed)`, `boss-rules: stage09_99: placement DLL_RYuKOtsu (1150, 735) recorded (handle 00000002)`, `boss-rules: intro with 1 Target tags` |
+| MB-4 stand-in loads | **PASS** | handle 0x2 -> object 0x40b84850 (vt 0x821e1960) at (1150, 736), HP (+152) 300.0 = the recipe's; boss slot (enemy manager +652) = 0x2. It fights (contact, fire, hops, vanish) |
+| MB-4 +466 vs +467 | **PASS** | HP written 1, then real whip hits. 5 ms samples (mean 4.52 ms, max 5.2): 12528.0 ms +466 0 / +467 0, HP 1.0, flags 0x104e -> 12532.1 ms +466 **1** / +467 0, HP -8.13 -> 12550.0 ms flags **0x10ce** (+466 1, +467 0). +467 showed 1 in a single sample at 14012.7 ms (0 again at 14017.3), 1.48 s after the clear. So +466 set first (18 ms before the clear) and the clear did not wait for +467. Handle 0x2 stayed in the enemy list with the same object (its death explosions are in the frames from 13.3 s) through the end. mb4\samples.txt (all), mb4\changes.txt |
+| MB-4 clear | **PASS** | stage flags 0x104e before, 0x10ce after; log `boss-rules: every required enemy is beaten (1): the stage clears` |
+| MB-4 chest at px 2160 | **PASS** | walked to x 2076 after the clear: a treasure chest on the floor about 70-80 px right of Simon (mb4\f_20_at2078.png, crop mb4\f_21_chest_zoom.png). As in MB-CH, no frame of px 2160 before the kill |
+| game log | **PASS** | harmonyrecomp log: 0 [error]/[critical] lines (mb4\game_harmonyrecomp_001.log) |
+| tries 1-3 (no hit) | note | Tries 1-3 landed no hit: the HP stayed 1.0 (+466/+467 0). Try 1 used 8 s of ground whips, try 2 jump and ground whips, and try 3 used 60 s with Simon's HP topped up but often walking to other offsets. Simon died twice ("Failed", flags 0x20e, results screen with no clear time). Try 4 used ground and jump whips 30-70 px left of its origin with Simon's HP topped up (memory writes): hit at 12.5 s. The stand-in itself is hittable. Its body is tall (153 px) and it vanishes and hops, so hits are hard to land |
+| cleanup | done | game PID 56488 stopped, Get-Process harmonyrecomp empty; game_em23 deleted (with the Play's copy and the feature folder in it); nothing written to the dev install or projects\ (projects\zz_test_mb_mb4.json left as is) |
+# Game test results 2026-12-03 07:14-07:19 KST runner 26: 7d shot_path rerun (proxy e35a94c)
+
+Proxy `work\behaviour_dev\out\proxy_e35a94c\dxgi.dll` md5 421da9eb58c82e183af24a510d404e79 (HEAD e35a94c, with fb15572: shot_path writes the shot's module object, not its wrapper), put in as the kit's tools\bin\hodproxy. Fresh copy `recomps\wrexxial\game_r26h` + kit `work\r26h_kit` remade with runner26\h11\r26h.py make (git archive HEAD tools), `cotm-enemies-RESOURCES-1724f5f6e42c` copied from work\r6_kit's loader data again (no ROM touched). Every start logged "proxy next to the game: ...game_r26h\dxgi.dll md5 421da9eb... (tools/bin's)". Mods `work\behaviour_dev\shotpath_test\out\cotm-enemies-shotpath-sine.hodmod` (md5 1ad00bc7fb3e5d5b18877704d7953e40) and `-trap.hodmod` (md5 b14fc391694bbce251fb30660e801761), Added one at a time (id cotm-enemies v90, status compatible). Same level zz_test_r26h_sp (stage09_99): Poison Worm under the ceiling ledge at x 660 y 620, Simon (char 9) below at x 592, `--no-mnk`, ViGEm pad. Shot reader runner26\h12\shots.py: every ~5 ms it walks the handle table ([0x8291D9F0]+0xAC), takes obj = wrapper+0x180, keeps objects whose vtable is the thunked shot copy, and logs obj+0x5C/+0x60 as big-endian floats; runner26\h12\ana.py splits per shot, removes the straight line from y and fits the wave. Files: runner26\h12\ (sine1/sine2/trap .txt, .shots.txt, .proxy.log, start_*.log, s1.png, s2.png, t1.png, go12.sh). Copy and kit removed afterwards.
+
+| Check | Result | Notes |
+|---|---|---|
+| boot: proxy log clean | **PASS** | all 3 starts: `behaviour: self-check passed (Lua ok, WebAssembly ok)`, `features: ... self-check passed`, `cotm-enemies loaded (Lua yes, 1 WebAssembly)`, 0 lines with "error" |
+| sine: no crash, small worms follow the path | **PASS** | 2/2 runs ran the full ~24 s with no crash (stopped by PID; the old proxy crashed 2/2 at 4.6-7 s). 12 small worms per run, first at ~7 s. Every one: x 120.0-120.6 px/s from its own start x (rightward ones +120.3, leftward ones -120.0..-120.4, so mirrored), y straight-line trend 0 to -1.2 px/s, wave half peak-to-peak 24.1-26.6 px (sampling jitter included; 24.1-24.9 on the long tracks), period 0.79-0.80 s (zero crossings 0.793-0.798 s, best fit 0.80 s on all 24 tracks). Example sine1 shot 40bb2500 (obj 40bb26f0): t+0.27 x+31.9 y+16.2, t+0.55 x+66.2 y-26.2, t+0.82 x+98.2 y+3.4, ... t+16.8 x+2016.8. s2.png (16 frames): the pink worms float in mid-air left of the ledge at different heights instead of crawling the floor. Simon was never hit (HP 300 throughout: the worms travel at y ~650, above him) |
+| trap (control) | **PASS** | proxy log: `cotm-enemies: pure function trap (shot_path): [trap] unreachable`, `cotm-enemies: turned off for the rest of this start: pure function trap failed`, `undone: 0 rules and claims withdrawn ...`. No crash over the full ~24 s. Only 1 small worm appeared (then the mod was off); it moved by the native code (-30 px/s, no 0.8 s wave) |
+
+Note: the rightward worms keep going far past the room (x 2700 after 17 s) and live until the run ends; leftward ones vanish at x ~-38. Not part of this test; the native (trap) run had no such long flight to compare.
+# Game test results 2026-12-03 07:00-07:07 KST runner 26: 7d shot_path in game (proxy_8b452a9)
+
+Proxy `work\behaviour_dev\out\proxy_8b452a9\dxgi.dll` md5 1052d47937c7145244556f04639f7e52 (supersedes proxy_6f50e98 per the pure kinds 3 note), same kit/copy as above. Every start logged "proxy next to the game: ...game_r26h\dxgi.dll md5 1052d479... (tools/bin's)". Mods `work\behaviour_dev\shotpath_test\out\cotm-enemies-shotpath-sine.hodmod` (md5 1ad00bc7) and `-trap.hodmod`, Added in the kit's Mod Loader one at a time (id cotm-enemies v90). It first asked for the CotM ROM files, so I copied the already extracted `cotm-enemies-RESOURCES-1724f5f6e42c` from work\r6_kit's loader data into the kit (no ROM touched). Then: compatible, the clone modules were built (rexglue codegen, about 5 min), and the proxy log has `cotm-enemies: 10 enemies and shots declared, 21 field lines` and `behaviour: cotm-enemies loaded (Lua yes, 1 WebAssembly)`. Simon (char 9), `--no-mnk`, pad. Level zz_test_r26h_sp: a ceiling ledge (cells 36-48 x rows 36-37) with the Poison Worm (`@pworm`, custom enemy `mod:cotm-enemies/DLL_PWorm`) hanging under it at x 660 y 620, Simon below it at x 592, so the mass is in range and releases small worms. Files: runner26\h11\ (sp_sine3/sp_sine4/sp_trap .txt/.proxy.log, crash_20261203_070721_1/2.txt, sp_sine3_crash.txt, q1/q2/t1/t2/u1.png, z_sp_sine.png). The first two sine runs (worm on the floor, never fires) are in sp_sine1\ and sp_sine2\.
+
+| Check | Result | Notes |
+|---|---|---|
+| trap: the path traps, the log says why, the mod goes off | **PASS** | proxy log: `cotm-enemies: pure function trap (shot_path): [trap] unreachable`, then `cotm-enemies: turned off for the rest of this start: pure function trap failed`. The game ran the full 20 s with no crash (stopped by PID). The worm's x froze (656) once the mod was off. Simon lost 3 HP a second from the first hit on (300->275 by 9.4 s), likely the worm's poison |
+| sine: the small worms follow the path | **FAIL (crash)** | Both sine runs crashed the game. sp_sine3: the mass released small worms (z_sp_sine.png: they fall and wiggle along the floor toward Simon), one hit (HP 300->299 at 5.8 s, `first hurt`), then at ~7 s `exception 0xC0000005 at harmonyrecomp.exe+0x224EE3`, read 0x1442A6DBA, stack via exe+0x10CFACB. sp_sine4: crash at ~4.6 s after `first shot_think`, before any hit: `exe+0x1AE81CD` read 0x100000000, stack #01 exe+0x224FA8, #02 exe+0x10CFACB. The same mod with the path trapped (= native path) does not crash, so the sine path (positions set after the shot update) is the suspect. The wave itself was not readable in the frames before the crash: the worms on the floor look the same as native |
+
+To the owner (pure kinds writer): the shot_path sine crash reproduces 2/2 on proxy_8b452a9 (crash logs saved, both through exe+0x10CFACB). Diagnosis needs Opus (engine/native).
+# Game test results 2026-12-03 06:56-06:59 KST runner 26: player default hurtbox (RE request, overlay on, Soma)
+
+Proxy: `out\hitbox_overlay_proxy\dxgi.dll` md5 e1ed923d71e7232c979186dc2f56066d as the kit's tools\bin\hodproxy (same kit/copy as above). play_chapter logged "proxy next to the game: ...game_r26h\dxgi.dll md5 e1ed923d... (tools/bin's)". The kit's built-in `hitbox-overlay.hodmod` (md5 7211b36e) was turned on with start = shown_pad, status compatible. Mod Loader start_setup: act ['hitbox-overlay'], env HOD_BEHAVIOUR=hitbox-overlay + redirects. Proxy log: `hitbox-overlay loaded (Lua yes, 0 WebAssembly, 2 data)`, 40 hooks, self-check passed, 0 errors. Soma (char 0), `--no-mnk`, empty flat level zz_test_r26h_hb. Reader runner26\h11\hbr.py: it finds the player the way drv.py does (handle table [0x8291D9F0]+0xAC, entity +8 bit 2, +0x930 == 1). It reads entity+0x980..0x98C as 4 big-endian floats plus state ctrl+572, about every 16 ms. Files: runner26\h11\hb1.txt, hb1.proxy.log, hb_idle.png, hb_crouch.png, z_hb1.png.
+
+| Check | Result | Notes |
+|---|---|---|
+| (a) standing idle | **PASS** | 120/120 samples state 1: -4.00, -40.00, 4.00, -1.00 (8 px wide, 40 px above the feet to 1 px above). z_hb1.png left: the green hurtbox is a narrow upright box from the feet up to about the head |
+| (b) crouched (Down held) | **PASS** | 117 samples state 8 + 3 samples state 7: -4.00, -16.00, 4.00, -1.00 (8x15). Note: the held crouch is state **8**, and 7 is only the first frames. z_hb1.png right: a short green box, same width, from the feet up |
+| (c) jump frame with an art box | **not shown** | 60 jump samples (states 11 and 9): +0x980 stayed -4, -40, 4, -1. Either Soma's jump frames have no art box or +0x980 holds only the default (the art box sits elsewhere). No jump frame was captured |
+
+Note: hbr.py's RS press put the camera at the far zoom, so the overlay boxes are small. z_hb1.png is a 6x crop (nearest-neighbour).
+# Game test results 2026-12-03 06:46-06:58 KST runner 26: pure kinds 3 H1 noshot (enemy shot) on proxy_8b452a9
+
+Proxy: `work\behaviour_dev\out\proxy_8b452a9\dxgi.dll` md5 1052d47937c7145244556f04639f7e52, as the kit's tools\bin\hodproxy (kit work\r26h_kit = git archive HEAD 7f08dac tools; fresh game copy recomps\wrexxial\game_r26h; Play copy exported into game_r26h\user, not the dev install). Every start logged "proxy next to the game: ...game_r26h\dxgi.dll md5 1052d479... (tools/bin's)" and the game's dxgi.dll still had that md5 after the start. Simon (char 9), `--no-mnk`, ViGEm pad daemon (PID 46592). Level zz_test_r26h_h1 (stage31_99): flat floor, Simon at x 560, a Skeleton Archer (`ya_skl`) at x 700 facing left, held between two 1-cell kerbs (x 640 / 768, arrows/bones fly over them), and a `honeb` skull at x 440. Same timeline in every run: HP 300, then short walks right (150 ms each, 3 s waits) toward the archer and back left (26 s). Driver runner26\h11\drv.py (hbo9's) + r26h.py + go.sh. Files: runner26\h11\ (h1ctl*.txt/.proxy.log, h1ns*.txt/.proxy.log, ta/na/nb/nc.png sheets, z_h1_ctl_hit.png, z_h1_noshot.png).
+
+**The .hodmod can't be turned on:** the HEAD Mod Loader refuses `out\hitfilter-noshot.hodmod` (md5 01f2f3ec..., added fine): status incompatible, "made for  only (the HoD proxy runs it on that build)". Cause: the manifest has `needs: [behaviour]` but an empty `builds` list, and hodmod.py ~2958 wants the running build in `builds` for a feature mod with no exe groups. So the mod's own block went into the game as a feature-data behaviour folder (like runner 25's r25noshot): `behaviour.txt` = "api 1 / wasm hitfilter / pure noshot hitfilter hit_filter native noshot" (made by the kit's behaviourmod.parse_block + pure_lines from the hodmod's manifest), hitfilter.wasm from the hodmod (md5 1ed87d36, same as out\hitfilter.wasm), env HOD_BEHAVIOUR=r26noshot. Proxy log: `behaviour: r26noshot loaded (Lua no, 1 WebAssembly)` and the hub row `hit filter (hit_filter, WASM 18) 823C4EC8`. 0 error lines.
+
+| Check | Result | Notes |
+|---|---|---|
+| Control (mod off): an enemy shot damages Simon | **PASS** | h1ctl4: 6 hits of 7 HP (300->261) in 26 s; h1ctl6: 2 hits (300->286). ctl_as_ns1 (the refused-mod run = mod off): 4 hits. z_h1_ctl_hit.png (ta frames 4-9): the archer's thrown bone arcs onto Simon and the hit spark shows, the archer stands about 60 px away behind its kerb (no contact). Hits put Simon in state 4 briefly, with no knockback (x unchanged) |
+| H1 noshot: the shot reaches Simon and does no damage | **PASS** | h1ns2 and h1ns3, same timeline: HP 300 the whole 26 s, 0 drops (control 2-6). z_h1_noshot.png: in na 8-12 the bone passes through Simon's body and head with no spark, and in nb/nc the bones bounce on the floor behind him. No knockback |
+| H1: contact still hurts, whip still hits | not rerun | runner 25 PASS (same proxy, r25noshot) |
+
+Notes: (a) **For the owner:** the test .hodmod needs a `builds` entry (or the loader rule an exception for dev mods) to be turned on through the Mod Loader. (b) Pressing RS (zoom) in the control seemed to stop the hits (h1ctl2/3/5: 0 hits in 10-15 s, a bone even touched Simon in sa.png with no HP change). Unexplained: maybe the closer camera changes what the archer aims at. The PASS rows use only runs without RS.
+# Game test results 2026-12-03 06:30-06:42 KST runner 26: YK2-6 yoko-dive-kick (lunge close-up, double jump back, landing, hurt box, remote)
+
+Mod: built-in `yoko-dive-kick` (f17c690, docs/research/YOKO_DIVE_KICK.md). Owner session: not named in the notes or docs (the mod's start-here is MODLOADER_DLC_START_HERE.md). Kit: runner 24's work\r24_kit (git archive tools of that time) with game copy recomps\wrexxial\game_r24 (not the dev install, not game_fresh_v060). Proxy: runner24\proxy_c98397f\dxgi.dll md5 b4bb6cc5b4342d35a23b7cde64bcff52 (has f9eec8d + fde7c57), copied into the kit's tools\bin\hodproxy (the kit had 1052d479 = proxy_8b452a9, which lacks fde7c57). The md5 of game_r24\dxgi.dll after every start was b4bb6cc5 (the kit's old play_chapter has no "proxy next to the game" line). Proxy log: redirects on (1 file replaced), modules rexruntime match. Each run: a fresh mlrun.py (the kit's Mod Loader in-process, `yoko-dive-kick=on`, start_setup + after_start) reported "applied (dllyoko.dll loaded 1 time)", 3 writes, then the kit's play_chapter `--number 1 --character 7 --launch <cmd> --no-mnk` (--no-mnk patched into the kit's copy the way 736a6db does; the launch command has no mnk flag). Pad: the ViGEm daemon (PID 46592), window in front (probe moved 31 px every run). Camera: RS close zoom. Driver: runner26\yk26\drv26.py (runner24 yk\drv.py + in-loop PrintWindow captures tagged with state/m584/vy/HP, `capon/capoff`, `findz`, `relon22` = enemy follows the player once state 22 starts). Sheets: sheet26.py. Files: runner26\yk26\ (yk2b/yk3b/yk45/yk5b .txt logs, *_idx.txt, *_sheet.png, ml_*.log). Kick: state 22, action (m584) 45 straight / 46 diagonal; bounce = vy -300, state 11, m584 28.
+
+| Check | Result | Notes |
+|---|---|---|
+| YK2 lunge close-up | **PASS** | k2d_sheet.png (diagonal, state 22 m46): frames 10-13 show the lunge, one leg thrust down-forward and the body back, from takeoff to touchdown (render about 1 frame behind the state). k2s_sheet.png / k4s_sheet.png (straight, m45): the same lunge frame for the whole dive (k4s 34-37, facing left). The old crops were too wide; these are full-res crops |
+| YK3 hits an enemy, bounces, double jump back | **PASS** | k3c_sheet.png: diagonal kick into a penned zombie (`zombi`, HP 5000): hit spark + damage "2" on the zombie (frames 16-18), bounce vy -279.6 (state 22 -> 11). A pressed in the rise -> state 12 (double-jump state) with vy reset to -192.9, the same as a normal double jump (-193..-195). Control in the same game (yk3.txt 10.5 s): after a normal double jump a third A does nothing (state 15 stays). In k3b A came at the bounce's top: state 13 with vy +11 and no new rise. A press during the rise is needed. The straight kick also bounces off the candle at x 504 (k2s, destroyed, coin) |
+| YK4 landing after a kick | **PASS** | k4s_sheet.png: straight kick lands in state 18 (m37, the normal landing animation; crouched landing pose frames 39-42), stands (state 1) 0.73 s later, then walks (state 5, x 467 -> 493) and jumps normally. Diagonal (k2d): lands to state 7 (m20), then state 9 because Down was still held. No stuck state, no sliding |
+| YK5 hurt box during the dive | **PASS** (diagonal) | k5d_sheet.png / yk5b.txt: a zombie (made active first, penned at dx -70 for 2 s) moved onto her body (x-6, y-20) as state 22 began. HP 300 -> 294 at t 8.229 **while state 22 (m46)**, then hurt state 28 with knockback; damage "6" shown (frames 17-19). Straight (k5e, zombie at x+4, y-28): the leg box hit the zombie first and she bounced (state 22 -> 11), and was hit later in the rise (state 28, HP 294), not in the dive. First tries (k5a-c) were INVALID: a buried zombie was moved and never touched her |
+| YK6 remote player sees the same frames | **BLOCKED** | Needs a second machine or online session (like EM15). Not run |
+
+Notes: (a) the straight kick bounces off breakable candles too (vy -300), as a hit should. (b) Teardown: `python -I runner25\yk\kit_setup.py remove` -> "removed"; work\r24_kit and game_r24 are gone; the junction targets (recomps\wrexxial\game\assets, toolchain, work\r6_kit\work\enemy_modules) still exist. `git status --short work` is the same before and after. No harmonyrecomp and no mlrun process left. Lock still held by runner 26 (extended).
+# Game test results 2026-12-03 06:24-06:28 KST runner 26: CV-G1..G3 Character Viewer in game (426b963)
+
+Same run set-up and proxy as above (md5 e1ed923d71e7232c979186dc2f56066d, verified in the play_chapter line and after the start; `--no-mnk`, game env without HARMONY_MNK_MODE). The character was Soma (`--character 0`). The hitbox overlay stayed on to show boxes. Viewer side: `hodlib.charviewer.base_data("soma")` run from the kit against the same game copy (runner26\hbo9\cv_soma.json). Game side: cvdrv.py (drv.py + per-sample log of ent+0x38, ent+0x3C and sprite+0x00..0x4F). It logs about every 16 ms: state ctrl+572, motion ctrl+584, ent+0x38, the frame id = high half of ent+0x3C (0xFFFF on the state's first tick), and the motion tick = sprite+0x14. Other enemies were killed (HP 0) during the runs. Files: runner26\hbo9\cv1.txt, cv1_tr.txt (transitions), cmp.py output in this note, cv2.txt + meter2.txt, sjump2.png.
+
+| Check | Result | Notes |
+|---|---|---|
+| CV-G1 state/motion ids | **PASS** | stand: state 1 motion 2; walk: 2 / 9; backdash: 6 / 42; jump: 11 / 28. All four equal the viewer's state -> motion rows. Also matching: 19 -> 38, 8 -> 21, 27 -> 55, 28 -> 56 (hurt), and 24 -> 146 (crouch attack = the 145 pair +1). New for the viewer: state 9 "stand up" plays motion 22 (the viewer has no motion), and states 14/16 -> 34 and 17 -> 35 after the jump. Motion 31 was not hit: a standing jump picks 28 |
+| CV-G1 "entity+0x38 = playing animation" | **MISMATCH in the check text, not the viewer** | ent+0x38 holds the **motion** id (2, 9, 42, 28, 56...), always equal to ctrl+584, not the anim id (0, 2, 21, 11). The game's frame id is the high half of ent+0x3C. It equals the viewer frame's `opd` field, not its index in `frames` |
+| CV-G1 keys at 60 fps | **PASS** | Frame@tick, game vs viewer: stand 1@2 2@4 3@8 4@13 5@18 6@21 7@25 6@36 5@39 4@45 3@50 2@56 vs 1@1 2@5 3@9 4@13 5@17 6@21 7@25 6@35 5@40 4@45 3@50 2@56. Walk 7@2 24@3 25@4 393@7 394@10 395@12 396@17 397@22 398@25 vs 7@1 24@2 25@4 393@7 394@10 395@13 396@17 397@22 398@25. Backdash 107@2 108@4 107@11 36@16 37@19 38@22 1@24 vs 107@1 108@4 107@11 36@15 37@19 38@22 1@25. Every key and length matches within the +-1 tick of the sampling |
+| CV-G1 keys at 30 fps (F7) | **PASS** | At 30 fps the motion tick steps by 2 (odd values only). The frame shown at tick T is the viewer's key at the even tick T-1. Stand: 1@3,5 2@7,9 3@11,13 ... 7@27-35 6@37,39: all match. Backdash: 38 is still shown at tick 25, then 2@27. So the 1-tick key opd 1, which starts on the odd tick 25, is **never drawn** at 30 fps, while at 60 fps it was (1@24-26). The 1-tick key opd 2 (even tick 26) is drawn. This is what the viewer's key strip says |
+| CV-G1 backdash tail | **NOTE** | The game leaves state 6 for stand at tick 25-27. So the anim-21 tail (1-tick keys 2..7..0, ticks 26-37) is never played at 60 fps either; at 30 fps only opd 2 shows. The viewer shows the whole 37-tick anim. It could mark the part after the state's exit |
+| CV-G1 boxes | **PARTIAL** | Jump frames 75/76: the viewer lists hurt box 0 (x -4, y -40, 8x32). The game overlay draws a narrow green hurtbox of about that size (sjump2.png). But the overlay also draws the same green hurtbox in the **stand** pose, where the viewer's anim-0 frames list no boxes (sstand2.png / sjump2.png frame 1). So the game's player hurtbox does not come only from the frame's box list, or the viewer misses stand's boxes: the owner should check. Not done: the "enemy shot hits inside box 0 only" test (no penned shooter run in the time) and Soma body attack boxes (box 1: none seen) |
+| CV-G2 voice at state enter | **PARTIAL** | 9 standing attacks (state 23, motion 145) 1.5-1.6 s apart, with the Core Audio peak meter (docs\start_here\music_pack_tools\audio_meter.ps1, 5 ms polling, its timestamps rounded to 0.1 s). Stage music is on all the time (median peak 0.144). 8 of 9 attacks give a burst > 0.25 at the attacks' 1.57-1.60 s spacing (meter2.txt). But the meter can't tell the voice from the swing SE. Its 0.1 s stamps and the drv/meter clock offset (fitted from the same bursts, about 4.2 s) can't place it on the first frame. The voice queue "ctrl entries 277/278" are vtable entries (code), not data words, so there was nothing cheap to read. Not done: which voice id plays on which state change |
+| CV-G3 custom character | **SKIPPED (not available)** | The only test13 package (work\charhost\charhost-test13.hodmod, Simon host) has no script states: test13.lua has no `hod.state`, and the manifest has no `states` list. The check says to skip in that case |
+
+Clean-up: game PIDs 54656 (task A) and 56012 (task B) stopped; Get-Process harmonyrecomp empty. game_r26q and r26q_kit removed (`r26q.py remove`). projects\zz_test_r26_hbq.json (made by this export) deleted. projects\zz_test_r26_c163.json is from an earlier block and was not touched. No servers left (the export's editor server ran in-process on 127.0.0.1:8831 and was shut down). The test lock is still held (extended to 07:20).
+# Game test results 2026-12-03 06:19-06:23 KST runner 26: hitbox overlay draw order recheck (890dab0)
+
+Proxy: `out\hitbox_overlay_proxy\dxgi.dll` md5 e1ed923d71e7232c979186dc2f56066d. play_chapter logged "proxy next to the game: ...game_r26q\dxgi.dll md5 e1ed923d... (tools/bin's)", and game_r26q\dxgi.dll still had that md5 after the start. Kit work\r26q_kit = git archive HEAD (736a6db) tools. Its `tools\modloader\mods\hitbox-overlay.hodmod` is 8645 bytes, md5 7211b36e4f87404d7a94c6caad3c6a9b (checked in the kit). This DLL is the kit's tools\bin\hodproxy, with a fresh game_r26q. The Play copy was exported into game_r26q\user (HoDEditor_31, stage31_99), not the dev install. The kit's Mod Loader in-process turned on `hitbox-overlay` with start = `shown_pad` (apply notes [], status compatible). Then the Loader's start_setup gave env `HOD_BEHAVIOUR=hitbox-overlay` + redirects, and the kit's play_chapter ran `--launch <exe cmd> --no-mnk` with Simon. **No mnk:** the launch command has no mnk flag. psutil read the running game's environment: `HARMONY_MNK_MODE` was absent (None), `HOD_BEHAVIOUR=hitbox-overlay`. The exe has no "HARMONY_MNK_MODE" string anyway; only the release launcher script reads it. Level: block 4_1/7's cell row and wall pen with the Axe Armor (axe_am), plus a Final Guard (`final`) and a Disc Armor (`disk00`) in their own pens. Proxy log: `hitbox-overlay loaded (Lua yes, 0 WebAssembly, 2 data)`, 40 hooks, self-check passed. No error, budget or exceed lines over both runs. Driver: runner26\hbo9\r26q.py (from hbo7\r26p.py) + drv.py (vks = key held 600 ms with the game window in front, fg=True every time). Pad: the ViGEm daemon (PID 46592). Camera at the close zoom (RS). The Axe Armor was penned at Simon +60 px with HP 5000. Files: runner26\hbo9\ (A/B/C/D.png 12-frame sheets, z_axe.png zoomed crops, fps_*.png, z_fps_*.png, run*.txt).
+
+| Check | Result | Notes |
+|---|---|---|
+| Hurtboxes over the attack fill (F5 + F9 on) | **PASS** | z_axe.png: with F9 off (C) the Axe Armor shows two red attack boxes with red fill: its body and its shield. With both on (A, and D after the toggles) the green hurtbox and the yellow guard box are drawn over those red boxes in the same places. Their outlines are fully visible, and only the fill underneath is tinted orange. All 12 frames of A and D show this, including while it throws axes (the thrown axe keeps its own red box). Block 7's note (the red fill hides the green/yellow boxes) is fixed |
+| F5 off | **PASS** | B: no red. Green hurtbox (green fill) + yellow guard box only |
+| F9 off (F5 on) | **PASS** | C: red attack boxes only, no green/yellow |
+| (2) Shield guard box | **PASS** | No extra enemy was needed: the Axe Armor's shield has a yellow GUARD box (legend: yellow = GUARD). It covers the shield sprite on the left of its body (z_axe.png, B and A/D) and sits in front of the body's green hurtbox |
+| (1) F2 frame-time/FPS counter | **PASS** | F2 shows the runtime's counter at the window's top left. PrintWindow can't see it. A screen grab (PIL ImageGrab of the window rectangle, game in front, hbo9\fs.py) can. Overlay on: 59/60/60 FPS, 16.9/16.6/16.7 ms (z_fps_on.png). F8 off: 60 FPS x5, 16.6-16.8 ms. F8 on again: 60 FPS x5, 16.6-16.7 ms (z_fps_offon.png). No measurable cost from the overlay on this stage |
+
+Notes (not fix targets unless the owner says so): (a) the Final Guard (`final`, in its own pen) is drawn with a big **orange** box, the PLAYER ATTACK colour (f0.png, g2.png, sstand.png). Either the overlay classes its body/attack box as a player attack, or the colour is shared. Worth a look by the owner. (b) The FPS counter sits under the legend's top rows: it overlaps the "PLAYER ATTACK" swatch, but both stay readable. (c) The test level's HP writes (hpset 300) kept Simon alive under the axes.
+# Game test results 2026-12-03 05:59-06:16 KST runner 26: TINT-1..5 body tint / Prismatic Plodders (1cf56f1)
+
+Proxy: `work\behaviour_dev\out\proxy_1cf56f1\dxgi.dll` md5 41c2859d987ae99f67459c6bfdf0cabf. play_chapter (kit's, `--keep-proxy`) logged "proxy next to the game: ...game_r26t\dxgi.dll md5 41c2859d... (tools/bin's)", and game_r26t\dxgi.dll still had that md5 after the start. Set-up: a fresh copy recomps\wrexxial\game_r26t, plus kit work\r26t_kit (git archive HEAD tools, this DLL as the kit's tools\bin\hodproxy, paths.json pointing at the copy). Not the dev install's Play slot. The kit's Mod Loader in-process added and turned on the mod. Then start_setup gave env `HOD_BEHAVIOUR=example-prismatic-plodders` + redirects, and the kit's play_chapter ran `--number 1 --character 0` (Soma). Driver: runner26\tint\r26t.py (from hbo7\r26p.py). Pad: the ViGEm daemon (PID 46592). Files: runner26\tint\ (s*.png frames, z_*.png sheets, jump_*.txt memory logs, r26t_hodproxy.log).
+
+**Package FINDING (not a game check):** the 1cf56f1 package `example-prismatic-plodders.hodmod` (2853 bytes, beside the DLL) **can't be turned on in the Mod Loader**. HODMODS.apply refuses it with "Prismatic Plodders (example) can't be turned on: made for  only (the HoD proxy runs it on that build)". The manifest has no `"builds"` list, so hodmod.py:2958 refuses every build for a behaviour mod. For the game checks the same package was repacked with only the `builds` list of the built-in hitbox-overlay.hodmod added (wrexxial-v0.6.0-2d977c2 and wrexxial-v0.6.0; runner26\tint\plodders_builds.hodmod). The Lua and settings are byte-identical. The example (or the packer) needs `builds`.
+
+Shop + equip through the game's menus: play_chapter's fast start put Soma in Chapter 1. Then Start -> Exit Game -> Yes (one mouse click on the runtime's message box: click.py) -> title -> Single Player -> Shop -> Buy -> Legs. Prismatic Plodders was listed at 1 G, with its name and text (s10_legs.png). The save had 0 gold, so the gold word game+13452 was set to 100 (SHOP_RE.md). Bought 1: stock 1, gold 99 (s13_bought.png). Main Menu -> Defensive Gear -> Legs -> equipped (s18_equipped.png). Then Start the Game.
+
+| Check | Result | Notes |
+|---|---|---|
+| TINT-1 boot | **PASS** | booted with md5 41c2859d. Log: "example-prismatic-plodders loaded (Lua yes, 0 WebAssembly, 2 data)", features self-check passed, all 37 hooked functions Wrexxial v0.6.0. No crash over 3 stage loads and 2 exits to the title. No error lines; budget peak lua 314/1000000 |
+| TINT-2 equipped | **PASS** | log "Prismatic Plodders on: jump x0.71, stats -1" at the stage start. **Pulse:** red, orange, yellow, green, cyan, blue, violet, magenta, back to red, about 14 frames in 2.0 s, so a loop of about 1.5-1.6 s (s24_pulse.png, s33_hurt.png). **Stats:** log "STR total ... game 5.00, with modifiers 4.00"; ATK 9.50 -> 8.50; LCK 5.00 -> 4.00; DEF 4.50 -> 3.50; INT 5.00 -> 4.00, so all 5 are -1. **Jump:** "jump of player 0: vy -280.8 -> -195.8 (k 0.71)". Memory rise 39.3 / 39.6 px with the boots vs 74.9 / 74.9 px without, a ratio of 0.53 (jump_on.txt vs jump_off.txt). In the lobby the status page shows the game's own numbers (DEF 3 -> 4 from the Sandals row, rest 5): the script only runs in a stage, as designed |
+| TINT-3 unequip | **PASS** (in the lobby) | Defensive Gear -> Legs -> Y Unequip (s43_unequip.png), then the stage. Soma has his normal white colours, still over 8 frames (s46_off.png, s47_offseries.png). Jump rise back to 74.9 px. After an attack and a cast, no "total of" or "jump of" modifier lines and no "on" line in the new log tail. Not done: taking the boots off in the middle of a stage (HoD's stage pause menu has no equipment page), so the script's own withdraw path ("Prismatic Plodders off") was not hit |
+| TINT-4 stage change while equipped | **PASS** | with the boots still worn: Exit Game -> title -> Select a Chapter -> Chapter 2 -> Start, with no re-equip. Log again "Prismatic Plodders on: jump x0.71, stats -1" (509 s). The rainbow pulse shows in Chapter 2 (s41_ch2pulse.png), jump vy -280.9 -> -195.9 (k 0.71), rise 39.3 px (jump_ch2.txt), STR 5 -> 4 and ATK 9.5 -> 8.5 |
+| TINT-5 hurt flash | **PASS** | zombie hits captured every frame against HP read from memory (hurt.py). With the boots (HP 219 -> 213, s34_hurt.png) the game's hurt look still shows over the tint: the bluish-white glow afterimage, white edge highlights on the body, and the white hit arc. It matches the same hit without the boots (HP 303 -> 297, s49_hurt_off.png). Side-by-side: z_hurt_compare.png |
+
+Notes: play_chapter's fast start sets `HARMONY_MNK_MODE=true` in the game's environment (play_chapter.py:536). That is the same for every runner start; the game was driven only by the ViGEm pad, plus one click on the Exit Game "Yes" box each time (3 clicks). Clean-up: game PID 51316 stopped; game_r26t and r26t_kit removed (`r26t.py remove`); no projects\zz_test_* made. The test lock is still held.
+# Game test results 2026-12-03 05:52-05:58 KST runner 26: hitbox overlay recheck (968c9a8)
+
+Proxy: `out\hitbox_overlay_proxy\dxgi.dll` md5 e1ed923d71e7232c979186dc2f56066d. The start logged "proxy next to the game: ...game_r26p\dxgi.dll md5 e1ed923d... (tools/bin's)" and game_r26p\dxgi.dll had that md5 after play_chapter (hodproxy.log itself prints no md5). Kit work\r26p_kit (git archive HEAD tools, so the built-in `tools\modloader\builtin\hitbox-overlay` and `mods\hitbox-overlay.hodmod` 8550 bytes of 968c9a8; the .hodmod's hitbox_overlay.lua md5 e4b6ad65 = the checkout's built-in file, so no rebuild was needed) with this DLL as the kit's tools\bin\hodproxy, and a fresh game_r26p. The kit's Mod Loader in-process (runner26\hbo7\r26p.py, from hbo\r26o.py) turned on `hitbox-overlay` with start = `shown_pad` ("Shown; holding the left stick click 1 s also turns it on/off"; apply notes [], status compatible), then the Loader's start_setup -> env `HOD_BEHAVIOUR=hitbox-overlay` + redirects, the kit's play_chapter --stage stage31_99 (Play copy exported into game_r26p\user, not the dev install), Simon. Same level as block 4_1 (cell samples on row 38, Axe Armor, wall pen). Proxy log: `hitbox-overlay loaded (Lua yes, 0 WebAssembly, 2 data)`, art found as "p_dbg00", 40 hooks; the only overlay line is the start's `[info] ... waiting for its art`; no error, budget or exceed lines (r26p_hodproxy.log). Keys: keybd_event with the game window in front; "quick" = key down and up with no wait between (shorter than a frame), "slow" = held 600 ms. Pad: the ViGEm daemon (PID 46592). Files: runner26\hbo7\ (run_a..run_e.txt driver logs, a*/b*/c*/d*/e*.png frames, z_*.png labelled sheets).
+
+| Check | Result | Notes |
+|---|---|---|
+| a) F9 hurtboxes, quick taps | **PASS** | with F5 hits hidden so the green boxes are not covered: on -> off -> on -> off (z_c9.png c0, c_q9_1..3). (In the first pass with hits shown the red/orange fill covers the green boxes, so z_a9 could not be judged.) |
+| a) F9 hurtboxes, slow presses | **PASS** | off -> on -> off -> on (c_s9_1..3); also b9a/b9b/b59/b59b in z_b.png |
+| a) F1 collision, quick taps | **PASS** | blue cells -> brown real tiles -> blue -> brown (z_a1.png a_s9_3, a_q1_1..3). Block 4_1's F1 FAIL is fixed |
+| a) F1 collision, slow presses | **PASS** | brown -> blue -> brown -> blue (a_s1_1..3) |
+| b) F5 hitboxes | **PASS** | slow: red boxes off/on (b5a, b5b); quick: on/off (c_q5_1, c_q5_2) |
+| b) F8 everything | **PASS** | quick: all off (legend gone, brown tiles) / on (c_q8_1, c_q8_2); slow: off / on (c_s8_1, c_s8_2) |
+| c) LS hold 1 s | **PASS** | hold LS 1.3 s: shown -> hidden (d0, d1); again -> shown (d2) |
+| c) LS held 3 s | **PASS** | one toggle only: series d3s.png (12 frames over ~4 s from the hold's start) shown for the first 3 frames, hidden in the other 9; d3 after release hidden; another 1.3 s hold -> shown (d4) |
+| c) LS short tap (200 ms) | **PASS** | no toggle (d5) |
+| c) RS click | **PASS** | three RS clicks cycle the camera zoom (d6 close, d7 far, d8 normal); the overlay stays shown in all three |
+| d) F8 with another window in front | **PASS** | focus moved with SetForegroundWindow to the taskbar (Shell_TrayWnd; the log confirms the game was not in front), F8 tapped, focus back with SetForegroundWindow on the game window (no mouse click). Three timings: return after 0.5 s (e1), return at once (e2), return after 2 s (e3): no toggle in any; e1o (taken while the taskbar was in front) also unchanged. Control: F8 in the game then toggled off/on (e4, e5) |
+| Proxy log | **PASS** | no error/budget/exceed lines over the whole run |
+
+Note (not a fix target): with F5 hits shown, Simon's own box is drawn orange (player attack colour) instead of the green hurtbox, and the Axe Armor's red fill hides its green/yellow boxes (b0 vs b5a); hurtboxes are only seen clearly with F5 off.
+# Game test results 2026-12-03 05:45-05:51 KST runner 26: WASM enemy rerun after the art fix (zz-wasm-enemy, check 4, tools at 7e5ad14 incl. 3db08e6)
+
+Rebuilt `work/test_mods/zz_wasm_enemy.hodmod` (5570 bytes; recipe `"art": "template"`) with tools/make_test_wasm_enemy_mod.py. Fresh kit work\r26r_kit (git archive HEAD tools, HEAD 7e5ad14, its hodlib/moduleclone.py has `TEMPLATE_ART`) + copy game_r26r; the kit's work\mod_enemies was a fresh folder (not the r6_kit cache), enemy_modules stayed on the shared cache. Proxy: the par5 dev DLL, md5 cff8471337a5180af96d1424658d24b0, in the kit's tools\bin\hodproxy\dxgi.dll; both starts logged "proxy next to the game ... md5 cff84713... (tools/bin's)". The mod was added in the kit's Mod Loader in-process and turned on (built in about 30 s). The kit then had `work/mod_enemies/zz-wasm-enemy/DLL_ZzWsm/sprites/DLL_ZzWsm/` with p_FCbat.opd, c_FCbat.col, f_FCbat.csr. Test level: one DLL_ZzWsm at x 520 y 700, exported as Play's copy through the kit's editor server; the export path was asserted to be in game_r26r (`game_r26r\user\...\HoDEditor_09`), and the package had `data\enemy\DLL_ZzWsm\` with p_FCbat.opd (1056), c_FCbat.col (16416) and f_FCbat.csr (8752). Started via the Loader's `start_setup` (`HOD_BEHAVIOUR=zz-wasm-enemy`), play_chapter `--start-env`, char 9, ViGEm pad, no mnk. Two starts. Scripts: runner26\r26r.py, memr.py, rsz.py, grab.py. Logs: runner26\r26r_run1/run2_hodproxy.log, r26r_run1/run2_game.log, r26r_fight.log, r26r_fight2.log; frames in r26r_frames\.
+
+| Check | Result | Notes |
+|---|---|---|
+| 4 kit art (`"art": "template"`) | **PASS** | the three FCbat sheets were in the kit's mod_enemies and in the package's `data\enemy\DLL_ZzWsm\` |
+| 4 modules + load | **PASS** | `zz-wasm-enemy: 2 enemies and shots declared`, `wasm-enemy: loaded, handlers registered=1`, `behaviour: zz-wasm-enemy loaded (Lua no, 1 WebAssembly)`, `1 of 1 mods loaded`. No `turned off`, no `wasm trap`, no crash (0 matches in both proxy logs) |
+| 4 drawn as the Bat | **PASS** | game log: no NtCreateFile failure for `p_FCbat.opd` (run 1's `DLC13:\data\enemy\DLL_FCbat\p_FCbat.opd` failure is gone). Full-resolution crops (r26r_frames\n05_zoom.png) show the Bat's hanging sprite, moving with the sway. Expected failures only: `DLC14:\data\enemy\DLL_region\p_region.opd` and `DLC13:\data\enemy\DLL_ZzWsm\p_ZzWsmc.opd`; also `DLC13:\data\enemy\DLL_ZzWsm\p_FCbat_idx.dds` / `p_FCbat_uv.uvb` (the optional texture probes that base sheets fail the same way, such as `p_com00_idx.dds`) |
+| 4 think / enemy_move / held | **PASS** | `think decl_id=wbat kind=2 x=520 y=700 hp=10`, `enemy_move 40,0 -> 1`. Memory over 10 s: x swayed about 520-580, y fixed at 700, no chase |
+| 4 enemy_shot / shot_think / shot_end | **PASS** | `enemy_shot id=16466 -> 1 fired=1..4 refused=0` every 3 s (the mod logs the first 4 only), `shot_think decl_id=wball kind=4 owner_kind=2 owned=1..2`, `shot_end after 4 s -> 1 ended=1..3`. Shots not drawn, as expected |
+| 4 hits lower HP | **PASS** | one whip hit: HP 10 -> -18.5 (28.5 damage, a `28` popup in r26r_frames\k_sheet.png), the bat died on that hit in both starts. Run 2: HP was written to 60 first, but the game put it back to 10 (max HP) before the hit, so several hits could not be shown |
+| 4 kill -> `dying` | **PASS** | run 1 `119.294 ... dying decl_id=wbat kind=2 answer=-1 (the template's own death)`; run 2 `25.347 ... dying decl_id=wbat kind=2 answer=-1 (the template's own death)`, after `first hit`, `first death`, `first dying`. The Bat's red death burst in k_sheet.png; afterwards the bat is not drawn (n06_after_pl3.png). Its object stays in the enemy list with +466 = 1 and HP -18.5 |
+| 4 game log | observed | the same 2 `[error] Unknown module magic: 7B0A2022` / `4D5A7800` lines as run 1; no critical lines. The game log stops being written at the stage start (both runs, as in run 1) |
+| other | observed | the right stick did not zoom the camera in this room (it already shows the whole map) |
+| cleanup | done | game stopped by PID both times (Get-Process harmonyrecomp empty); game_r26r (junctions removed first) and work\r26r_kit deleted; work\test_mods\zz_wasm_enemy.hodmod and projects\zz_test_r26r_wasm_enemy.json removed. The dev install was not touched. The module build stays in the shared cache work\r6_kit\work\enemy_modules\wrexxial\DLL_ZzWsm |
+# Game test results 2026-12-03 05:39-05:44 KST runner 26: Enemy Maker 237 attack box recheck (descriptor on D, box 1 apart)
+
+Same proxy (each run logs md5 9972d840... NOT tools/bin's). Normal variant (DLL_EMnrm, attack box on, touch off) with frame 9's boxes `[[-3,15,40,40],[55,15,95,40]]` (box 1 15 px past the picture's body box). Snort's picture faces left, so image +x is its rump: placed at x 400 facing left, box 1 lies on the rump side, and Simon (player x 640) comes from the right, faces left and whips toward it. Two runs, a script with no movement and no turning: atk5i (`anim 0` loop, no box 1: measures the whip reach on the body) and atk5b (`attack 4` loop: frame 9 with box 1 all the time). Per step: walk (memory x) to dx = player x - enemy x, then 7 X swings in 3.4 s. Each enemy HP drop logged with the positions, then HP written back to 200; player HP topped up below 150. Files runner26\atk5i_*, atk5b_*, atk5b_crop.png (frames 26.24/26.36/26.45 at dx 92, 34.3 at dx 72).
+
+| Check | Result | Notes |
+|---|---|---|
+| 237 descriptor on D | **PASS** | D = [S+62424] (0x40b93390 / 0x40b933e0): u8 D+17432 = 1 from 1.61 s; D+17440/D+17444 = 0x40b7f680/0x40b7f6b4 (atk5b 0x40b7f800/0x40b7f834): one 52-byte element `ffffffff 00000001 01000000 ... 43480000 43480000` (first word becomes 0x40400001 at 6.2 s in atk5b). Stand-in mirror S+62372: begin/end/cap 0x43e87bd0/0x43e87c04/0x43e87c04 (atk5b 0x472296a0/0x472296d4): one 52-byte element. S+17432 stays 0 (block 1's 0 was the wrong object) |
+| 237 body reach (atk5i, no box 1) | reference | 0 hits in 7 swings at dx 148, 131, 112, 99, 88, 78; 6 of 7 hit at dx 69, 58, 48 (19 HP each). So the whip reaches the body only below dx about 70-78 |
+| 237 bite from box 1 hurts | **PASS** | atk5b: player hurt 11 HP per bite at dx 72, 64, 53, 43 (3 bites per 3.4 s step, then every 1.24 s while standing at dx 43); never at dx 83 or more (touch is off, so the damage is box 1's) |
+| 237 whip on box 1 alone takes no HP | **PASS** | atk5b at dx 148, 129, 114, 103, 92, 83: 0 enemy HP loss in 42 swings while box 1 is out. At dx 92 the crop shows the whip tip just short of the rump, i.e. across the 15 px gap and box 1 (box 1 also reaches Simon's body at dx 72, so at dx 83/92 the whip overlaps it). Positions: enemy x 400.0 y 735, player y 736 every step |
+| 237 whip on the body still hurts | **PASS** | atk5b at dx 72, 64, 53, 43: 4 of 7 swings hit for 19 HP each (fewer than atk5i's 6/7: the bites interrupt Simon's swings) |
+# Game test results 2026-12-03 05:33-05:39 KST runner 26: Enemy Maker 163 recheck (walls off + gravity off)
+
+Same proxy as block 1 (runner26\build_head\work\behaviour_dev\out\proxy_aot\dxgi.dll): the run logs "proxy next to the game ... md5 9972d84003c7969824747fa13475e132 (NOT tools/bin's)". Fresh game_em23, Simon (char 9), ViGEm pad, no mnk, player HP top-up. Harness runner26\em5.py (em_boss.py + variants c163b/atk5i/atk5b), `python -I em5.py c163b 45`. Same level as block 1 (all cells floor, player at x 928), same five classes in mode "extend", script `state a: / walls off / gravity off`. Files runner26\c163b_* (c163b_series.txt = the time series below, from ana163.py).
+
+| Check | Result | Notes |
+|---|---|---|
+| 163 nothing sinks with gravity off | **PASS** | no class goes below its start y in 45 s (block 1: three fell out of the level). Glasya y 736 all run; Fleaman 735 +/-4 between hops; Merman 710 all run; Cave Troll and Malachi go UP, not down (below) |
+| 163 Glasya Labolas (x 480) | not stuck, idle | st 0 -> 1 at 6.3 s, then st 1, +0xF3D0 = 0, x 480 y 736 to 45 s. Never state 4/5, sub 2 never seen (player 448 px away: it never noticed him) |
+| 163 Fleaman (x 672) | **not stuck** | st 2 (hop in place, sub 0/1/2, y 702-740) 6.3-10.8 s, then st 4 from 10.8 s: hops around x 474-1092, y back to about 735 after every hop (its hop height is its own, not gravity). Reaches state 4 normally |
+| 163 Cave Troll (x 768) | **stuck (in the air)** | jump st 2 at 6.3 s: x 768 -> 1044, y 712 -> 25 by 10.9 s (no gravity: it never comes down), st 2/3 flips to 12.0 s at y -8 (the level's top), then st 3 at x 1027 y -7.86 from 12.0 s to 45 s. It waits in state 3 for a landing that never comes |
+| 163 Malachi (x 1088) | not stuck in a landing, leaves | st 0/3 in place (sub 0x51, 0xa0, -1) 7.3-19.9 s at y 697, then st 1 (sub -1, never sub 3) from 19.9 s: drifts up and left, y 697 -> 492 (22 s) -> -24 (28 s) -> -1309 (43 s), out of the top of the level |
+| 163 Merman (x 1216) | **never leaves its walk** | st 0 the whole run, sub constant: walks right at about 40 px/s at y 710, x 1216 -> 2703 at 43 s (through the walls, past the level). Never enters state 1, as the warning says |
+| 163 the Enemy Maker's landing-wait warning | **confirmed in part** | with gravity off, the Cave Troll is stuck in its state 3 and the Merman never leaves its walk; the Fleaman is fine; Glasya never acted; Malachi flies off instead of waiting |
+# Game test results 2026-12-03 05:24-05:31 KST runner 26: hitbox overlay built-in mod (proxy f413ab32)
+
+Proxy: `out\hitbox_overlay_proxy\dxgi.dll` md5 f413ab3241f3032dcaf34784c0b99982. Each start logged "proxy next to the game: ...game_r26o\dxgi.dll md5 f413ab32..." and game_r26o\dxgi.dll had that md5 after play_chapter. Kit work\r26o_kit (git archive HEAD tools, with this DLL as the kit's tools\bin\hodproxy) and a fresh game_r26o. The kit's Mod Loader, in-process (runner26\hbo\r26o.py, from r26k.py), turned on the built-in `hitbox-overlay` with option start = `shown_pad` (apply notes [], status compatible). Then the Loader's start_setup -> env `HOD_BEHAVIOUR=hitbox-overlay` + redirects, and the kit's play_chapter --stage, Simon. Level: flat floor with sample cells on row 38 (0x01 0x02 0x03 0x23 0x33 0x07 0x08 0x41 0x81 0xC1 0x05), an Axe Armor (HP set to 5000) and the player inside one wall pen. Proxy log: `behaviour: hitbox-overlay loaded (Lua yes, 0 WebAssembly, 2 data)`, `behaviour-art: art found as "p_dbg00"`, 40 hooks including "shape register (debug view)" / "collision lists (debug view)". The only overlay line is `[info] ... waiting for its art` at the start; no error, budget or exceed lines. Keys sent with keybd_event to the focused game window, pad through the ViGEm daemon. Files: runner26\hbo\ (hbo1-7.txt, hbo_run1/run3.proxy.log, hb*.png; z_sheet.png, z_toggles.png, z_h7.png are enlarged sheets).
+
+| Check | Result | Notes |
+|---|---|---|
+| Boot + mod via the Loader's start | **PASS** | as above; the legend (13 classes + "F8 ALL F5 HIT F9 HURT F1 CELLS") appears top-left at the stage start (hb_on0.png) |
+| Hurtboxes (players and enemies) | **PASS** | green boxes on Simon and on the Axe Armor (hb6_on in z_toggles.png) |
+| Guard box | **PASS (seen on an enemy)** | a yellow box inside the Axe Armor's green one (hb6_on, hb6_nohit). No shield test: Simon has none |
+| Player attack (whip) | **PASS** | an orange horizontal box out in front during the swing (hb_x.png frames 4-5) |
+| Enemy attack / shot | **PASS** | red box on the Axe Armor and a red square on its thrown axe (z_sheet.png) |
+| Collision cells | **PASS (visual)** | solid floor and walls drawn blue, the row-38 samples drawn in different class colours. Not checked one by one against the legend (too small at this zoom) |
+| F8 all on/off | **PASS** | off: no boxes, no legend, the floor shows its real brown tiles; on again: back (hb6_off / hb6_on) |
+| F5 hitboxes | **PASS** | red/orange boxes gone, green/yellow kept (hb6_nohit); back on after the second F5 |
+| F9 hurtboxes | **PARTIAL** | F9 hid the green boxes (hb6_nohurt). The next F9 (sent right after, followed by F1) did not bring them back in hb6_nocells. A slower retry (h7_f9a/b) is too small to judge |
+| F1 collision | **FAIL? (needs the owner)** | F1 changed nothing visible in 3 presses (hb6_nocells, h7_f1a, h7_f1b): the cells stay blue. It may be the key (F1 sent by keybd_event) or the mod. Recheck with a real keyboard or another key option |
+| Pad chord LS+RS (start = shown_pad) | **FAIL / INVALID** | LS+RS also zooms the camera (RS click = HoD zoom): hb6_padoff is zoomed in with the overlay still drawn, and hb6_padon is a dark sky view. So the chord did not hide the overlay, or it toggled twice. Conflicts with the game's RS zoom |
+| Frame time off vs on | **PARTIAL** | The F2 FPS counter does not show in PrintWindow captures. Proxy measure: walking speed 88.6 px/s with the overlay on vs 90.9 px/s off (the other directions were blocked by the enemy). No visible slowdown, no budget lines |
+# Game test results 2026-12-03 05:15-05:32 KST runner 26: K10-G5/G6 (collision_shapes v2) on the G2-fix proxy
+
+Proxy: fef5edd dev build `work\behaviour_dev\out\k10_g2fix_proxy\dxgi.dll` md5 ba9165b4 (the one runner 24's G2 recheck passed on). The start logged "proxy next to the game ... game_r23\dxgi.dll md5 ba9165b448f549f1f544c7babf9cdb97" (our DLL; the label says tools/bin's only because the script sets enemyproxy.PROXY to it), and game_r23\dxgi.dll had that md5 after the run. Proxy log: `collshapes: on (self-check: 1596036 comparisons equal ...)`, `kinds: collision_shapes on (stage stage31_99: 2 shapes from k10test)`, no errors. Fresh game_r23 copy of game\, Simon (char 9), ViGEm pad. Level (runner26\k10g5\k10g5.py, from runner24\k10.py): floor5 0x12 solid [[0,5,16,16]] as two floating platforms on row 42 (cells x 20-27 and 62-69, exact top y 677) inside wall pens (x 18/29 and 60/71, rows 34-45); a zombi on the first, an axe_am on the second; spikes4 0x15 hazard [[0,4,16,16]] at x 38-40 row 45 (body top 724). Files: runner26\k10g5\ g5a.txt (4 ms memory rows plus a `W` line per enemy), g5a.proxy.log, run_g5a.log, g5a_*.png.
+
+| Check | Result | Notes |
+|---|---|---|
+| K10-G5 penned patroller on a row-5 floor | **PASS** | The Axe Armor patrols the floor5 platform (992-1119) for 25 s: x 993-1101, turning at 993 (left edge 992) and at 1100/1101 (right edge 1119; it also turns mid-platform at 1024, its own AI). Its y stays at 653.0 in all 6211 samples. Its anchor is 24 px above the feet (on stock floors its y is always 16k+8, e.g. 1944/1736/792), so the feet are at exactly 677, the shape's top. It never fell through or sank. The zombie never woke (it stayed at x 400/401) but stood at y 676-678 (the top is 677) for the whole run without falling. |
+| K10-G6 hazard from row 4 | **PASS within §7.3's ±4 px (the hurt starts below the body's top, not above it)** | Two running jumps onto spikes4. The player does not land on it and falls in. The last safe samples have feet at y 727.9 and 727.4. Hurt (HP 300 -> 270, knock-back) comes at 730.9 and 730.4 (x 635 / 624). So the hurt edge is about 728, which is the quantised half cell: 4 px BELOW the body's top (724). §7.4's "up to 4 px above" was not seen; §7.3 allows "up to 4 px more or less". The owner decides whether below counts. |
+# Game test results 2026-12-03 05:08-05:17 KST runner 26: WASM enemy proof (zz-wasm-enemy, commit fcac5d3)
+
+Built `work/test_mods/zz_wasm_enemy.hodmod` (5690 bytes) with tools/make_test_wasm_enemy_mod.py. Fresh kit work\r26_kit + copy game_r26k, the dev DLL (md5 cff84713) in the kit's tools\bin\hodproxy\dxgi.dll. The mod was added in the kit's Mod Loader (in-process, as mlstart.py) and turned on: both modules built in about 51 s. Test level: one custom enemy on base `mod:zz-wasm-enemy/DLL_ZzWsm` in an open room, exported as Play's copy (stage09_99, `needs_mods` = the WASM enemy mod) through the kit's editor server. Started via the Loader's `start_setup` (env `HOD_BEHAVIOUR=zz-wasm-enemy`, HOD_FEATURE_DATA = kit features), play_chapter `--start-env`, char 9. Two starts: bat at y 600 (run 1), then y 700 (run 2) to get it into reach.
+
+| Check | Result | Notes |
+|---|---|---|
+| 4 modules + load | **PASS** | `modules: registered dll/shot/dllshotzzwasm.dll`, `modules: registered dll/enemy/dll_zzwsm.dll`; `zz-wasm-enemy: 2 enemies and shots declared`; `wasm-enemy: loaded, handlers registered=1`. No `turned off`, no `wasm trap` (0 in both runs), no crash |
+| 4 think / enemy_move / held | **PASS** | `think decl_id=wbat kind=2 x=520 y=600 hp=10` (run 2: `y=700`), `enemy_move 40,0 -> 1`. Memory over 10 s: x swayed 520 -> 580 -> 520, y fixed at 600 (700), no chase |
+| 4 enemy_shot / shot_think / shot_end | **PASS** | every 3 s `enemy_shot id=16466 -> 1 fired=1..4 refused=0`; `shot_think decl_id=wball kind=4 owner_kind=2 owned=1..3`; `shot_end after 4 s -> 1 ended=1..3`. The shots were not seen in frames, and the player took no damage |
+| 4 kill -> `dying` | **INVALID (blocked)** | The bat could not be hurt. Its HP stayed 10 (or 1 after an HP write) through whip hits on the ground and in jumps that overlapped it in memory (bat y 700, jump peak 662), sub-weapons and spells. It was not visible in full-resolution crops (r26k_frames\k06.png). Game log, run 2: `NtCreateFile FAILED: path='DLC13:\data\enemy\DLL_FCbat\p_FCbat.opd'` and the same for `DLL_FCcommon\p_FCcommon.opd` (DLC13: links to Content\15). The FCbat art is in the B7ED140B... DLC (`is installed`), and its `dllshotSoulFCbat.dllp` probe goes to Content\11. Likely, not proven: the clone looks for the template's art on a DLC13 path that is empty here, so it has no sprite and so no hurt boxes. No `dying` line. Also `DLC14:\data\enemy\DLL_region` not found (the wball's RegionHuman art), which may be why the shots never show. Needs a look (Opus) at the clone's art drive |
+| 4 game log | observed | 2 `[error] Unknown module magic: 7B0A2022` / `4D5A7800` lines right after the base modules registered (a JSON and an MZ file met by a module scan); no critical lines |
+| cleanup | done | game_r26w, game_r26k (junctions removed first) and work\r26_kit deleted; work\test_mods\zz_wasm_enemy.hodmod and projects\zz_test_r26_wasm_enemy.json removed. Module builds stay in the shared cache work\r6_kit\work\enemy_modules\wrexxial\{DLL_ZzWsm,dllshotZzWasm} and the seat-13 host build in r6_kit's charhost cache |
+# Game test results 2026-12-03 05:01-05:20 KST runner 26: Lua/WASM parity proof mods (wasm-parity, wasm-host, wasm-enemy)
+
+Proxy: the par5 dev DLL (scratchpad out_par5\dxgi.dll), md5 cff8471337a5180af96d1424658d24b0, checked before the runs. Checks 1-3: each start logged "proxy next to the game ... md5 cff8471337a5180af96d1424658d24b0 (NOT tools/bin's)" (checks 1-2: fresh game_r26w, play_chapter `--proxy`). Check 4 and the second check-3 start ran from a fresh kit (work\r26_kit, git archive HEAD tools, copy game_r26k) with the DLL in the kit's tools\bin\hodproxy\dxgi.dll. Its start logged "md5 cff84713... (tools/bin's)", the kit's own copy, and the game's dxgi.dll was still cff84713 afterwards. ViGEm pad, no mnk. F9 was sent with plain keybd_event while the game window was in front. Scripts: runner26\r26w.py, r26k.py, r26h.py, memw/memk.py, padw/padk.py, f9.py. Logs: runner26\r26w_par_hodproxy.log, r26h_hodproxy.log, r26k_run1/run2_hodproxy.log, r26k_run2_game.log; frames in r26w_frames\, r26k_frames\.
+
+| Check | Result | Notes |
+|---|---|---|
+| 1 boot, HOD_BEHAVIOUR=wasm-parity | **PASS** | chapter 1, char 9. `wasm-parity: loaded, handlers registered=1`, `behaviour: wasm-parity loaded (Lua no, 1 WebAssembly)`, `1 of 1 mods loaded`. No `turned off` line and no `wasm trap` / `hod.answer` / `hod.on` lines |
+| 2 frame / spawn / draw_body | **PASS** | `frame handlers run`, `spawn kind=1`, `spawn kind=2`, `spawn kind=4` (also `spawn kind=3` x2), `draw_body frame=3` |
+| 2 hit / death | **PASS** | two start zombies written to HP 1 and hit with one whip strike: `hit attacker_kind=4 target_kind=2 hp_lost=22 elements=192`, `death kind=2` (x2) |
+| 2 hurt (player), damage unchanged | **PASS** | `hurt target_kind=1 source_kind=2 by=0 amount=8 answer=1`, `hit attacker_kind=2 target_kind=1 hp_lost=5`. Player HP 300 -> 295 (5 lost = the hit line). Enemies: `hurt target_kind=2 source_kind=4 by=1 amount=22 answer=1` |
+| 2 attack / mp_gain / mastery | **PASS** | `attack player_kind=1 hit=1 answer=1`; `mp_gain amount=5 source=4 answer=1` came after MP was spent on B/Y (MP 100 -> 77), probably regen; no heart was picked up. Also `mastery kind=2 index=5 points=1 answer=1` |
+| 2 input / key F9 | **PASS** | `input pressed=2`, `input pressed=32`; `key F9 held` (x3) while F9 was held 1.5 s |
+| 2 debug view (collision_boxes / cells) | **PARTIAL** | frame 600 `collision_boxes n=0`, frame 601 `collision_boxes n=64 first kind=1 owner=1`, frame 1800 **`n=0`** (expected above 0). `cells around player n=81 w=9 h=9 mask_below=0 ceiling_push=num` at each. Likely cause, not proven: bh_colview.h keeps the capture only for kArmMs after the last read, and frame 1800 is 20 s after 601. A single read 20 s later arms the capture again and returns 0, which fits the frame 600 pattern. So the README/mod expectation may be wrong, not the engine |
+| 3 host character, seat 13 (wasm-host) | **PASS** | First try with play_chapter `--proxy` only: "Seat 13 (host) is not in this game (that character's pack is not installed)" (the seat needs a character pack). Done again in the kit: built work\charhost\charhost-test13.hodmod (Simon host, seat 13), added and turned on in the kit's Mod Loader (host built), ran the Loader's start_setup, then swapped HOD_BEHAVIOUR to `wasm-host` with the proof folder in the feature data (HOD_REDIRECTS kept), chapter 1, `--character 12` (Seat 13). Lines: `spawn character=whost local=1 grounded=1 walk_x100=100`; `native_off weapon_y 1 -> 1 motion_map clear -> 1 mute_native_voice 0 -> 1` at 15.041, then `native_off weapon_y 0 -> 1` at 17.024 (2.0 s); `state_enter`/`state_exit` 1, 3, 5, 15, 17; `land` x2; `set velocity.x 120 -> 1 read back=120` x3. No `turned off`/trap lines. Placeholder portrait on the HUD (r26k_frames\h01.png) |
+# Game test results 2026-12-03 04:56-05:00 KST runner 26: multi-boss MB-CH (boss chest at px 2160)
+
+Same proxy (md5 9972d840, "NOT tools/bin's" logged; still 9972D840... in the copy at the end). Fresh game_em23, runner 25's runner25\mb_MB5_level.json (no flags; puppet 1150, zombi 1420, ya_skl 1480; boss_room 3; treasureBox style 4 at x 2160, y 735), exported as Play's copy (stage31_99) through an in-process editor server, boss-rules on with an empty feature folder (as mb3.py MB5). Simon, ViGEm pad. Script runner26\mbch2_setup.py + r238_mem.py (goto/fight/gim). Frames and reads in runner26\mb_chest2\.
+
+| Check | Result | Notes |
+|---|---|---|
+| MB-CH 1 boss kill | **PASS** | walked to x 1005 and waited for the intro: flags 0x102e -> 0x104e. Puppet Master (h 0x2) HP 1800 -> wrote 1, one whip hit: HP -18.65, +466 = 1. Stage flags 0x104e -> 0x10ce within about 10 s (zombi and ya_skl still alive) |
+| MB-CH 2 chest at px 2160 | **PASS** | walked to x 2078 after the clear: a treasure chest stands on the floor about 80 px to the right of Simon, at x 2160 (mb_chest2\03_at2160.png, crop 04_chest_zoom.png). No frame of px 2160 was taken before the kill, so this run does not show the chest missing before the clear |
+| MB-CH 3 chest entity | observed | gimmick manager [0x8291D8FC] = 0x40b77f80; +168 = handle 0x1 -> object 0x40b80530 (vt 0x821e7700), the same before the kill, after it, after 0x10ce and at the chest. Its +88/+92 read 5.86/5.86, so they are not its position; the first 0x80 bytes did not change either (gim_*.json). Handle 0x1 is probably not the chest, or the chest's position is kept somewhere else |
+# Game test results 2026-12-03 04:47-05:00 KST runner 26: Enemy Maker 238 (custom enemy in package 21)
+
+Proxy: the HEAD 63434fc build, md5 9972d840 (runner26\build_head\work\behaviour_dev\out\proxy_aot\dxgi.dll). Each start logged "proxy next to the game ... md5 9972d84003c7969824747fa13475e132 (NOT tools/bin's)". Fresh game_em23 (copied from game\), Simon (char 9), ViGEm pad, no mnk. Level zz_test_r26_238: one custom enemy `rz` = a DLL_FCzombi (R. Zombie) variant, HP 77, drop 851969 at 1000/1000, bestiary on, at px 900; players at px 640. Install: in-process Mod Loader (`ml.DATA` = runner26\ml238_data, config = the copy), `server.export_chapter` -> `ml.track` -> `ml.install(id, 12, package=21)`. Start: play_chapter `--stage stage21_00 --proxy`. Scripts runner26\r238_setup.py, r238_mem.py, padr.py; files runner26\r238_*.
+
+| Check | Result | Notes |
+|---|---|---|
+| 238 install in package 21 | **PASS** | `INSTALL RESULT {"package": 21, "chapter": 12, "warnings": []}`, folder HoDMod_21, stage21_00. The pack lists packages [20, 19, 18, 17, 10, 9, 21, ...] for it, and the loader honours package=21. Files EnemyParam21.dat, dictionary\enemy_256.dds (index 56+20*10+0 = 256), dll\enemy\DLL_fcZOMbi.dll + the FCzombi/FCcommon art |
+| 238 spawns, own HP | **PASS** | handle 0x1 at (900, 735), HP (+152) = 77.0 = the recipe's |
+| 238 fights | **PASS** | it walks at the player and bites (player 300 -> 298 -> 296 -> 294) |
+| 238 kill + drop | **PASS** | HP write 1, then real whip hits: HP -19.9, +466 = 1. It dropped a "Potion" (label in the frames), picked up: player 294 -> 300 (r238_f08_after.png) |
+| 238 kill count | **PASS (none, as designed)** | kills[] (0x829345A0+14080) and the 64 bytes after it identical before and after the kill (r238_kills_before/after.json): no count and no write past index 255 |
+| 238 Monster Compendium | **PASS (partial evidence)** | Exit Game -> title -> Single Player -> Main Menu -> Monster Compendium: the list opens. Up from the top wraps to the last entry, "???" (r238_f22_comp.png, r238_f23_last.png). A on it opens no page (never-defeated entries don't). No crash, and the game kept running. The frames can't show that this last "???" is index 256 rather than the last official entry: the save has almost no kills, so most entries are "???". The pause menu has no Compendium (Resume, Help & Options, Achievements, Leaderboards, Download Content, Exit Game). Back opens chat messages |
+| 238 game log | **PASS** | harmonyrecomp log: 0 [error]/[critical] lines. The custom-enemy lines are the normal ones: DLL_fcZOMbi.dllp is not found on Content\15 (the usual optional patch), dll_fczombi.dll is registered (713 functions), DLC13's p_FCzombi_idx.dds is missing (same as the stock run). Logs r238_game_harmonyrecomp_001.log, r238_hodproxy.log |
+| 238 regression: same level in package 20 | **PASS** | reinstalled with package=20 (stage20_00): HP 77, killed with HP 1 + whip: kills[246] 0 -> 1 (= 56+19*10+0). r238_pkg20_kills_*.json |
+| cleanup | done | package 20 uninstalled through the loader (`uninstall_package(20)` True, no mod packages left). Package 21's copy was thrown away with the fresh copy. game_em23 deleted after task B, projects\zz_test_r26_238.json removed |
+
+# Game test results 2026-12-03 04:25-04:50 KST runner 26: Enemy Maker 233/234/236 rerun on the HEAD proxy, 237, 163
+
+Proxy built from HEAD 63434fc (git archive + work\behaviour_dev\build_proxy_aot.cmd), md5 9972d840, runner26\build_head\work\behaviour_dev\out\proxy_aot\dxgi.dll; placed with play_chapter `--proxy`: every run logs "proxy next to the game ... md5 9972d840... (NOT tools/bin's)", and game_em23\dxgi.dll is still 9972d840 after the runs (tools\bin is BF240EF3). The proxy log's `features: on (collision-guard ...)` line is the same as tools\bin's because the behaviour/hub features need the Mod Loader's start variables; it does not show which build ran. Fresh game_em23, Simon (char 9), ViGEm pad, no mnk. Harness runner26\em_boss.py (runner 22/23's, plus `--proxy`, WALKFIRST, DIEAT retry, NOHPWRITE, c163). Files runner26\<variant>_*. First tries kept in try1_boss1\ and try1_boss2\ (the walk was too early, or the whip hit copy A).
+
+| Check | Result | Notes |
+|---|---|---|
+| 233 boss alone: intro pan | **PASS** | frames 5.2-8.3 s: the camera pans to the `Target` tag on it (boss1_sheet_intro.jpg) |
+| 233 boss slot, HP | **PASS** | [mgr+652] = 0x2 (its handle) from 1.52 s; HP 200; +61 = 1 |
+| 233 boss music on entry | **PASS** | +62 0->1 at 12.22 s once it reached the player's room; banks BGM_1_1 -> BGM_1_B1 (try 1: +62 at 16.79 s, audio peak 0.38-0.42 at 17.1 s) |
+| 233 kill sets flags | **PASS** | HP 1 + whip: +466/+467 = 1 and +63/+64/+65 = 1 at 12.26 s; stage flags 0x104e -> 0x10ce |
+| 233 boss chest -> stage clear | **PASS** | walked to x 1494, "Open chest", RT: 0x10ce -> 0x11ce -> 0x98e at 23.6 s, "Success" (boss1_sheet_kill.jpg); slot 0 and enemies gone at 30.9 s |
+| 233 HUD boss bar | none | no boss HP bar in any frame (as runner 23) |
+| 234 two bosses, kill copy B alone | **PASS** | slot 0x2 = copy A (handle 0x2). Walked next to B (x 1446) first: B down at 18.48 s (+466/+467 = 1, +63-65 = 1) while A lived (HP 29). Stage flags stay 0x104e (no 0x80), slot stays 0x2, RT on the chest did nothing, to 70 s |
+| 236 bank once with 3 copies | **PASS** | 3 copies placed: VX_ENEMY_O_EMbos.xsb/.xwb listed once at every dump (2-36 s) |
+| 236 second stage start loads it again | **PASS** | player HP 0 at 36 s (0x20e), back to the menu: the bank leaves the list at 48 s; Start the Game again at 78.5 s: listed again from 80.1 s, once |
+| 236 sounds (`sound "toneA"`, `sound 193`, hurt, death, shot) | **PARTIAL** | the audio meter shows 0.4 s bursts (0.38-0.54, music about 0.18) at 10.7, 13.9 and 16.8 s, when the three copies noticed the player: the length of the 0.4 s toneA. Loud peaks (0.3-0.65) during the whip hits at 18.3-23.0 s (hurt toneB, death 70). The meter gives one peak value with no pitch, so it can't say which sound played. No proxy log line for sounds. OWED: a loopback recording to tell the tones apart |
+| 236 JP voice twin `VXJ_` | OWED | not run (needs the game's voice language set to Japanese) |
+| 237 attack box | **PARTIAL** | normal variant (box 1 = attack box, touch off), standing and whipping it for 20 s without an HP write: the bite hurts (player 300 -> 245 in 5 bites of 11) and the body takes whip hits (200 -> -9 in 11 hits of 19, one per 0.4 s swing, no double hits). A hit on box 1 alone was not tested: box 1 overlaps the body, and the extra descriptor (+17432/+17436) read 0 the whole run (wrong offset or not there). OWED: an enemy whose box 1 is well apart from its body |
+| 163 walls off beside their own AI (mode 1), on the floor | **observed (differs from the code reading)** | `walls off` in mode "extend" for grasha, nirus, cyupa, evil, fm68 (one level, player in the middle). Glasya (state 1), Malachi and the Merman (state 0) fall through the floor at stage start (6.4 s) and keep falling: y 736 -> 18,880 by 44 s. The Cave Troll jumps (state 2, x 768 -> 819), goes to state 3 and falls through the same way. Only the Fleaman stays: it hops in place at x 672 (state 2, +0xF3D0 cycles 0/1/2), y 672-735. None stays stuck on the floor in a landing wait as the item says; they fall out of the level instead. The Enemy Maker's warning is right that it breaks. Sub-state +0xF3D0 = 2 for Glasya was never seen (it stayed 0). Files c163_*, c163_sheet.jpg |
+| 238 custom enemy in package 21+ | NOT RUN | time; needs the Mod Loader install (pack, install(package=21)), a start through the loader with the dev proxy, the kill and the Monster Compendium menus |
+# Game test results 2026-12-03 runner 25: MB-8c (secret boss slot stays empty)
+
+Proxy built from HEAD adc17aa (contains a6d15db), md5 7c3d4131, runner25\mb_proxy_a6d15db; log `boss_rules on (0 tag rows, 1 need rows)`, "NOT tools/bin's". MB-8b level (A at px 2300, player px 640). Files runner25\mb_MB8c_*, mb3.py.
+
+| Check | Result | Notes |
+|---|---|---|
+| log "no tag rows: the boss slot stays empty (secret bosses)" + `intro with 0 Target tags` | **PASS** | present |
+| +652 = 0 all run | **PASS** | 0x0 in all 14,442 samples (0-67 s) |
+| no face close-up after the intro | **FAIL** | face close-up still plays at 7.1-13.6 s (MB-8b 6.9-13.9) although +652 stayed 0: not driven by the boss slot; looks like the Puppet Master's own stage-start entrance |
+| walk into A's room: fight | PASS | entered room 3 at 36.3 s, A hit the player from 43.9 s; no close-up on entering |
+| boss music on room entry | not heard | audio meter file empty; bank table 0x8291C420 at 36.31 s: 0xefff rows freed and reloaded with a different stream (0x2de800 -> 0x13d800), reads as a track change |
+| boss HP bar | not shown | HUD only |
+| kill A | **PASS** | A down at 59.53 s after 6 swings, flags 0x104e->0x10ce at 59.54, `every required enemy is beaten (1)` |
+
+# Game test results 2026-12-03 runner 25: H2 hit_filter nosub rerun x3
+
+proxy_8b452a9 (md5 1052d479, verified after every run), nosub 4-on-3 (hodmod 36043b17, wasm 1ed87d36), AOT, Simon, penned zombie, B x3 / 5 s / X x5. Files runner25\h2r2_*, drv15.py (zombie x logged).
+
+| Run | Result | Notes |
+|---|---|---|
+| H2 rerun, mod run 1 | **PASS** | sub-weapon HURTs 0 (MP 100->62: thrown and blocked), whip HURT 22.8 el 192 x2; dx before X +40.0 |
+| H2 rerun, mod run 2 | **PASS** | same: 0 sub-weapon, 2 whip, dx +40.0 |
+| H2 control (no mod) | observed | 3 sub-weapon HURTs (10, el 2048), 2 whip HURTs. The earlier H2r (0 whip hits with the mod) did not reproduce; 5 X gave only 2 whip hits in every run (zombie HP resets to 5000 after a few seconds) |
+
+# Game test results 2026-12-03 runner 25: MB-8b and boss chest
+
+Proxy aab2036 df0619e9 (boss_rules on, "NOT tools/bin's"). Files runner25\mb_MB8b_*, mb_chest\, mb_MBCH_*, mb2.py.
+
+| Check | Result | Notes |
+|---|---|---|
+| MB-8b Puppet Master alone in room 3 (A px 2300, player room 1 px 640), must-be-beaten only | **FAIL** | the face close-up still plays at 6.9-13.9 s with the player 1660 px away; none when walking into A's room (36-54 s). Slot +652: 0x2 at load, 0x0 at 4.4 s, 0x2 at 5.95 s. The face looks like the Puppet Master's own stage-start entrance wherever placed, not a room wake-up. No Target tag; camera stays on the player |
+| boss chest after the clear (MB-2 style) | **FAIL** | clear 0x104e->0x10ce at 40.10 s; A's +467 = 1 at 44.6 s; crop at 56.6 s: no chest at px 1080 (editor x 2160). Gimmick manager [0x8291D8FC]+168 = 0x1 from load to end, unchanged by the clear (not an address; probably an object handle, not resolved); also no chest in MB-5 (no flags) or MB-8b, so not a boss-rules issue |
+
+# Game test results 2026-12-03 runner 25: census XM/BXM, par3 boot check, MB-5/MB-6
+
+Files runner25\census_xm*, census_bxm*, par3boot.*, par3wasm.*, mb_MB5_*, mb_MB6_*.
+
+| Test | Result | Notes |
+|---|---|---|
+| census XM (census proxy cfda7cde + nosub 4-on-3, X x3) | observed | whip 821E9B78: 10 tuples hit 1, 1 at hit 0 (`80000008 mode 15`, also hit 0 in the X-only control); HURT 22.8 el 192; zombie 5000->4977 |
+| census BXM (B x3, X x3) | observed | whip 12 at hit 1, 1 at hit 0 (same tuple); 23 of 26 sub-weapon (821EE1E0) tuples hit 0; whip HURT 22.8 landed, no sub-weapon hit. The H2r whip FAIL did NOT reproduce on the census build (H2r ran proxy_8b452a9 1052d479; cause open: build or hit timing) |
+| par3 boot (proxy f821883e, shipped mods collision-shapes/hitbox-overlay/music-zones) | **PASS** | self-check ok, 3 of 3 mods loaded, behaviour 40 hooks, all 37 hooked functions Wrexxial v0.6.0's, no behaviour errors, game responding after ~20 s |
+| par3 WASM mods (r22auto, r25nosub, AOT) | **PASS** | `AOT: compiled tier` for both, `pure pool hitfilter on the compiled tier (16 instances)`, no fallback; whip HURT landed. Shipped WASM examples flagged incompatible by the loader scan in my harness (harness gap). OWED: WASM debug view, WASM host character set/grounded/native_off, WASM enemy think + enemy_shot, WASM spawn/hit/death handler |
+| MB-5 no flags | **PASS** | boss_rules off; one stock intro; clear on A's death (0x104e->0x10ce) |
+| MB-6 Hard, flags on Normal only | **PASS** | `boss_rules on (3 tag rows, 2 need rows)`, no Target intro/'clear waits'; stock clear on A's death |
+| MB-4 DLC stand-in | OWED | no DLC boss placement ready |
+| boss chest | not seen | zoomed out, floor at the frame edge; no chest at the test spot (px 1080) even 16 s after clear |
+
+# Game test results 2026-12-03 runner 25: multi-boss MB-0..MB-8 (not 4-6) and FT5 rerun
+
+Proxy built from HEAD aab2036 (8f1ae84 is an ancestor), md5 DF0619E9, runner25\mb_proxy_aab2036\dxgi.dll, placed with play_chapter --proxy + copy-back; every level run logs `boss_rules on (...)`. Fresh game_em23, Simon, ViGEm pad. Test level: A Puppet Master (px 1150), B Zombie (1420), C Skeleton (1480), room 3; kills = HP 1 + a real whip hit (HP writes alone don't kill). Frames: runner25\mb_<check>_frames\.
+
+| Check | Result | Notes |
+|---|---|---|
+| MB-0 stock chapter 11 | **PASS** | boss_rules off; one boss marker, slot +652 = 0x7b, one Target tag |
+| MB-1 intro | **PASS** | `intro with 3 Target tags`; slot 2->3->4->2 at 14.8/18.7/22.5 s; music restart per pan not measured (no audio capture) |
+| MB-2 A first | **PASS** | A down 29.0 s: no clear ("clear waits, 2 of 2"); B down 37.35 s: 0x104e->0x10ce, "every required enemy is beaten (2)"; C alive |
+| MB-3 B first | **PASS** | B first: no clear; clear on A's death (0.9 s and 8 s gaps) |
+| MB-7 retry | **PASS** | A beaten, player dies (0x20e), Start the Game again, intro again, same result; caveat: handles reused (0x2-0x4), a stale handle wasn't truly tested |
+| MB-8 secret boss | **PASS** | `0 tag rows, 1 need rows`, `intro with 0 Target tags`, slot 2->0 (no-boss intro) ->2, no Target in frames; clear on A's death; music not checked |
+| FT5 rerun | **PASS** | 3 tag rows/3 need rows; Oxo down 28.5 s (clear waits 3 of 3), Chimyriad 40.2 s no clear; Decapiclops hit after writing base y +17644 = player y-30, x +17640 = player x+50: one whip killed it, clear 0x10ce at 46.50 |
+| MB-4, MB-5, MB-6 | OWED | not run (budget) |
+| chest | unconfirmed | no chest seen in any strip (zoomed out; test chest at x 2160 maybe off-screen) |
+
+# Game test results 2026-12-03 runner 25: hit census X-only / B-only (for pure kinds 3)
+
+Census proxy proxy_hitcensus_8b452a9 (md5 cfda7cde; `hitcensus: on` in both logs), no hit_filter mod, Simon, penned zombie (5000 HP). Files runner25\census_x_only.*, census_b_only.*.
+
+| Run | Result | Notes |
+|---|---|---|
+| X-only (X x3) | **PASS** (diagnosis) | 821E9B78 +8 0x20 flags 800200C1: 13 tuples; 821EE1E0: 0 tuples; HURT 22.8 el 192 once, zombie 5000 -> 4977 |
+| B-only (B x3) | **PASS** (diagnosis) | 821EE1E0 +8 0x08 flags 80000802: 25 tuples; 821E9B78: 0 tuples; HURT 10 el 2048 once, zombie 5000 -> 4990 |
+
+Classes are disjoint (confirms runner 24's swap), so the H2 whip loss with nosub (4 on 3) is not the whip using class 4 in the first-appearance logs; cause still open (hit_filter answer for a class-4 tuple may also cover the whip's hit via another path).
+
+# Game test results 2026-12-03 runner 25: FT5 proxy note
+
+FT5 run 2 (boss rules on, Oxocutioner first, no clear after kills 1-2) did NOT run on tools\bin BF240EF3: it used the HEAD 65a0173 build copied back after the fast start (md5 C7840C4B; log `boss_rules on (3 tag rows, 3 need rows)`). That build predates 8f1ae84 (secret bosses; not an ancestor of 65a0173), so FT5 is **re-queued with the MB batch** on a proxy >= 8f1ae84, plus the Decapiclops kill (base y +17644 / x +17640 written to player height). FT5 run 1 (rules off, BF240EF3) was the control only.
+
+# Game test results 2026-12-03 runner 25: proxy audit of tonight's PASSes (coordinator 13's check)
+
+Cause: play_chapter's fast start (enemyproxy.prepare_fastplay) puts tools\bin's proxy (md5 BF240EF3, features: collision-guard only) beside the game in scripts that launch through the editor/em_boss path. Checked every proxy log of runners 22-25 (`features: on (...)` line): the behaviour-based runs (r22run.py/emgo/go.sh/k10: EM2/EM7/EM9-EM14, K10 G2 + ledges, H2/H2c/H1/C1/B1, 7a/7b census, D7, YK) log `behaviour: N hooks` or `hitcensus: on` = the intended dev proxy: VALID. game_r23's dxgi.dll after the runs is the runner's own build (1052d479).
+
+| Test | Result | Notes |
+|---|---|---|
+| 233 own boss chest->clear, 234 two bosses, 236 bank with 3 copies, and the boss1/boss2/boss3/normal runs of runners 22-24 | **INVALID (proxy)** | em_boss.py runs: proxy logs show only `collision-guard: 3 hooks` = tools\bin BF240EF3, not the dev proxy_aot/6104b54 the notes name. Rerun with the dev proxy copied back after the fast start (em_fuma2.py's `_prep_mine` pattern); OWED with 237/163 |
+| Fuma trio FT1.1/FT2/FT3/FT6 (runner 25 round 2) and round 1 | note | ran on tools\bin proxy; clone engine fixes are in the clone modules, FT5 run 2 and GC1 used the HEAD build |
+
+# Game test results 2026-12-03 runner 25 (cont. 2): Fuma trio round 2 (ecc7e51, 74d66a9), GC1
+
+Fresh game_em23, Simon char 9, ViGEm pad, no mnk. **WARNING: play_chapter's fast start overwrites the game copy's dxgi.dll with tools\bin's proxy (md5 BF240EF3, no boss rules)**; so FT1.1/FT2/FT3/FT6 and all earlier runner scripts that fast-start ran on that proxy, not on the one they copied in. em_fuma2.py copies the HEAD build (65a0173, runner25\fuma2_proxy_65a0173, md5 C7840C4B) back after the fast start; FT5 run 2 and GC1 used it. Files: runner25\fuma2_*, gc1_*.
+
+| Test | Result | Notes |
+|---|---|---|
+| FT1.1 trio, no freeze | **PASS** | all three in state 1 within 0.5 s (9.55-10.04 s); stage time 1.0 s per wall s, longest flat span 0.04 s |
+| FT1.2 slots | **PASS** | partner's D +17708 / +17760 / +17788 |
+| FT2 Oxocutioner alone | **PASS** | 2->4->6 at 9.5/12.5/15.5 s, slots 0, active from 21 s, hops, 30 s no freeze |
+| FT3 Chimyriad / Decapiclops alone | **PASS** | slots 0, glide / fly, 30 s no freeze (longest flat 0.038 s) |
+| FT6 no clear, +652 stays 0 | **PASS** (partial) | flags 0x104e after Oxocutioner and Chimyriad died from real hits |
+| FT6 third kill | **INVALID** | 17 whip swings on Decapiclops: HP stays 1, never dies (hurtbox not hit in its flying state? not proven) |
+| FT5 boss rules on | **PASS** | proxy log "boss_rules on (3 tag rows, 3 need rows)", "intro with 3 Target tags"; +0xEC = 1 on all three |
+| FT5 Oxocutioner first: no clear | **PASS** | "holder is beaten; the clear waits (3 of 3 required recorded)"; flags 0x104e; no clear after kill 2 either |
+| FT5 clear + chest after kill 3 | **INVALID** | Decapiclops could not be killed |
+| FT5 control, tools\bin proxy (rules off) | info | killing Oxocutioner first cleared at once (0x104e -> 0x10ce): the bug the rules fix |
+| GC1 gravity 0.5 | **PASS** | all 8 stand-ins +232 = 0.5 once the stage starts |
+| GC1 pace / no crash | **PASS** | ~1.0 stage s per wall s over 37 s, no error lines, no 'old engine' warning |
+| GC1 floaty jumps | **INVALID** | no ghoul left the floor (y 735); two walked, six never moved |
+
+# Game test results 2026-12-03 runner 25 (cont.): pure kinds 3 H2 rerun, H1, C1
+
+Proxy `proxy_8b452a9` (md5 1052d479; cd58e4e is comments only, the fix is in the mod), Simon (char 9), penned zombie, ViGEm pad. Files: side-session-notes `local_a372b2e4-...\runner25\` (h2r_*, h1_*, c1_*; c1.py/c1go.sh launcher). First two H2 runs started as Soma (default changed): moved to invalid_soma\, rerun with char 9.
+
+| Test | Result | Notes |
+|---|---|---|
+| H2 rerun: B sub-weapon blocked | **PASS** | r25nosub (rebuilt wasm md5 1ed87d36, AOT): no hit, zombie 5000. Control lands 1 sub-weapon hit (10, el 2048, 4990) |
+| H2 rerun: X whip still hits | **FAIL** | with the mod the zombie stays 5000 through 3 X, no HURT lines; control lands 2 whip hits (22.8, el 192). Likely the whip also passes the class 4 (+8 0x08, vt 821EE1E0) check, so 4-on-3 removes both; the census logs each tuple only once so it could not show this (needs per-phase counts or X before B). Not proven |
+| H1 noshot: whip + contact still hurt | **PASS** | whip 22.8 el 192; contact 8 twice (300->295->290) like control |
+| H1 noshot: enemy shot does no damage | **INVALID** | no enemy shot reached the player even in controls (axe armor, bone pillar, skeleton archer tried) |
+| C1 proxy log | **PASS** | hodkinds 3, one warning (toolow: column 0 more than 4 rows), none for step; 1 of 2 shapes built |
+| C1 step == step-mask | **PASS** | walls at x 444.8-445.5 (step) / 540.6-540.9 (step-mask); landing y 2346 on both |
+| C1 toolow | **PASS** | acts as full 16 px block (wall x 668.6-669.3, stand y 2336, fall off ~711), no crash |
+
+# Game test results 2026-12-03 runner 25 (from ~02:36 KST): Fuma trio FT1-FT3, FT6 (FT5 skipped by r16)
+
+Proxy `proxy_6104b54`, fresh `game_em23`, ViGEm pad, no mnk, penned/HP-write; 0 proxy error lines. Files: side-session-notes `local_a372b2e4-...\runner25\` (em_fuma.py, fuma_*).
+
+| Test | Result | Notes |
+|---|---|---|
+| FT1.1 setup under 3 s | **FAIL** | sub-states right (0->1, 2->4->6, state 1) but each partner search freezes the whole game ~4.4 s (stage time flat across six freezes); last clone in state 1 ~30 s after start. Suspect fuma_link blocking the game thread (hodai_engine.cpp), not diagnosed in code. Sent to the Fuma session |
+| FT1.2 partner slots | **PASS** (note) | slots point INTO the partner's D (Oxo D+17708, Chimyriad D+17760, Decapiclops D+17788), not at D |
+| FT1.3 active with player | **PASS** | Oxo 1->4->2 hops, Chimyriad glides, Decapiclops flies; soul/eye shots not seen (frames too small) |
+| FT1.4/1.5 heads, pillars | **INVALID** | HP writes (S+152, D+488) do not kill these clones; they die only from a real hit. Head fields read 0x00010000 at state 1 (offsets doubtful) |
+| FT2/FT3 alone | **FAIL** (level) | zz_test_fuma_alone.json holds all three clones so they link; need one-clone levels. Oxo/Chimyriad 30 s no crash; Decapiclops ~7 s seen |
+| FT6 mini-boss | partial **PASS** | [0x8291D8F4]+652 = 0 and +0xEC = 0 in every row; kill-clears-nothing untested (kills invalid) |
+| FT5 | SKIPPED | r16 sends a new one after boss_rules lands |
+
+# Game test results 2026-12-03 runner 24 (from ~01:50 KST): EM7 recheck, EM9-EM13, YK1-YK2, K10 ledge
+
+User's OK 2026-12-03 ~00:30 KST ("until I tell you to stop"). Wrexxial v0.6.0, fresh copies of recomps\wrexxial\game (game_r23, game_r24). ViGEm pad, no mnk flag. Proxies: EM7 `work\behaviour_dev\out\proxy_em7_60e9c8e` md5 c7033266; HEAD c98397f build (git archive, build_proxy_aot.cmd) md5 b4bb6cc5 (notes folder runner24\proxy_c98397f). Logs, traces, scripts: side-session-notes `local_a372b2e4-...\runner24\`.
+
+| Test | Result | Notes |
+|---|---|---|
+| boot 60e9c8e / c98397f | **PASS** | bh_boot 15/15 for both |
+| EM7 kick scale 1.5 (60e9c8e) | **PASS** | Simon, Soma, Jonathan straight + diagonal: vy 675 every frame of state 22 until the landing (Soma: one 480 frame at the landing frame); no modifier 450; after the withdraw 450 again. Scale 4: vy 1800, floor reached with one frame 16.7 px below it, then snapped to the floor, no fall-through. Scale 0.5: 225, nothing written. r13 told |
+| EM9 can_kick boot | **PASS** | log "can_kick: ctrl vtable word ... (stock ..., answers 0) -> thunk" for Yoko and Charlotte, "answers 1" for Soma |
+| EM10 can_kick add 1 | **PASS** | Yoko and plain Charlotte enter state 22 (straight and diagonal) after a double jump; controls without the modifier never do. Animation not captured |
+| EM12 can_kick scale 0 | **PASS** | Soma never enters state 22 (control: 40 frames); double jump unchanged (states 12/13) |
+| EM13 air_backdash add 1 (525cd3f proxy md5 626ef330) | **PASS** | after the fix (mode >= 2): Simon push -31 px falling (log 'air backdash ... vx -270 ax 810'), rising press pushes too, second press before landing nothing, landing mid-push no drift, press in the dive kick nothing, Richter same; Richter state 39 and Shanoa/Magnes not tested; vx/ax not read directly. Earlier FAIL on c98397f (mode == 2 only, runner24\em13_cap.txt) |
+| (EM13 first try c98397f) | FAIL | | no push in any press (Simon, Richter). Air mode c+308 is 2 only while rising, 3 while falling; features.h `mode == 2` rejects the fall. input+4 shows 0x200 on the press frame. Fix: mode >= 2. runner24\em13_cap.txt. Sent to coordinator 12 |
+| EM11, EM14, EM15 | OWED | EM11 needs a 2nd local player; EM14 needs the EM13 fix; EM15 two machines |
+| YK1 yoko-dive-kick | **PASS** | Mod Loader (kit work\r24_kit, HEAD tools, HoD proxy c98397f), Loader session applied 3 writes ("dllyoko.dll loaded 1 time"), game boots with Yoko |
+| YK2 / YK3 | **PASS** (state level) | state 22 on the straight and diagonal kick; straight kick bounced (vy -300). Lunge frames NOT seen: my screenshot crops were too wide. OWED: close-up capture, double jump back after the bounce |
+| YK4-YK6 | OWED | landing visual, hurt box, remote player |
+| K10 4-row solid ledge (ledge4 0x16 solid [[0,0,16,4]], x 6-8 row 45) | **PASS** | walking left into it stops at x 147.1 (slab right edge 144, the same 3-4 px stand-off as the other shapes): the wall probe sees the thin solid |
+| K10 G2 recheck (fef5edd, k10_g2fix_proxy md5 ba9165b4) | **PASS** | floor4 stands 724.0, floor5 725.0, walk end to end and off, walls 317.8 / 443.4, solid thin ledge solid4 [[0,2,16,6]] blocks (stops 147.2), ledge2 674.0 |
+| K10 G5, G6 | OWED | |
+| pure kinds 3 B1 (8b452a9, md5 1052d479) | **PASS** | boot 14 samples responding |
+| pure kinds 3 H2 hit_filter nosub | **FAIL** | sub-weapon hit (amount 10) still lands, same as control, AOT on, hook installed (33 hooks); Opus code review: no missing bake step, cause unknown, needs a census run (hit 0 or 1 for the shot-vs-enemy tuples). runner24\h2_nosub.* |
+| pure kinds 3 H2c census (proxy_hitcensus_8b452a9 md5 cfda7cde) | **PASS (diagnosis)** | nosub (6 on 3 -> 0) removes the WHIP: whip hit objects are source vt 821E9B78 +8 0x20 flags 800200C1 (`hit 0` with the mod, HURT 22.8 gone); the thrown sub-weapon is vt 821EE1E0 +8 0x08 flags 80000802 and stays `hit 1`. Class names swapped in the writer's mapping. runner24\h2c_* |
+| EM14 air_backdash + backdash scale 1.5 | **PASS** | push vx -405 / ax 1215 (1.5x), travel 48.8 vs 32.4 px, body+336/+344 read each frame: smooth decay, no second push. runner24\em14_simon.txt |
+| H1, C1, 7d | OWED | |
+
+# Game test results 2026-12-03 00:59-02:35 KST: HEAD proxies, own-enemy boss leftovers, census, stat_curve, equip moves, K10, runner 23
+
+User's OK 2026-12-03 ~00:30 KST ("until I tell you to stop"). Wrexxial v0.6.0, fresh copies of recomps\wrexxial\game (game_bhboot, game_r23, game_em23). Proxies built from HEAD via git archive: plain `work\behaviour_dev\out\proxy_6104b54\dxgi.dll` md5 f85f225e (6104b54: c84667a + 70a03f0 + dce38b8 + fa01275 + cdb21ca) unless named; census `out\proxy_hitcensus_6104b54` md5 e0520479 (dev only). ViGEm pad, no mnk flag, penned enemies / HP writes. Logs, scripts, FAIL notes: side-session-notes `local_a372b2e4-...\runner23\`.
+
+| Test | Result | Notes |
+|---|---|---|
+| boot 6104b54 plain / census | **PASS** | bh_boot 15/15; 31 hooked functions Wrexxial v0.6.0's (title update 2); census adds "hitcensus: on", 32 functions |
+| 233 own boss: chest -> clear | **PASS** | memory-guided walk onto the chest (x 1500), first RT: stage flags 0x10ce -> 0x11ce -> 0x98e, "Success", Results. HUD boss bar: none (base HoD has no boss gauge art in data/menu) |
+| 234 two bosses, kill the second alone | **PASS** | copy B (HP 1 + whip): its +466/+467 = 1, but slot stays copy A, stage flags unchanged (no 0x80), no chest |
+| 236 bank with 3 copies | **PASS** (part) | VX_ENEMY_O_EMbos listed once at 2/5/10/20/30 s. OWED: sounds by ear (no loopback recorder), JP twin, second start |
+| 237, 163 | OWED | not run |
+| 7a/7b hit-flags census | **PASS** | Simon 149 / Alucard 164 distinct tuples, no crash; shield guard not confirmed (census_7b_runner23.md; sent to the writer) |
+| stat_curve (pure `half` on STR) | **PASS** | "STR total of player 0: game 5.00, with modifiers 2.50"; Soma's hit on a penned zombi 9.9 -> 8.8. Status screen not reached in a stage |
+| EM2 air_jumps add 1 | **FAIL -> fixed, PASS** | Simon PASS; Soma no extra jump (.dllp TU2 fingerprints, FAIL_EM2_soma.md); fix fde7c57: proxy_em2_fde7c57 md5 ca618b9a: Soma + Jonathan 2 air jumps, 1 after withdraw, "base template soma (TU2 code)" |
+| EM3 scale 0 / EM4 withdraw mid-air | **PASS** | Simon: no air jump, back after withdraw; withdrawn in the air keeps that air's jump, native count from the next landing. Ledge/water not tried |
+| EM5 | SKIP | needs the Charlotte triple-jump loader mod |
+| EM6 backdash scale 1.5 | **PASS** | Simon, Soma, Charlotte, Shanoa: 47.2 -> 70.9 px, walk unchanged |
+| EM7 kick scale 1.5 | **FAIL** | vy 675 on the enter frame, then 480 (the body physics' max fall speed clamp, sub_835B5B20); vx scales (FAIL_EM7_kick.md; fix with r13) |
+| K10-G1 | **PASS** | collshapes self-check line, "hodkinds 1, hodkinds 2"; v1-only kinds 1 start unchanged |
+| K10-G2 | **FAIL** | walls OK; standing on rows-4 floor at y 720 (exact 724), rows-5 floor at 729.3 (exact 725) (FAIL_K10_G2.md) |
+| K10-G3 / G4 | **PASS** | under the hanging body OK, jump stops on it; platform ledge: through from below, stand at exactly 674, walk under/off |
+| K10-G5 | OWED | penned patrolling enemy not set up |
+| K10-G6 / G7 | observed | hurt starts at player x 813.6 vs the hazard edge 832 (on the floor); trace census of callers in FAIL_K10_G2.md |
+
+# Game test results 2026-12-03 00:19-01:00 KST: proxy boot checks, WASM pure functions, Dana 7, own-enemy boss, runner 22
+
+User's OK 2026-12-03 ~00:30 KST ("until I tell you to stop"). Wrexxial v0.6.0, fresh copies of recomps\wrexxial\game (game_bhboot, game_r22, game_em22; never game_fresh_v060), dev proxy c84667a `work\behaviour_dev\out\proxy_aot\dxgi.dll` md5 4c8b6b07 unless named. ViGEm pad, no mnk flag, penned enemies (HP 5000). Logs and scripts: side-session-notes `local_a372b2e4-...unner22\` (queue `runner22_queue.md`).
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Boot check, dev proxy c84667a (4c8b6b07) | **PASS** | bh_boot.py 45 s, 15/15 responding, all WANT lines; `features: game code: all 31 hooked functions are Wrexxial v0.6.0's (title update 2)`; 31 hooks. |
+| Boot check, tools/bin proxy bf240ef3 (b81ad8a) | **PASS** | same, 31 hooks. |
+| Boot check, 0.6.1 release proxy fb6e8b42 (work/release061) | **PASS** | same, 30 hooks (the 0.6.x release proxy's first boot). |
+| WASM damage_formula doubles (AOT pool) | **PASS** | Ch1, Soma, penned sf_bor contact hits: baseline hurt amount 8 / HP -6 per hit; with `pure dbl pf damage_formula native dbl`: amount 16 / HP -14 (DEF 2). |
+| AOT pure pool log line | **PASS** | `r22dbl: AOT: pure pool pf on the compiled tier (16 instances)` (dev hodwasmprep --pure + tools/bin wamrc via aotcache.prepare). |
+| Trapping damage_formula, both tiers | **PASS** | traps on amount 8: `pure function tro (damage_formula): a trap` (AOT) / `[trap] unreachable` (wasm3), `turned off for the rest of this start`, the native 8 answered (HP -6), hits every 1.25 s, no stall, game alive. |
+| Manifest compile never vs auto | **PASS** | same demo.wasm bytes in two mods: `r22never: AOT: compile never (its manifest): runs on wasm3`, `r22auto: AOT: compiled tier (key 3075e6e00a7b8b71)`. |
+| D7-1 attack cancel (whip, Simon; weapon, Alucard) | **PASS** | Lua `attack` returns cancel for the first 50 s: 6 swings each at a penned zombi, `ATTACK ... cancel true`, no hurt, HP 5000; after the switch the same shot #259 hits: Simon 22.8 (5000 -> 4977), Alucard 4.4 x3. (A penned sf_bor takes no whip hits even with no mod: not a cancel bug.) |
+| D7-2 hurt `by` | **PASS** | Simon's thrown sub-weapon (B) on a penned enemy: `HURT <enemy #133> from <shot #287> amount 10 by <player #242>` x5; the enemy's contact hit on the player: `by nil`. |
+| D7-3 hod.camera() | **PASS** (left/bottom edges) | 1920x1080 view at (0,1352)-(1920,2432) at the stage's left/bottom edge; RS presses: 640x360 -> whole stage 4324x2432 -> 1920x1080. Right/top edges not reached. |
+| D7-4 two players | SKIP | needs two PCs online. |
+| 233 own-enemy boss (DLL_EMbos, em_boss.py boss1) | **PASS** but chest/clear and HUD bar | intro pans to it with the `Target` tag; +61 = 1, boss slot [mgr+652] = its handle; HP 200; entering its room raises +62 and the music bank BGM_1_1 -> BGM_1_B1; killed (HP 1 + whip): +63/+64/+65 = 1, the exe's +466 and +467 = 1, stage flags 0x104e -> 0x10ce, a chest appears. NOT verified: opening the chest (RT beside it did nothing visible) and the stage clear. No boss HP bar seen on the HUD. |
+| 234 two boss copies | **PARTIAL** | both +61 = 1; the first in the list (handle 2) holds the slot; both raise +62. Killing the second alone not done (whips hit copy A first). |
+| 235 normal own enemy (DLL_EMnrm) | **PASS** | +61 = 0, slot stays 0, BGM stays BGM_1_1, death sets only +64 (+466 = 1, +467 = 0), stage flags unchanged. |
+| 236 own sounds | **PARTIAL** | `VX_ENEMY_O_EMbos` / `_EMnrm` .xsb/.xwb load once and stay listed the whole run (1 copy placed); audio peak in `*_meter.txt` not attributed; 3 copies, JP twin, second stage start not run. |
+| 237 attack-box hit | NOT RUN | |
+
 # Game test results 2026-12-01 18:27-18:45 KST: scripted CotM quick check, runner 20
 
 One launch, Catacombs variant (zz_test_catacombs with the enemies moved to x 420 / 900 / 1500, worm at y 1040), Alucard, `cotm-enemies` built `--cotm-scripted` in a fresh kit at HEAD 153ac70 (clean loader_data, only cotm-enemies on; no "soul 116 is given twice" note). DLL drawbody_filter_proxy md5 ea0810ef (checked). **The user played this session and killed the enemies themselves** (the HP drops of the enemies and their deaths are the user's play, not my pad). Logs in the coordinator's notes folder, `runner20\R1.txt`, `R1.proxy.log`, `R1.runtime.log`.

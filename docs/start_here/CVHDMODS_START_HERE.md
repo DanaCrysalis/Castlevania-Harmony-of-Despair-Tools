@@ -12,6 +12,9 @@ Dana has given permission to port, clean up and fix the mods; the repo has no LI
 first.
 
 **Status (2026-11-29):**
+- **2026-12-02: Dana's five mods no longer ship** (the user: fixes go to Dana as pull requests). Built into
+`tools/dana_mods/` (never packaged); players add Dana's release; `hodlib/shippedmods.py` `FORMER` gives those files
+the last shipped version's powers, never more (reference 11.2; `modloader/test_former_dana_mods.py`).
 - The ports shipped in 0.5.0-0.5.2-SUPERALPHA; history (phases, older notes) is in `CVHDMODS_HISTORY.md`.
 - Behaviour API spec **v0.2-v0.23 settled** (v0.21 = ad93e0a: script-free triple jump, read-only condition handlers,
   metered debug formatting, the item icon-sheet merge with `hod.icon` for Lua and WASM; v0.22 (2026-11-30) mod save

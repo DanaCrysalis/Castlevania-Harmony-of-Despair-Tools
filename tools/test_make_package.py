@@ -106,12 +106,34 @@ def dana():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def example_builds():
+    import json
+    import zipfile
+    tmp = tempfile.mkdtemp(prefix="hodpkg_ex_")
+    try:
+        def mk(name, m):
+            with zipfile.ZipFile(os.path.join(tmp, name), "w") as z:
+                z.writestr("hodmod.json", json.dumps(m))
+        mk("ok.hodmod", {"behaviour": {"api": 1}, "builds": [{"name": "x", "family": "wrexxial"}]})
+        mk("stale.hodmod", {"behaviour": {"api": 1}})
+        mk("plain.hodmod", {"needs": ["item-slots"]})
+        with open(os.path.join(tmp, "bad.hodmod"), "wb") as f:
+            f.write(b"not a zip")
+        bad = mp.examples_without_builds(tmp)
+        check(sorted(bad) == ["bad.hodmod (unreadable)", "stale.hodmod"],
+              "examples_without_builds: a behaviour mod with no list and an unreadable file are found (%s)" % bad)
+        check(mp.examples_without_builds(os.path.join(mp.ROOT, "examples")) == [],
+              "every shipped example .hodmod in the checkout has a builds list")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def tracked_data():
     tmp = tempfile.mkdtemp(prefix="hodpkg_data_")
     try:
         check(mp.missing_tracked_data(mp.ROOT, TOOLS) == [], "the checkout's own tools folder: every tracked data file there")
         lack = mp.missing_tracked_data(mp.ROOT, tmp)
-        for want in ("hodlib/game_sound_ids.txt", "modloader/mods/nathan.hodmod", "enemyai/hodai_engine.cpp"):
+        for want in ("hodlib/game_sound_ids.txt", "modloader/mods/collision-shapes.hodmod", "enemyai/hodai_engine.cpp"):
             check(want in lack, "an empty package lacks %s" % want)
         check(not [p for p in lack if p.startswith("hodlib/rom_art/") and p.endswith(".png")] and
               any(p.startswith("hodlib/rom_art/") and p.endswith(".json") for p in lack) and
@@ -161,6 +183,7 @@ if __name__ == "__main__":
     finder()
     dana()
     tracked_data()
+    example_builds()
     licenses()
     last_package()
     print("\n%s" % ("all passed" if not FAILS else "%d FAILED" % len(FAILS)))

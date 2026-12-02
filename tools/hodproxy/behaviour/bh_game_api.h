@@ -549,6 +549,284 @@ static int api_spawn_shot(lua_State* L) {
   return 1;
 }
 
+// --- the enemy and shot calls as WASM imports (Lua/WASM parity, user 2026-12-03) ---------------------------------------
+// The same rules as the Lua calls above (the mod's own enemies and shots; enemy_shot only from the enemy's own think or
+// dying handlers, spawn_shot from the shot's own shot_think). Tables become arguments; NaN or -1 is "not given":
+//   enemy_move(e, vx, vy), enemy_kill(e), enemy_boss_start(e) -> i32 (1 done, 0 not)
+//   enemy_shot(e, id, category, x, y, power, attributes, marker) -> i32: x, y NaN = the enemy's position
+//   enemy_sprite(e, has, anim, flip, shown, palette) -> i32: has = bits 1 anim, 2 flip, 4 shown, 8 palette
+//   shot_move(s, vx, vy), shot_place(s, x, y), shot_end(s, die 0/1), shot_mode(s, 0 its line's / 1 beside /
+//     2 instead), shot_keep(s, on 0/1) -> i32
+//   shot_sprite(s, has, anim, flip, shown, rotation, scale_x, scale_y) -> i32: has = bits 1 anim, 2 flip, 4 shown,
+//     16 rotation, 32 scale_x, 64 scale_y, 128 hide_layers
+//   spawn_shot(s, kind, id, x, y, dir, level) -> the new shot, 0 nil: x, y NaN = s's; dir 0 = s's; level -1 = s's
+//   shot_owner(s) -> the owner enemy or player, 0 nil (get_num can't return a handle)
+//   decl_id(h, dst, cap) -> i32: the id of the mod's own enemy or shot line h is (a WASM think, dying or shot_think
+//     handler gets every declaration of its mod: Lua's {enemy = id} / {shot = id} filters), its length (copied when it
+//     fits), 0 for anything else
+static uint32_t own_enemy_guest_m(const Mod& m, uint64_t h) {
+  uint32_t g = enemy_guest(h);
+  int d = g ? game_enemy_decl(g) : -1;
+  return d >= 0 && d < g_nenemy_decls && g_enemy_decls[d].mod == m.index ? g : 0;
+}
+static uint32_t own_shot_guest_m(const Mod& m, uint64_t h) {
+  uint32_t g = shot_guest(h);
+  int d = g ? game_shot_decl(g) : -1;
+  return d >= 0 && d < g_nenemy_decls && g_enemy_decls[d].shot && g_enemy_decls[d].mod == m.index ? g : 0;
+}
+// The live handle of kind k that WASM i32 w names; 0 when it is stale or another kind (the call answers 0)
+static uint64_t wg_kind_handle(int32_t w, Kind k) {
+  uint64_t h = w ? handle_of_wasm(w) : 0;
+  return h && handle_kind(h) == k ? h : 0;
+}
+static bool enemy_live_or_dying(uint32_t g) {
+  double alive = 0, seq = 0;
+  return (game_enemy_field(g, EF_ALIVE, &alive) && alive == 1) || (game_enemy_field(g, EF_DEATH_TICKS, &seq) && seq > 0);
+}
+#define BH_WMOD ((WasmMod*)m3_GetUserData(runtime))->mod
+#define BH_WPAY(c) \
+  if (!wm_pay(runtime, (c))) m3ApiTrap(wm_pay_trap(runtime))
+m3ApiRawFunction(wapi_enemy_move) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, we);
+  m3ApiGetArg(double, vx);
+  m3ApiGetArg(double, vy);
+  if (!we) m3ApiTrap("hod.enemy_move: the first argument must be an enemy");
+  if (!std::isfinite(vx) || !std::isfinite(vy) || fabs(vx) > 1e5 || fabs(vy) > 1e5)
+    m3ApiTrap("hod.enemy_move: the speeds must be numbers from -100000 to 100000 (px/s)");
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(we, K_ENEMY);
+  uint32_t g = h ? own_enemy_guest_m(*BH_WMOD, h) : 0;
+  m3ApiReturn(g && enemy_live_or_dying(g) && game_enemy_op(g, EO_MOVE, vx, vy) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_enemy_kill) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, we);
+  if (!we) m3ApiTrap("hod.enemy_kill: the argument must be an enemy");
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(we, K_ENEMY);
+  uint32_t g = h ? own_enemy_guest_m(*BH_WMOD, h) : 0;
+  double alive = 0;
+  m3ApiReturn(g && game_enemy_field(g, EF_ALIVE, &alive) && alive == 1 && game_enemy_op(g, EO_KILL) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_enemy_boss_start) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, we);
+  if (!we) m3ApiTrap("hod.enemy_boss_start: the argument must be an enemy");
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(we, K_ENEMY);
+  uint32_t g = h ? own_enemy_guest_m(*BH_WMOD, h) : 0;
+  double alive = 0;
+  m3ApiReturn(g && game_enemy_field(g, EF_ALIVE, &alive) && alive == 1 && game_enemy_op(g, EO_BOSS_START) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_enemy_shot) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, we);
+  m3ApiGetArg(int32_t, id);
+  m3ApiGetArg(int32_t, cat);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  m3ApiGetArg(double, power);
+  m3ApiGetArg(uint32_t, attrs);
+  m3ApiGetArg(uint32_t, marker);
+  if (!we) m3ApiTrap("hod.enemy_shot: the first argument must be an enemy");
+  if (id < 0 || (uint32_t)id > kMaxShotId) m3ApiTrap("hod.enemy_shot: id must be 0..0xFFFF");
+  if (cat < 0 || (uint32_t)cat > kMaxShotCategory) m3ApiTrap("hod.enemy_shot: category must be 0..11");
+  if (!(power >= 0 && power <= 1000)) m3ApiTrap("hod.enemy_shot: power must be a number 0..1000");
+  bool has_x = !std::isnan(x), has_y = !std::isnan(y);
+  if ((has_x && !(fabs(x) <= 2e9)) || (has_y && !(fabs(y) <= 2e9)))
+    m3ApiTrap("hod.enemy_shot: x and y must be numbers (at most 2e9 away; NaN: the enemy's)");
+  BH_WPAY(kGameCallCost);
+  uint64_t h = wg_kind_handle(we, K_ENEMY);
+  uint32_t g = h ? own_enemy_guest_m(*BH_WMOD, h) : 0;
+  double ex = 0, ey = 0;
+  bool ok = g && enemy_live_or_dying(g);
+  if (ok && !has_x) ok = game_enemy_field(g, EF_X, &ex), x = ex;
+  if (ok && !has_y) ok = game_enemy_field(g, EF_Y, &ey), y = ey;
+  if (ok) {
+    EnemyShotReq r = {(uint32_t)cat, (uint32_t)id, x, y, power, attrs, marker};
+    ok = game_enemy_shot(g, r);
+  }
+  m3ApiReturn(ok ? 1 : 0);
+}
+m3ApiRawFunction(wapi_enemy_sprite) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, we);
+  m3ApiGetArg(int32_t, has);
+  m3ApiGetArg(int32_t, anim);
+  m3ApiGetArg(int32_t, flip);
+  m3ApiGetArg(int32_t, shown);
+  m3ApiGetArg(int32_t, palette);
+  if (!we) m3ApiTrap("hod.enemy_sprite: the first argument must be an enemy");
+  if (has & ~(SS_ANIM | SS_FLIP | SS_SHOWN | SS_PALETTE)) m3ApiTrap("hod.enemy_sprite: has is bits 1 anim, 2 flip, 4 shown, 8 palette");
+  if (((has & SS_ANIM) && (anim < 0 || anim > 0xFFFF)) || ((has & SS_PALETTE) && (palette < 0 || palette > 0xFFFF)))
+    m3ApiTrap("hod.enemy_sprite: anim and palette are 0..0xFFFF");
+  if (((has & SS_FLIP) && flip != 0 && flip != 1) || ((has & SS_SHOWN) && shown != 0 && shown != 1))
+    m3ApiTrap("hod.enemy_sprite: flip and shown are 0 or 1");
+  BH_WPAY(kGetCost);
+  SpriteSet s{};
+  s.has = (uint16_t)has, s.anim = (uint32_t)anim, s.flip = flip != 0, s.shown = shown != 0, s.palette = (uint16_t)palette;
+  uint64_t h = wg_kind_handle(we, K_ENEMY);
+  uint32_t g = h ? own_enemy_guest_m(*BH_WMOD, h) : 0;
+  m3ApiReturn(g && game_enemy_sprite(g, s) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_shot_move) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, ws);
+  m3ApiGetArg(double, vx);
+  m3ApiGetArg(double, vy);
+  if (!ws) m3ApiTrap("hod.shot_move: the first argument must be a shot");
+  if (!std::isfinite(vx) || !std::isfinite(vy) || fabs(vx) > 1e5 || fabs(vy) > 1e5)
+    m3ApiTrap("hod.shot_move: the speeds must be numbers from -100000 to 100000 (px/s)");
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(ws, K_SHOT);
+  uint32_t g = h ? own_shot_guest_m(*BH_WMOD, h) : 0;
+  m3ApiReturn(g && game_shot_op(g, SO_MOVE, vx, vy) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_shot_place) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, ws);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  if (!ws) m3ApiTrap("hod.shot_place: the first argument must be a shot");
+  if (!std::isfinite(x) || !std::isfinite(y) || fabs(x) > 2e9 || fabs(y) > 2e9)
+    m3ApiTrap("hod.shot_place: x and y must be numbers (at most 2e9 away)");
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(ws, K_SHOT);
+  uint32_t g = h ? own_shot_guest_m(*BH_WMOD, h) : 0;
+  m3ApiReturn(g && game_shot_op(g, SO_PLACE, x, y) ? 1 : 0);
+}
+// shot_end, shot_mode, shot_keep: one small integer argument each
+#define BH_SHOT_OP(fnname, what, op, lo, hi, msg)                     \
+  m3ApiRawFunction(fnname) {                                          \
+    m3ApiReturnType(int32_t);                                         \
+    m3ApiGetArg(int32_t, ws);                                         \
+    m3ApiGetArg(int32_t, v);                                          \
+    if (!ws) m3ApiTrap(what ": the first argument must be a shot");   \
+    if (v < (lo) || v > (hi)) m3ApiTrap(what ": " msg);               \
+    BH_WPAY(kGetCost);                                                \
+    uint64_t h = wg_kind_handle(ws, K_SHOT);                          \
+    uint32_t g = h ? own_shot_guest_m(*BH_WMOD, h) : 0;               \
+    m3ApiReturn(g && game_shot_op(g, op, v) ? 1 : 0);                 \
+  }
+BH_SHOT_OP(wapi_shot_end, "hod.shot_end", SO_END, 0, 1, "the second argument is 1 (\"die\") or 0")
+BH_SHOT_OP(wapi_shot_mode, "hod.shot_mode", SO_MODE, 0, 2, "the mode is 0 (its line's), 1 (beside) or 2 (instead)")
+BH_SHOT_OP(wapi_shot_keep, "hod.shot_keep", SO_KEEP, 0, 1, "on is 1 or 0")
+#undef BH_SHOT_OP
+m3ApiRawFunction(wapi_shot_sprite) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, ws);
+  m3ApiGetArg(int32_t, has);
+  m3ApiGetArg(int32_t, anim);
+  m3ApiGetArg(int32_t, flip);
+  m3ApiGetArg(int32_t, shown);
+  m3ApiGetArg(double, rot);
+  m3ApiGetArg(double, sx);
+  m3ApiGetArg(double, sy);
+  if (!ws) m3ApiTrap("hod.shot_sprite: the first argument must be a shot");
+  if (has & ~(SS_ANIM | SS_FLIP | SS_SHOWN | SS_ROT | SS_SX | SS_SY | SS_HIDE_LAYERS))
+    m3ApiTrap("hod.shot_sprite: has is bits 1 anim, 2 flip, 4 shown, 16 rotation, 32 scale_x, 64 scale_y, 128 hide_layers");
+  if ((has & SS_ANIM) && (anim < 0 || anim > 0xFFFF)) m3ApiTrap("hod.shot_sprite: anim is 0..0xFFFF");
+  if (((has & SS_FLIP) && flip != 0 && flip != 1) || ((has & SS_SHOWN) && shown != 0 && shown != 1))
+    m3ApiTrap("hod.shot_sprite: flip and shown are 0 or 1");
+  if ((has & SS_ROT) && !(fabs(rot) <= 1000)) m3ApiTrap("hod.shot_sprite: rotation is -1000 to 1000 (radians)");
+  if (((has & SS_SX) && !(sx >= 0 && sx <= 100)) || ((has & SS_SY) && !(sy >= 0 && sy <= 100)))
+    m3ApiTrap("hod.shot_sprite: scale_x and scale_y are 0..100");
+  BH_WPAY(kGetCost);
+  SpriteSet s{};
+  s.has = (uint16_t)has, s.anim = (uint32_t)anim, s.flip = flip != 0, s.shown = shown != 0;
+  s.rot = (float)rot, s.sx = (float)sx, s.sy = (float)sy;
+  uint64_t h = wg_kind_handle(ws, K_SHOT);
+  uint32_t g = h ? own_shot_guest_m(*BH_WMOD, h) : 0;
+  m3ApiReturn(g && game_shot_sprite(g, s) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_spawn_shot) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, ws);
+  m3ApiGetArg(int32_t, kind);
+  m3ApiGetArg(int32_t, id);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  m3ApiGetArg(int32_t, dir);
+  m3ApiGetArg(int32_t, level);
+  if (!ws) m3ApiTrap("hod.spawn_shot: the first argument must be a shot");
+  if (kind < 0 || (uint32_t)kind > kMaxShotCategory) m3ApiTrap("hod.spawn_shot: kind must be 0..11");
+  if (id < 0 || (uint32_t)id > kMaxShotId) m3ApiTrap("hod.spawn_shot: id must be 0..0xFFFF");
+  if (dir < -1 || dir > 1) m3ApiTrap("hod.spawn_shot: dir is 1, -1 or 0 (the shot's)");
+  if (level < -1 || level > 98) m3ApiTrap("hod.spawn_shot: level is 0..98 or -1 (the shot's)");
+  bool has_x = !std::isnan(x), has_y = !std::isnan(y);
+  if ((has_x && !(fabs(x) <= 2e9)) || (has_y && !(fabs(y) <= 2e9)))
+    m3ApiTrap("hod.spawn_shot: x and y must be numbers (at most 2e9 away; NaN: the shot's)");
+  BH_WPAY(kGameCallCost);
+  uint64_t h = wg_kind_handle(ws, K_SHOT);
+  uint32_t g = h ? own_shot_guest_m(*BH_WMOD, h) : 0;
+  double v = 0;
+  bool ok = g != 0;
+  if (ok && !has_x) ok = game_shot_field(g, SF_X, &v), x = v;
+  if (ok && !has_y) ok = game_shot_field(g, SF_Y, &v), y = v;
+  uint8_t dt = 0;
+  int dir_code = tmpl_field_code("dir", 3, true, &dt);   // (as Lua's: the template's `dir` sign, if it has one)
+  if (ok && !dir) dir = dir_code >= 0 && game_shot_field(g, dir_code, &v) && v < 0 ? -1 : 1;
+  if (ok && level < 0) level = game_shot_field(g, SF_LEVEL, &v) && v >= 0 && v <= 98 ? (int32_t)v : 0;
+  uint32_t w = 0;
+  if (ok) {
+    ShotSpawn r = {(uint32_t)kind, (uint32_t)id, x, y, dir, (uint32_t)level};
+    w = game_spawn_shot(g, r);
+  }
+  uint64_t nh = w ? obj_get_early(w, K_SHOT) : 0;   // (its spawn event, drained later, adopts this handle)
+  m3ApiReturn(nh ? wasm_handle(nh) : 0);
+}
+m3ApiRawFunction(wapi_shot_owner) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, ws);
+  if (!ws) m3ApiTrap("hod.shot_owner: the argument must be a shot");
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(ws, K_SHOT);
+  uint32_t g = h ? shot_guest(h) : 0;
+  double v = 0;
+  uint64_t owner = 0;
+  if (g && game_shot_decl(g) >= 0 && game_shot_field(g, SF_OWNER, &v)) {   // (as push_shot_field's owner)
+    uint32_t e = v > 0 && v <= 4294967295.0 ? (uint32_t)v : 0;
+    owner = e ? obj_get(e, K_ENEMY) : 0;
+    double cv = 0;
+    if (!owner && game_shot_field(g, SF_CASTER, &cv) && cv > 0 && cv <= 4294967295.0) {
+      Kind have = K_NONE;
+      uint64_t ph = obj_find((uint32_t)cv, &have);
+      owner = have == K_PLAYER ? ph : 0;
+    }
+  }
+  m3ApiReturn(owner ? wasm_handle(owner) : 0);
+}
+m3ApiRawFunction(wapi_decl_id) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, w);
+  m3ApiGetArgMem(char*, dst);
+  m3ApiGetArg(int32_t, cap);
+  if (cap < 0) m3ApiTrap("hod.decl_id: negative buffer length");
+  m3ApiCheckMem(dst, (size_t)cap);
+  BH_WPAY(kGetCost);
+  uint64_t h = w ? handle_of_wasm(w) : 0;
+  Kind k = h ? handle_kind(h) : K_NONE;
+  uint32_t g = k == K_ENEMY ? own_enemy_guest_m(*BH_WMOD, h) : k == K_SHOT ? own_shot_guest_m(*BH_WMOD, h) : 0;
+  int d = !g ? -1 : k == K_ENEMY ? game_enemy_decl(g) : game_shot_decl(g);
+  if (d < 0 || d >= g_nenemy_decls) m3ApiReturn(0);
+  size_t len = strlen(g_enemy_decls[d].id);
+  if (len <= (size_t)cap) memcpy(dst, g_enemy_decls[d].id, len);
+  m3ApiReturn((int32_t)len);
+}
+// kind(h): 1 player, 2 enemy, 3 actor, 4 shot, 0 nil or gone (parity stage 4: WASM's spawn, remove and death
+// handlers have no `kind` filter, so they ask)
+m3ApiRawFunction(wapi_kind) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, w);
+  BH_WPAY(kGetCost);
+  uint64_t h = w ? handle_of_wasm(w) : 0;
+  Kind k = h ? handle_kind(h) : K_NONE;
+  m3ApiReturn(k == K_PLAYER ? 1 : k == K_ENEMY ? 2 : k == K_ACTOR ? 3 : k == K_SHOT ? 4 : 0);
+}
+#undef BH_WPAY
+#undef BH_WMOD
+
 static int api_get(lua_State* L) {
   uint64_t h = lm_to_handle(L, 1, K_NONE);
   size_t n = 0;
@@ -819,7 +1097,7 @@ static int api_skill_power(lua_State* L) {
 //   hod.floor_push(x, y) -> integer or nil: the stage floor's push-out at (x, y) (< 0: the floor is that far up; the
 //     game's movers' probe); hod.wall(x, y) -> bool or nil: a wall at (x, y); both game calls (nil outside a hook that
 //     runs game code here, or without a stage)
-//   hod.stage_size() -> w, h (pixels) or nil
+//   hod.stage_size() -> w, h (pixels) or nil; hod.camera() -> x0, y0, x1, y1 (stage pixels, this machine's view) or nil
 static bool api_is_deferred(uint64_t h);   // (bh_api.h)
 static const int kMaxListPlayers = 16;
 static uint32_t players_now(uint64_t* out) {   // (phase 2: the player list read, each object's engine handle)
@@ -897,6 +1175,12 @@ static bool floor_push_now(double x, double y, int32_t* out) {
   *out = (int32_t)(uint32_t)r3;
   return true;
 }
+static bool ceiling_push_now(double x, double y, int32_t* out) {
+  uint64_t a[4], r3 = 0;
+  if (!probe_xy(x, y, a) || !game_call(GF_CEILING_PUSH, a, 4, nullptr, &r3)) return false;
+  *out = (int32_t)(uint32_t)r3;
+  return true;
+}
 static bool wall_now(double x, double y, bool* out) {
   uint64_t a[4], r3 = 0, r3b = 0;
   if (!probe_xy(x, y, a) || !game_call(GF_WALL_LEFT, a, 4, nullptr, &r3)) return false;
@@ -924,8 +1208,8 @@ static int api_ceiling_push(lua_State* L) {
   double x, y;
   xy_args(L, "hod.ceiling_push", &x, &y);
   lm_charge(L, kGameCallCost);
-  uint64_t a[4], r3 = 0;
-  if (probe_xy(x, y, a) && game_call(GF_CEILING_PUSH, a, 4, nullptr, &r3)) lua_pushinteger(L, (int32_t)(uint32_t)r3);
+  int32_t v = 0;
+  if (ceiling_push_now(x, y, &v)) lua_pushinteger(L, v);
   else lua_pushnil(L);
   return 1;
 }
@@ -948,6 +1232,17 @@ static int api_stage_size(lua_State* L) {
   lua_pushnumber(L, w);
   lua_pushnumber(L, h);
   return 2;
+}
+// hod.camera() -> x0, y0, x1, y1 (stage pixels, y down: this machine's view) or nil (Dana's request 7b)
+static int api_camera(lua_State* L) {
+  lm_charge(L, kGetCost);
+  double r[4];
+  if (!game_camera(r)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  for (int i = 0; i < 4; i++) lua_pushnumber(L, r[i]);
+  return 4;
 }
 
 // --- WebAssembly (the same rules; players are WASM handles, kinds the cast kinds: glyph 6) -----------------------------
@@ -975,7 +1270,8 @@ m3ApiRawFunction(wapi_get_num) {
   if (wh && !h) {   // (stale: nil, as Lua's; the name must still be a field of some kind)
     uint8_t t = 0;
     if (player_field_of(name, (size_t)len, true, &t) < 0 && enemy_field_of(name, (size_t)len, &t) < 0 &&
-        shot_field_of(name, (size_t)len, &t) < 0)
+        shot_field_of(name, (size_t)len, &t) < 0 &&
+        !char_field_known(*((WasmMod*)m3_GetUserData(runtime))->mod, name, (size_t)len))
       m3ApiTrap("hod.get_num: unknown field");
     if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
     m3ApiReturn(std::nan(""));
@@ -987,6 +1283,13 @@ m3ApiRawFunction(wapi_get_num) {
   int field = kind == K_PLAYER ? player_field_of(name, (size_t)len, true, &type)
               : kind == K_ENEMY ? enemy_field_of(name, (size_t)len, &type)
                                 : shot_field_of(name, (size_t)len, &type);
+  if (field < 0 && kind == K_PLAYER) {   // (a host character's fields, as hod.get: bh_character_api.h)
+    if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+    double hv = 0;
+    int hty = 0, r = char_field_get(*((WasmMod*)m3_GetUserData(runtime))->mod, h, name, (size_t)len, &hv, &hty);
+    if (r < 0) m3ApiTrap("hod.get_num: unknown player field");
+    m3ApiReturn(r ? hv : std::nan(""));
+  }
   if (field < 0) m3ApiTrap(kind == K_PLAYER ? "hod.get_num: unknown player field"
                            : kind == K_ENEMY ? "hod.get_num: unknown enemy field" : "hod.get_num: unknown shot field");
   if (kind == K_SHOT && field == SF_OWNER) m3ApiTrap("hod.get_num: owner is a handle (Lua only)");
@@ -1125,7 +1428,7 @@ m3ApiRawFunction(wapi_skill_power) {
 //   players(i32* dst, max) -> i32: up to max player handles written at dst (the count)
 //   spend_mp(p, f64 mp) -> i32 1 spent / 0 not; restore_mp(p, f64 mp) -> i32 1 queued / 0 not (mp > 0, ≤ 1e6: else a
 //   trap); floor_push(f64 x, f64 y) -> f64 (NaN: no call now); wall(f64 x, f64 y) -> i32 1 / 0, -1 no call now;
-//   stage_size(f64* dst) -> i32 1 (w, h written) / 0
+//   stage_size(f64* dst) -> i32 1 (w, h written) / 0; camera(f64* dst) -> i32 1 (x0, y0, x1, y1 written) / 0
 m3ApiRawFunction(wapi_players) {
   m3ApiReturnType(int32_t);
   m3ApiGetArgMem(int32_t*, dst);
@@ -1175,6 +1478,14 @@ m3ApiRawFunction(wapi_floor_push) {
   int32_t v = 0;
   m3ApiReturn(floor_push_now(x, y, &v) ? (double)v : std::nan(""));
 }
+m3ApiRawFunction(wapi_ceiling_push) {   // (NaN for nil, as floor_push)
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, x);
+  m3ApiGetArg(double, y);
+  if (!wm_pay(runtime, kGameCallCost)) m3ApiTrap(wm_pay_trap(runtime));
+  int32_t v = 0;
+  m3ApiReturn(ceiling_push_now(x, y, &v) ? (double)v : std::nan(""));
+}
 m3ApiRawFunction(wapi_wall) {
   m3ApiReturnType(int32_t);
   m3ApiGetArg(double, x);
@@ -1192,5 +1503,16 @@ m3ApiRawFunction(wapi_stage_size) {
   if (!game_stage_size(&w, &h)) m3ApiReturn(0);
   memcpy(dst, &w, 8);
   memcpy(dst + 1, &h, 8);
+  m3ApiReturn(1);
+}
+// camera(f64* dst) -> i32 1 (x0, y0, x1, y1 written) / 0 (Dana's request 7b)
+m3ApiRawFunction(wapi_camera) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArgMem(double*, dst);
+  m3ApiCheckMem(dst, 32);
+  if (!wm_pay(runtime, kGetCost)) m3ApiTrap(wm_pay_trap(runtime));
+  double r[4];
+  if (!game_camera(r)) m3ApiReturn(0);
+  memcpy(dst, r, 32);
   m3ApiReturn(1);
 }

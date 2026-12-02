@@ -74,6 +74,9 @@ def main():
     check(bt.row_clashes([("a", [(1, 1, False)]), ("b", [(1, 1, False), (1, 2, False)]), ("c", [(1, 2, False)])]) ==
           {"b": "its skill row weapon 1 is also added by a"}, "a refused mod claims nothing")
     blocks()
+    compile_key()
+    pure_key()
+    shot_path_key()
     enemies()
     fields()
     shots()
@@ -96,6 +99,133 @@ BLOCK = {"api": 1, "scripts": [{"id": "rod", "lua": "files/behaviour/rod.lua"},
 FAMS = ("dojutsu", "wrexxial")
 
 
+def compile_key():
+    """A wasm script's "compile": "auto" | "never" (WASM_LOADTIME_COMPILE.md §13): never -> a nocompile line."""
+    sc = [{"id": "rod", "lua": "files/behaviour/rod.lua"},
+          {"id": "beam", "wasm": "files/behaviour/beam.wasm", "compile": "never"}]
+    b = bt.parse_block(dict(BLOCK, scripts=sc), set(FILES), FAMS)
+    check([s["compile"] for s in b["scripts"]] == ["auto", "never"], "compile: never kept, auto the default")
+    t = bt.manifest_text(1, bt.script_lines(b))
+    check(t == "api 1\nlua rod\nwasm beam\nnocompile beam\n", "compile never: a nocompile line after the scripts: %r" % t)
+    b2 = bt.parse_block(dict(BLOCK, scripts=[sc[0], dict(sc[1], compile="auto")]), set(FILES), FAMS)
+    check("nocompile" not in bt.manifest_text(1, bt.script_lines(b2)), "compile auto: no nocompile line")
+    t3 = bt.manifest_text(1, [("a", "wasm", "never"), ("b", "lua"), ("c", "wasm", "never")])
+    check(t3 == "api 1\nwasm a\nlua b\nwasm c\nnocompile a\nnocompile c\n", "two never scripts: %r" % t3)
+    for bad, what in (([dict(sc[0], compile="never"), sc[1]], "on a Lua script"),
+                      ([sc[0], dict(sc[1], compile="always")], "an unknown value"),
+                      ([sc[0], dict(sc[1], compile=False)], "not a string"),
+                      ([sc[0], dict(sc[1], compile=None)], "null")):
+        check(refused(bt.parse_block, dict(BLOCK, scripts=bad), set(FILES), FAMS), "compile refused: %s" % what)
+    for args in ((1, [("a", "lua", "never")]), (1, [("a", "wasm", "sometimes")])):
+        check(refused(bt.manifest_text, *args), "manifest_text refuses compile %r" % (args[1],))
+    # (16 never scripts with the longest ids, the most data files and rows: over 4096 bytes, refused at check time)
+    big = [("s%02d-" % i + "x" * 36, "wasm", "never") for i in range(16)]
+    check(refused(bt.manifest_text, 99999, big, ["d%02d-" % i + "y" * 36 for i in range(32)],
+                  [(11, 65535 - i, True) for i in range(64)], True), "16 long never scripts at every limit: refused")
+    check(len(bt.manifest_text(1, big)) <= bt.MANIFEST_MAX, "16 long never scripts alone fit")
+
+
+# work/behaviour_dev/wasm_test/purebad.c built (build_pure.cmd): exports ok (pure), imp (reaches hod.rand), grow
+PUREBAD = bytes.fromhex(
+    "0061736d010000000111036000017c60037c7f7f017c60017c017c020c0103686f640472616e640000030504010102010405"
+    "01700101010504010102020607017f014180280b071c04066d656d6f72790200026f6b000103696d7000020467726f770004"
+    "0a43040c0020002001b7a02002b7a00b190002402001450d0020001083808080000f0b20002002b7a00b0b00200010808080"
+    "8000a20b0e00200020014000b8a02002b7a00b0049046e616d65000d0c707572656261642e7761736d011f050008686f645f"
+    "72616e6401026f6b0203696d700303766961040467726f77071201000f5f5f737461636b5f706f696e74657200260970726f"
+    "647563657273010c70726f6365737365642d62790105636c616e670632302e312e38")
+
+
+def shot_path_key():
+    """A shot's "path" (WASM_LOADTIME_COMPILE.md 15.4): its option lines, and the pure function it names."""
+    files = dict(FILES, **{"files/behaviour/beam.wasm": PUREBAD})
+    pp = {"id": "pp", "script": "beam", "export": "ok", "kind": "shot_path"}
+    dmg = {"id": "dmg", "script": "beam", "export": "ok", "kind": "damage_formula"}
+    shot = {"id": "s1", "slot": "0x86000000", "think": "beside", "path": {"pure": "pp", "args": [2, -3.5, 0.25]}}
+    b = bt.parse_block(dict(BLOCK, pure=[pp, dmg], shots=[shot]), set(files), FAMS)
+    t = bt.manifest_text(1, bt.script_lines(b), enemies=b["enemies"], fields=True, pure=bt.pure_lines(b))
+    check("shot s1 86000000 beside\noption s1 path pp\noption s1 path_args 2,-3.5,0.25\n" in t, "shot path lines: %r" % t)
+    b = bt.parse_block(dict(BLOCK, pure=[pp], shots=[dict(shot, path={"pure": "pp"})]), set(files), FAMS)
+    t = bt.manifest_text(1, bt.script_lines(b), enemies=b["enemies"], fields=True, pure=bt.pure_lines(b))
+    check("option s1 path pp\n" in t and "path_args" not in t, "shot path without args: %r" % t)
+    for path, pure, what in (({"pure": "dmg"}, [pp, dmg], "a damage_formula"), ({"pure": "nosuch"}, [pp], "no such id"),
+                             ({"pure": "pp", "args": [1, 2]}, [pp], "two args"),
+                             ({"pure": "pp", "args": [1, 2, 2e9]}, [pp], "an arg past 1e9"),
+                             ({"pure": "pp", "args": [1, True, 3]}, [pp], "a bool arg"),
+                             ({"pure": "pp", "args": [1, float("nan"), 3]}, [pp], "a NaN arg"),
+                             ({"pure": "pp", "x": 1}, [pp], "an unknown key"), ("pp", [pp], "not a dict"),
+                             ({"pure": "Pp"}, [pp], "a bad id"),
+                             ({"pure": "pp", "args": [0.12345678901234, 0.12345678901234, 0.12345678901234]}, [pp],
+                              "args too long written out")):
+        check(refused(bt.parse_block, dict(BLOCK, pure=pure, shots=[dict(shot, path=path)]), set(files), FAMS),
+              "shot path refused: %s" % what)
+    check(refused(bt.parse_block, dict(BLOCK, pure=[pp], enemies=[dict(shot, id="e1", path={"pure": "pp"})]),
+                  set(files), FAMS), "an enemy has no path key")
+
+
+def pure_key():
+    """behaviour.pure (WASM_LOADTIME_COMPILE.md §14): pure lines, the kinds, the profile at check_files."""
+    files = dict(FILES, **{"files/behaviour/beam.wasm": PUREBAD})
+    one = {"id": "dmg", "script": "beam", "export": "ok", "kind": "damage_formula"}
+    b = bt.parse_block(dict(BLOCK, pure=[one, dict(one, id="d2", default=12.5), dict(one, id="d3", default=0)]),
+                       set(files), FAMS)
+    check([p["default"] for p in b["pure"]] == ["native", "12.5", "0"], "pure: defaults: %r" % b["pure"])
+    t = bt.manifest_text(1, bt.script_lines(b), pure=bt.pure_lines(b))
+    check(t == "api 1\nlua rod\nwasm beam\npure dmg beam damage_formula native ok\n"
+              "pure d2 beam damage_formula 12.5 ok\npure d3 beam damage_formula 0 ok\n", "pure lines: %r" % t)
+    bt.check_files(b, files)
+    check(True, "an export that reaches no import passes the profile")
+    for exp, says in (("imp", "reaches the import hod.rand"), ("grow", "memory.grow"), ("nosuch", "no function export")):
+        bb = bt.parse_block(dict(BLOCK, pure=[dict(one, export=exp)]), set(files), FAMS)
+        try:
+            bt.check_files(bb, files)
+            check(False, "pure: %s refused" % exp)
+        except bt.BehaviourError as e:
+            check(says in str(e) and str(e).startswith("behaviour.pure dmg: "), "pure %s: %s" % (exp, e))
+    for bad, what in (([dict(one, script="rod")], "a Lua script"), ([dict(one, script="nosuch")], "no script"),
+                      ([one, one], "id twice"),
+                      ([dict(one, kind="nosuch")], "an unknown kind"), ([dict(one, default=-1)], "out of range"),
+                      ([dict(one, default=float("nan"))], "NaN"), ([dict(one, default="12")], "a string number"),
+                      ([dict(one, default=True)], "a bool"), ([dict(one, export="9x")], "a bad export"),
+                      ([dict(one, export="a-b")], "a dash in the export"), ([dict(one, extra=1)], "an unknown key"),
+                      ([{"id": "dmg", "script": "beam", "kind": "damage_formula"}], "no export"),
+                      ([dict(one, id="p%d" % i) for i in range(9)], "nine"), ({"dmg": one}, "not a list")):
+        check(refused(bt.parse_block, dict(BLOCK, pure=bad), set(files), FAMS), "pure refused: %s" % what)
+    for args in ([("x", "beam", "damage_formula", "native", "ok")], [("dmg", "rod", "damage_formula", "native", "ok")],
+                 [("dmg", "beam", "damage_formula", "2e9", "ok")], [("dmg", "beam", "nosuch", "native", "ok")]):
+        check(refused(bt.manifest_text, 1, [("rod", "lua"), ("beam", "wasm")], pure=args) == (args[0][0] != "x"),
+              "manifest_text pure %r" % (args,))
+    # (review round 1, as test_bh_pure's: a first global from 0 is no stack pointer; frames over 64; a start function)
+    from hodlib import wasmpure
+
+    def mk(secs):
+        return bt.WASM_HEAD + b"".join(bytes([i, len(b)]) + bytes(b) for i, b in secs)
+    t0 = [1, 0x60, 3, 0x7C, 0x7F, 0x7F, 1, 0x7C]
+    cases = (
+        (mk([(1, t0), (3, [1, 0]), (5, [1, 1, 1, 1]), (6, [1, 0x7F, 1, 0x41, 0, 0x0B]), (7, [1, 1, 0x66, 0, 0]),
+             (10, [1, 11, 0, 0x23, 0, 0x41, 1, 0x6A, 0x24, 0, 0x20, 0, 0x0B])]), "global other than the stack pointer"),
+        (mk([(1, t0), (3, [1, 0]), (5, [1, 1, 1, 1]), (7, [1, 1, 0x66, 0, 0]), (10, [1, 6, 1, 70, 0x7F, 0x20, 0, 0x0B])]),
+         "more than 64"),
+        (mk([(1, [2, 0x60, 3, 0x7C, 0x7F, 0x7F, 1, 0x7C, 0x60, 0, 0]), (3, [2, 0, 1]), (5, [1, 1, 1, 1]),
+             (7, [1, 1, 0x66, 0, 0]), (8, [1]), (10, [2, 4, 0, 0x20, 0, 0x0B, 2, 0, 0x0B])]), "start function"),
+        (mk([(1, t0), (3, [1, 0]), (5, [1, 1, 1, 1]), (7, [2, 3, 0x66, 0, 0x78, 0, 0, 1, 0x66, 0, 0]),
+             (10, [1, 4, 0, 0x20, 0, 0x0B])]), "NUL"),
+        (mk([(1, t0), (3, [1, 0]), (5, [1, 1, 9, 9]), (7, [1, 1, 0x66, 0, 0]), (10, [1, 4, 0, 0x20, 0, 0x0B])]),
+         "over 8 pages"),
+        (mk([(1, t0), (3, [1, 0]), (5, [1, 1, 1, 1]), (6, [1, 0x7F, 1, 0x41, 0x80, 0x82, 0x04, 0x0B]),
+             (7, [1, 1, 0x66, 0, 0]), (10, [1, 4, 0, 0x20, 0, 0x0B])]), "past its initial memory"))
+    for raw, says in cases:
+        try:
+            wasmpure.pure_check(raw, "f", "damage_formula")
+            check(False, "pure_check refuses: %s" % says)
+        except wasmpure.PureError as e:
+            check(says in str(e), "pure_check refuses: %s (%s)" % (says, e))
+    # eight pure lines with the longest ids and exports beside 16 long scripts: the 4 KB limit still decides
+    big = [("s%02d-" % i + "x" * 36, "wasm") for i in range(16)]
+    pl = [("p%d-" % i + "y" * 37, big[0][0], "damage_formula", "native", "e" * 64) for i in range(8)]
+    t = bt.manifest_text(1, big, pure=pl)
+    check(len(t) <= bt.MANIFEST_MAX and t.count("\npure ") == 8, "eight long pure lines fit beside 16 long scripts")
+
+
 def blocks():
     import copy
     import json
@@ -103,8 +233,8 @@ def blocks():
     import tempfile
     from hodlib import hodmod
     b = bt.parse_block(BLOCK, set(FILES), FAMS)
-    check(b["scripts"] == [{"id": "rod", "kind": "lua", "file": "files/behaviour/rod.lua"},
-                           {"id": "beam", "kind": "wasm", "file": "files/behaviour/beam.wasm"}] and
+    check(b["scripts"] == [{"id": "rod", "kind": "lua", "file": "files/behaviour/rod.lua", "compile": "auto"},
+                           {"id": "beam", "kind": "wasm", "file": "files/behaviour/beam.wasm", "compile": "auto"}] and
           b["data"] == [{"name": "spells", "file": "files/behaviour/spells.json"}] and b["rows"] == [(5, 300, False)] and
           b["api"] == 1 and b["families"] == ["wrexxial"], "parse_block: %r" % b)
     bad = [("assets", {"textures": []}), ("api", 2), ("api", 0), ("api", True), ("scripts", []),

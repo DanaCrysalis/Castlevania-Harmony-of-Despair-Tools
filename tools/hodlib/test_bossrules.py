@@ -1,0 +1,167 @@
+"""Boss rules outside the game (hodlib/bossrules.py, MULTI_BOSS.md §5): placements' flags become rows, rows are cleaned
+as the loader cleans them, the kind file's text, installed packages are read for their rows, a level's build carries
+them and needs Enhanced Level Editor Features, its chapter carries them, the level check's rules, the pause map's
+extra boss rooms, and the HoD proxy's parser takes the loader's text (its source's row format). Nothing is installed.
+  .venv/Scripts/python.exe -I tools/hodlib/test_bossrules.py"""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+ROOT = os.path.dirname(TOOLS)
+sys.path.insert(0, TOOLS)
+from hodlib import bossrules, build_package, chapterpack, hodmod, version  # noqa: E402
+from hodlib.stage import StageDef  # noqa: E402
+
+out = []
+
+
+def ok(what, cond, detail=""):
+    out.append((what, bool(cond), detail))
+
+
+R = {"x": 8256, "y": 768, "name": "DLL_Ryukotsu"}
+D = {"x": 833, "y": 1624, "name": "DLL_FuDokugan"}
+
+# ---------------------------------------------------------------- rows from placements
+p = {"normal": {"enemies": [dict(R, boss_tag=True), dict(D, boss_tag=True, boss_need=True), {"x": 1, "y": 2, "name": "zomb"}],
+                "gimmicks": []},
+     "hard": {"enemies": [dict(D, boss_need=True), dict(R, boss_need=True)], "gimmicks": []}}
+rows = bossrules.project_rows(p)
+ok("flags become rows: the same in both layers is for both, the others carry their layer",
+   rows == [dict(R, kind="tag", layer="normal"), dict(D, kind="tag", layer="normal"), dict(D, kind="need"),
+            dict(R, kind="need", layer="hard")], rows)
+ok("Hard with no placements plays Normal's: rows for both",
+   bossrules.project_rows({"normal": {"enemies": [dict(D, boss_need=True)]}}) == [dict(D, kind="need")])
+ok("an enemy made from scratch matches by position",
+   bossrules.project_rows({"normal": {"enemies": [{"x": 5, "y": 6, "name": "@my_boss", "boss_need": True}]}}) ==
+   [{"kind": "need", "x": 5, "y": 6, "name": "*"}])
+ok("no flags: no rows", bossrules.project_rows({"normal": {"enemies": [R]}}) == [] and bossrules.project_rows(None) == [])
+ok("only true counts", bossrules.project_rows({"normal": {"enemies": [dict(R, boss_tag=1, boss_need="yes")]}}) == [])
+bad = [{"kind": "tag", "x": -1, "y": 0, "name": "a"}, {"kind": "x", "x": 1, "y": 1, "name": "a"},
+       {"kind": "need", "x": 1, "y": 1, "name": "has space"}, {"kind": "need", "x": 1, "y": 70000, "name": "a"},
+       {"kind": "need", "x": True, "y": 1, "name": "a"}, {"kind": "need", "x": 1, "y": 1, "name": "x" * 17}, {"kind": "need", "x": 1, "y": 1, "name": "a", "layer": "easy"},
+       "junk"]
+ok("bad rows are left out", bossrules.clean_rows(bad) == [] and bossrules.clean_rows("junk") == [])
+ok("at most 256 rows", len(bossrules.clean_rows([{"kind": "need", "x": i, "y": 0, "name": "a"} for i in range(300)])) == 256)
+
+# ---------------------------------------------------------------- the kind file
+t = bossrules.text({"stage31_99": rows, "stage05_00": [dict(D, kind="need")]})
+ok("the kind file's text", t == "kinds 1\nneed stage05_00 833 1624 DLL_FuDokugan\ntag:n stage31_99 8256 768 DLL_Ryukotsu\n"
+   "tag:n stage31_99 833 1624 DLL_FuDokugan\nneed stage31_99 833 1624 DLL_FuDokugan\nneed:h stage31_99 8256 768 DLL_Ryukotsu\n", t)
+ok("no rows: no file", bossrules.text({}) == "" and bossrules.text({"s": []}) == "")
+src = open(os.path.join(TOOLS, "hodproxy", "bossrules.h"), encoding="utf-8").read()
+ok("the proxy reads the same row format", '"%7s %39s %u %u %23s %n"' in src and '":h"' in src and 'strcmp(r.name, "*")' in src and '"kinds 1"' in src and
+   "boss_rules.txt" in src and bossrules.FILE == "boss_rules.txt")
+fsrc = open(os.path.join(TOOLS, "hodproxy", "features.h"), encoding="utf-8").read()
+ok("its hub rows are named boss-rules", fsrc.count('{"boss-rules", ') == 3 and bossrules.HUB_ID == "boss-rules" and
+   hodmod.FEATURES.get("boss-rules") == hodmod.HUB_VAR and "boss-rules" in hodmod.ENGINE_FEATURES)
+
+
+# the proxy's spawn_y (bossrules.h) in Python: the stage placer's y (low 14 bits, bit 0x2000 the sign)
+def spawn_y(y):
+    v = y & 0x3FFF
+    if y & 0x2000:
+        v |= 0xC000
+    return v - 0x10000 if v & 0x8000 else v
+
+
+ok("the placer's y: the gate bits are not the position", spawn_y(0x4000 | 768) == 768 and spawn_y(0x8000 | 20) == 20 and
+   spawn_y(0x3FF0) == -16)
+
+# ---------------------------------------------------------------- the level check's rules
+ok("a gated flagged placement and no boss chest: two lines",
+   len(bossrules.problems({"normal": {"enemies": [dict(D, y=0x4000 | 5, boss_need=True)], "gimmicks": []}})) == 2)
+chest = {"x": 0, "y": 0, "name": "treasureBox", "params": "0000000400000000"}
+ok("with a boss chest and no gate: none", bossrules.problems({"normal": {"enemies": [dict(D, boss_need=True)], "gimmicks": [chest]}}) == [])
+ok("tags only: no chest needed", bossrules.problems({"normal": {"enemies": [dict(D, boss_tag=True)], "gimmicks": []}}) == [])
+G = lambda y, **f: {"normal": {"enemies": [dict(D, y=y, **f)], "gimmicks": [chest]}}
+ok("must be beaten, co-op only or solo only: an error each",
+   len(bossrules.gated_needs(G(0x4000 | 5, boss_need=True))) == 1 and len(bossrules.gated_needs(G(0x8000 | 5, boss_need=True))) == 1
+   and "only in co-op" in bossrules.gated_needs(G(0x4000 | 5, boss_need=True))[0])
+ok("both gate bits (always) or a tag only: no error",
+   bossrules.gated_needs(G(0xC000 | 5, boss_need=True)) == [] and bossrules.gated_needs(G(0x4000 | 5, boss_tag=True)) == []
+   and bossrules.problems(G(0x4000 | 5, boss_tag=True)) == [])
+
+# ---------------------------------------------------------------- installed packages
+tmp = tempfile.mkdtemp()
+try:
+    def pkg(folder, stage, n, meta_name, meta):
+        d = os.path.join(tmp, folder, "data", "stage")
+        os.makedirs(d)
+        sd = StageDef(stage, stage.replace("stage", "map"), 1, 0, 0, 0, 0, 0, "BGM_1_1", "")
+        open(os.path.join(d, "stage%02d_def.dat" % n), "wb").write(sd.serialize())
+        json.dump(meta, open(os.path.join(tmp, folder, meta_name), "w"))
+    pkg("HoDMod_05", "stage05_00", 5, "mod.json", {"boss_rules": [dict(D, kind="need")]})
+    pkg("HoDMod_06", "stage06_00", 6, "mod.json", {"boss_rules": "junk"})
+    pkg("HoDEditor_31", "stage31_99", 31, "editor_project.json", p)
+    pkg("HoDMod_08.abc.old", "stage08_00", 8, "mod.json", {"boss_rules": [dict(D, kind="need")]})
+    os.makedirs(os.path.join(tmp, "HoDMod_09"))
+    open(os.path.join(tmp, "HoDMod_09", "mod.json"), "w").write("{broken")
+    got = bossrules.rows_from_content(tmp)
+    ok("installed packages' rows by stage", got == {"stage05_00": [dict(D, kind="need")], "stage31_99": rows}, got)
+    ok("no folder: none", bossrules.rows_from_content(os.path.join(tmp, "nope")) == {} and bossrules.rows_from_content(None) == {})
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+mls = open(os.path.join(TOOLS, "modloader", "modloader.py"), encoding="utf-8").read()
+ok("Start writes the kind file and names the hub row",
+   "bossrules.text(boss_rows)" in mls and "boss_rows[s] = rows" in mls and 'plan["feats"][bossrules.HUB_ID]' in mls)
+
+# ---------------------------------------------------------------- the pause map's extra boss rooms
+ok("extra boss rooms: ids 1-255, each once", build_package.more_boss_rooms("3, 5,5 x 300 0") == [3, 5] and
+   build_package.more_boss_rooms([2, "4", None]) == [2, 4] and build_package.more_boss_rooms(None) == [])
+hit = np.zeros(20 * 10, np.uint16)
+hit[:100] = 1 << 8
+hit[100:] = 2 << 8
+img, marker, boxes, _ = build_package.minimap_image(hit, 20, 10, 1, [2])
+im = np.asarray(img)
+cx = lambda r: ((boxes[r][0] + boxes[r][2]) // 2, (boxes[r][1] + boxes[r][3]) // 2)
+ok("both rooms red, the marker on the boss room", tuple(im[cx(1)[1], cx(1)[0]]) == (170, 50, 40) and
+   tuple(im[cx(2)[1], cx(2)[0]]) == (170, 50, 40) and
+   abs(marker[0] - cx(1)[0]) <= 1 and abs(marker[1] - cx(1)[1]) <= 1, (marker, boxes))
+
+# ---------------------------------------------------------------- a level's build and its chapter
+scratch = tempfile.mkdtemp(prefix="bossrules_")
+try:
+    lvl = json.load(open(os.path.join(ROOT, "projects", "suite_ch1.json"), encoding="utf-8"))
+    lvl.update(package=31, chapter=31, stage="stage31_99", name="zz_bossrules_test", id="zzbossrules")
+    en = lvl["normal"]["enemies"]
+    assert en, "suite_ch1 has enemies"
+    lvl["normal"]["enemies"] = [dict(en[0], boss_tag=True, boss_need=True)] + en[1:]
+    lay = {"layer": "normal"} if lvl.get("hard") else {}
+    want = [dict({"kind": "tag", "x": en[0]["x"], "y": en[0]["y"], "name": en[0]["name"]}, **lay),
+            dict({"kind": "need", "x": en[0]["x"], "y": en[0]["y"], "name": en[0]["name"]}, **lay)]
+    r = build_package.build(lvl, install=False, out_dir=os.path.join(scratch, "a"))
+    ok("a level with flags: the package needs Enhanced Level Editor Features and carries the rows",
+       "collision-shapes" in r.get("needs_hodmods") and r.get("boss_rules") == want, (r.get("needs_hodmods"), r.get("boss_rules")))
+    lvl0 = json.load(open(os.path.join(ROOT, "projects", "suite_ch1.json"), encoding="utf-8"))
+    lvl0.update(package=31, chapter=31, stage="stage31_99", name="zz_bossrules_test", id="zzbossrules")
+    r0 = build_package.build(lvl0, install=False, out_dir=os.path.join(scratch, "b"))
+    ok("none: no rows", r0.get("boss_rules") == [])
+    hdr = os.path.join(r["path"], r["content_id"] + ".header")
+    man = {"title": "zz", "titles": {}, "author": "", "preferred_chapter": 0, "package": 31, "stage": r["stage"],
+           "map": r["stage"].replace("stage", "map", 1), "music": [], "editor_id": "zzbossrules", "music_packs": [],
+           "needs_hodmods": r["needs_hodmods"], "boss_rules": r["boss_rules"],
+           "made_with": version.made_with(version.EDITOR, level_format=8)}
+    pk = os.path.join(scratch, "t" + chapterpack.EXT)
+    chapterpack.export_package(r["path"], hdr, pk, man)
+    info = chapterpack.read_manifest(pk)
+    ok("its .hodchapter carries the rows and needs the mod", info["boss_rules"] == want and
+       "collision-shapes" in info["needs_hodmods"], (info["boss_rules"], info["needs_hodmods"]))
+    chapterpack.export_package(r["path"], hdr, pk, dict(man, boss_rules="junk"))
+    info = chapterpack.read_manifest(pk)
+    ok("junk rows are none", info["boss_rules"] == [], info["boss_rules"])
+finally:
+    shutil.rmtree(scratch, ignore_errors=True)
+
+bad = [o for o in out if not o[1]]
+for what, good, detail in out:
+    print("%s  %s%s" % ("ok  " if good else "FAIL", what, ("  (%s)" % (detail,)) if detail and not good else ""))
+print("%d/%d" % (len(out) - len(bad), len(out)))
+sys.exit(1 if bad else 0)

@@ -5,7 +5,7 @@
   options: --timeout SECONDS (per suite, default 180)   --list   --no-py (skip the Python suites)
 
 It starts the Level Editor server on a free port and headless Edge (CDP), loads a fresh page for each suite
-("/" for most, "/music", "/hodmods?mod=nathan" for those), evaluates the suite file and reads its own result (a list of
+("/" for most, "/music", "/hodmods?mod=collision-shapes" for those), evaluates the suite file and reads its own result (a list of
 [name, ok, detail], the "name: n/m passed" text, or {passed, failed, failures}). Two Python suites run too:
 tests/musicpacks_api.py (against the editor server) and hodlib/test_modview_page.py (starts the Mod Loader itself;
 that one also checks the HoD Mods page on the Mod Loader's server). Suites that need the player's game files
@@ -35,10 +35,11 @@ PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 if not os.path.isfile(PY):
     PY = sys.executable
 
-PAGES = {"musictab": "/music", "hodmods": "/hodmods?mod=nathan"}
+PAGES = {"musictab": "/music", "hodmods": "/hodmods?mod=collision-shapes"}
 # suites that don't open suite_ch1 but still read the player's game files
 NEEDS_GAME = {"enemylib", "customenemies", "catacombs", "clonekit", "previewgame"}
-SKIP_ALWAYS = {"testlevel": "helper: makes projects/suite_ch1.json; every level suite runs it first"}
+SKIP_ALWAYS = {"testlevel": "helper: makes projects/suite_ch1.json; every level suite runs it first",
+               "charviewer": "a Mod Loader page: py:test_charviewer_page runs it"}
 
 
 def free_port():
@@ -250,7 +251,7 @@ def main():
             words.append(a.lower())
         i += 1
     names = sorted(f[:-3] for f in os.listdir(TESTS) if f.endswith(".js"))
-    pys = [] if no_py else [("py:musicpacks_api", None), ("py:test_modview_page", None)]
+    pys = [] if no_py else [("py:musicpacks_api", None), ("py:test_modview_page", None), ("py:test_charviewer_page", None)]
     pick = lambda n: not words or any(w in n.lower() for w in words)  # noqa: E731
     names = [n for n in names if pick(n)]
     pys = [p for p in pys if pick(p[0])]
@@ -316,6 +317,8 @@ def main():
                     print("SKIP     %-22s needs the example music pack" % label)
                     continue
                 res = run_py([os.path.join(TESTS, "musicpacks_api.py"), str(ep)], timeout)
+            elif label == "py:test_charviewer_page":
+                res = run_py([os.path.join(HERE, "modloader", "test_charviewer_page.py")], timeout)
             else:
                 res = run_py([os.path.join(HERE, "hodlib", "test_modview_page.py")], timeout)
             results.append((label,) + res)

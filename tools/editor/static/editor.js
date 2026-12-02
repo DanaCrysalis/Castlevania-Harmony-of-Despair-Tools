@@ -502,6 +502,14 @@ function sanitizeProject(json) {
   if (json.uuid !== undefined && !uuidOf(json.uuid)) { json._uuid_damaged = true; delete json.uuid; }
   else if (json.uuid !== undefined) json.uuid = uuidOf(json.uuid);
   const ff = refOf(json.forked_from); if (ff) json.forked_from = ff; else delete json.forked_from;
+  if (json.music_zones !== undefined) {   // (music zones: tools/hodlib/musiczones.py clean_zones; a bad one is left out)
+    const raw = Array.isArray(json.music_zones) ? json.music_zones : [];
+    const zs = raw.filter((z) => z && typeof z === 'object' && ['x', 'y', 'w', 'h'].every((k) => Number.isInteger(z[k])) &&
+      z.x >= 0 && z.y >= 0 && z.w > 0 && z.h > 0 && z.x + z.w <= 0x4000 && z.y + z.h <= 0x4000 &&
+      typeof z.cue === 'string' && /^[A-Za-z0-9_]{1,31}$/.test(z.cue)).slice(0, 64).map((z) => ({ x: z.x, y: z.y, w: z.w, h: z.h, cue: z.cue }));
+    dropped += raw.length - zs.length;
+    if (zs.length) json.music_zones = zs; else delete json.music_zones;
+  }
   if (Array.isArray(json.same_level_as)) json.same_level_as = [...new Set(json.same_level_as.filter((n) => typeof n === 'string' && n).map((n) => n.slice(0, 64).toLowerCase()))].slice(0, 16);
   else delete json.same_level_as;
   if (json.collision_ext !== true) delete json.collision_ext;   // (Extended collision: on, or not there)
@@ -578,6 +586,7 @@ function sanitizeProject(json) {
         o.own = { name: String(c.own.name), image_base: String(c.own.image_base) };
         const sh = ceOwnShots(c.own.shots);   // (its own projectiles' names: hodlib/scratch/ownkind.clean checks them again)
         if (sh) o.own.shots = sh;
+        if (c.own.boss === true) o.own.boss = true;   // (a boss: built into its module; ownkind.stage checks the build)
         delete o.gravity;
         if (c.ai && typeof c.ai === 'object' && c.ai.mode === 'replace') {
           try { const t = JSON.stringify(c.ai); if (t.length < 200000) o.ai = JSON.parse(t); } catch (e) { /* dropped */ }
@@ -696,6 +705,7 @@ async function openProject(json, file = null) {   // file: {name, id} of the sav
   loadFar();
   fillLevelTab(); renderScript(); showProps(); fit();
   if (S.layer === 'rooms') renderRoomList();
+  S.mzSel = null; renderZoneList();
   ceAfterChange();
   const others = S.compatNotes.filter((n) => !n.spawnerX), spx = S.compatNotes.length > others.length;
   const older = others.length ? ` — ${others.some((n) => n.sev === 'warn') || spx ? '⚠ ' : ''}saved by ${(json.format | 0) > levelFormat() ? 'a newer' : 'an older'} editor: Check level lists what changed`
@@ -800,8 +810,9 @@ async function loadFar() {
 }
 
 // ---------------------------------------------------------------- undo
-const SETTINGS = ['name', 'title', 'titles', 'package', 'chapter', 'stage', 'far', 'far_image', 'far_fit', 'bgm', 'bgm_boss', 'area', 'flag34', 'boss_room',
-                  'custom_enemies', 'enemy_art', 'chest_pools', 'own_walls', 'collision_ext', 'collision_shapes', 'custom_time_limit', 'time_limit_minutes'];
+const SETTINGS = ['name', 'title', 'titles', 'package', 'chapter', 'stage', 'far', 'far_image', 'far_fit', 'bgm', 'bgm_boss', 'area', 'flag34', 'boss_room', 'boss_rooms_more',
+                  'custom_enemies', 'enemy_art', 'chest_pools', 'own_walls', 'collision_ext', 'collision_shapes', 'custom_time_limit', 'time_limit_minutes',
+                  'music_zones'];
 // The Survival layer in an undo step: both blocks as JSON, or null without a layer.
 function survivalOf(p) { return p.survival ? JSON.stringify({ survival: p.survival, survival_hard: p.survival_hard }) : null; }
 function setSurvival(p, js) {
@@ -848,6 +859,7 @@ function restore(from, to) {
   if (S.area) { S.area = null; renderAreaBar(); }   // the level may have changed size
   fillLevelTab(); loadFar(); renderScript(); showProps(); collExtFollow(); draw();
   if (S.layer === 'rooms') renderRoomList();
+  renderZoneList();
   ceAfterChange();
   if ($('dlg-pools').open) cpRender();
 }
@@ -1017,6 +1029,7 @@ function drawNow() {
   drawCameraBands(ctx, z, W, H);
   drawReach(ctx, z);
   drawCompare(ctx, z);
+  drawZones(ctx, z);
   drawEntities(ctx, z);
   drawGimmickGuides(ctx, z);
   drawPrefabInstances(ctx, z);
@@ -2014,6 +2027,7 @@ view.addEventListener('mousedown', (e) => {
     return;
   }
   if (S.tool === 'slope') { slopeClick(pt, e.detail); return; }
+  if (S.tool === 'zone') { zoneDown(pt, e); return; }
   if (S.tool === 'area') {
     const ax = Math.max(0, Math.min(S.project.width - 1, cx)), ay = Math.max(0, Math.min(S.project.height - 1, cy));
     S.area = { x0: ax, y0: ay, x1: ax, y1: ay };
@@ -2052,6 +2066,7 @@ view.addEventListener('mousedown', (e) => {
       const px = Math.min(S.project.width * CELL - 1, Math.round(pt.x));
       const py = snapY('enemy', t.name, px, Math.min(S.project.height * CELL - 1, Math.round(pt.y)), e.altKey);   // feet on the floor (Alt: as clicked)
       Object.assign(t, { x: (px << 1) | (t.x & 1), y: py });   // keeps the template's facing
+      if (fixedBossForm(customOf(t.name))) { t.boss_tag = true; t.boss_need = true; }   // (the trio's boss rule: each one must be beaten)
       pl.enemies.push(t); S.sel = { kind: 'enemy', i: pl.enemies.length - 1 };
     } else {
       delete t.stage;
@@ -2135,6 +2150,8 @@ window.addEventListener('mousemove', (e) => {
   if (drag && drag.pan) {
     const d = window.devicePixelRatio || 1;
     S.ox = drag.ox - (e.clientX - drag.sx) * d / S.zoom; S.oy = drag.oy - (e.clientY - drag.sy) * d / S.zoom;
+  } else if (drag && drag.zone) {
+    zoneDrag(pt);
   } else if (drag && drag.area && S.area) {
     S.area.x1 = Math.max(0, Math.min(S.project.width - 1, cx)); S.area.y1 = Math.max(0, Math.min(S.project.height - 1, cy));
     renderAreaBar();
@@ -2226,6 +2243,7 @@ window.addEventListener('mouseup', (e) => {
   if (drag && drag.box && S.project) finishBox(drag.box);
   if (drag && (drag.paint || drag.rect)) { S.roomsDirty = true; if (S.layer === 'rooms') renderRoomList(); }
   if (drag && drag.tpmove) S.tpEdits = null;   // pieces it was dropped onto are loose tiles now
+  if (drag && drag.zone) renderZoneList();
   drag = null;
   draw();
 });
@@ -3182,6 +3200,7 @@ function ceModTitle(base) { const id = ceModId(base), m = ((S.index && S.index.g
 // A custom enemy's own boss setting (the Enemy Maker's "Counts as the stage's boss"): a clone's clone.boss, a base-game
 // copy's boss; undefined = as its base.
 function ceBossSet(c) {
+  if (c && c.own) return c.own.boss === true;   // (made from scratch: a boss only when set)
   const v = c ? (c.clone ? c.clone.boss : c.boss) : undefined;
   return typeof v === 'boolean' ? v : undefined;
 }
@@ -3342,13 +3361,15 @@ function ceOpen(id) {
   $('ce-base-now').innerHTML = opts;
   const lim = ceLimits();
   $('ce-limits').textContent = `Up to ${lim.per_level} per level, ${lim.per_base} made from the same enemy. They need the DLC they come from, ` +
-    `and the level goes into package ${lim.packages.slice().sort((a, b) => a - b).join(', ')} when installed (the mod loader picks one). ` +
+    `and the level goes into package ${lim.packages_text || lim.packages.slice().sort((a, b) => a - b).join(', ')} when installed (the mod loader picks one, ` +
+    `${(lim.packages || []).filter((n) => n <= (lim.kill_count_packages || 20)).sort((a, b) => b - a).join(', ')} first; above ${lim.kill_count_packages || 20}, the Monster Compendium always lists them as never defeated, without a name or kill count). ` +
     `Base-game ones keep their original look and need the HoD proxy (dxgi.dll), which the editor and the Mod Loader put next to the game.`;
   CE.sel = id || CE.sel;
   if (!ceCur()) CE.sel = ceList().length ? ceList()[0].id : null;
   ceRenderList(); ceRenderForm();
   ceLoadLib();
   ceMiniRender();
+  ceFixedRender();
   if (!$('dlg-enemies').open) $('dlg-enemies').showModal();
   cancelAnimationFrame(CE.raf); CE.t0 = performance.now(); CE.raf = requestAnimationFrame(cePreviewLoop);
 }
@@ -3439,24 +3460,76 @@ $('ce-mini-add').onclick = async () => {
       else n.clone = Object.assign({}, n.clone, { boss: false });
       e = (await api('/api/enemylib/save', { method: 'POST', body: JSON.stringify({ enemy: n }) })).enemy;
     }
-    if (!bg && (!(e.modules || []).length || (e.modules_old_engine || []).length)) {
-      await api('/api/enemylib/build', { method: 'POST', body: JSON.stringify({ id: e.id }) });
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 1500));
-        const st = await fetch('/api/enemylib/build_status', { cache: 'no-store' }).then((r) => r.json());
-        status(`Building ${e.name}'s module… ${st.seconds} s`);
-        if (st.running) continue;
-        if (st.error || !(st.result && st.result.built && st.result.built.length)) {
-          const sk = Object.entries((st.result && st.result.skipped) || {}).map(([p, w]) => p + ': ' + w).join('; ');
-          throw new Error(`its module was not built (${st.error || sk || 'no recomp can build here'}): see the Enemy Maker's Build modules`);
-        }
-        break;
-      }
-    }
-    await ceLoadLib();
-    if (!ceList().some((c) => (bg ? ceLibIs(c, e) : c.clone && c.clone.name === e.clone.name))) { $('ce-lib').value = e.id; $('ce-lib-add').click(); }
-    else status(`${e.name} is in this level already: place it from "Your enemies"`);
+    await ceBuildAdd(e, bg);
   } catch (err) { status('Mini-boss: ' + err.message, true); } finally { btn.disabled = false; }
+};
+// A library enemy into this level: its module built first when it is a clone without a current one (the Mini-boss and
+// Fixed Clone lists' "Make and add")
+async function ceBuildAdd(e, bg) {
+  if (!bg && (!(e.modules || []).length || (e.modules_old_engine || []).length)) {
+    await api('/api/enemylib/build', { method: 'POST', body: JSON.stringify({ id: e.id }) });
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const st = await fetch('/api/enemylib/build_status', { cache: 'no-store' }).then((r) => r.json());
+      status(`Building ${e.name}'s module… ${st.seconds} s`);
+      if (st.running) continue;
+      if (st.error || !(st.result && st.result.built && st.result.built.length)) {
+        const sk = Object.entries((st.result && st.result.skipped) || {}).map(([p, w]) => p + ': ' + w).join('; ');
+        throw new Error(`its module was not built (${st.error || sk || 'no recomp can build here'}): see the Enemy Maker's Build modules`);
+      }
+      break;
+    }
+  }
+  await ceLoadLib();
+  if (!ceList().some((c) => (bg ? ceLibIs(c, e) : c.clone && c.clone.name === e.clone.name))) { $('ce-lib').value = e.id; $('ce-lib-add').click(); }
+  else status(`${e.name} is in this level already: place it from "Your enemies"`);
+}
+// Fixed Clones: Oxocutioner, Chimyriad and Decapiclops for any stage. The stock ones (and their variants) wait forever
+// for their partners at the Fuma stage's own points; a clone runs its own AI with the engine's partner link
+// (docs/research/ai_copies/FUMA_TRIO_LINK.md): alone, or with the other trio clones of the level. Boss form: the
+// clone's "Counts as the stage's boss" on; each placement of it gets "Target tag" and "Must be beaten" (boss_tag /
+// boss_need, the proxy's boss rules), so the stage clears when the last of them is beaten, in any order.
+const FIXED_TAG = 'Fixed Clone';
+const FIXED_DESC = 'Use this one outside the Fuma stage: the original and its variants wait there forever for partners and never act.';
+function fixedName(base, boss) { return `${enemyName(base) || base} (${FIXED_TAG}${boss ? '' : ', mini-boss'})`; }
+function fixedBossForm(c) {   // a level custom enemy that is a trio Fixed Clone in boss form
+  return !!(c && FUMA_TRIO.includes(c.base) && c.clone && c.clone.boss === true && String(c.name || '').includes(`(${FIXED_TAG}`));
+}
+function ceFixedRender() {
+  const sel = $('ce-fixed'), was = sel.value;
+  const ins = new Set(((S.index && S.index.custom_enemy_bases) || []).filter((b) => b.installed !== false).map((b) => b.name));
+  const off = (b) => ins.size && !ins.has(b);
+  sel.innerHTML = FUMA_TRIO.flatMap((b) => [true, false].map((boss) => `<option value="${esc(b)}:${boss ? 'boss' : 'mini'}"${off(b) ? ' disabled' : ''}>` +
+    `${esc(fixedName(b, boss))}${off(b) ? ' (needs Legend of Fuma)' : ''}</option>`)).join('');
+  if (was && [...sel.options].some((o) => o.value === was && !o.disabled)) sel.value = was;
+  const boss = sel.value.endsWith(':boss');
+  $('ce-fixed-note').textContent = 'Use these outside the Fuma stage: the originals (and custom variants of them) wait forever for their partner ' +
+    'bosses at the Fuma stage\'s own positions, so they never act. A Fixed Clone waits for a player in its room and needs no partners; with ' +
+    'other Fixed Clones of the trio in the level it fights alongside them and absorbs a beaten partner\'s head (souls, pillars, the sweep). ' +
+    (boss ? 'Boss form: boss music when a player enters its room. Each one you place gets "Target tag" and "Must be beaten", so the stage ' +
+      'clears when the last of them is beaten, in any order (needs Enhanced Level Editor Features; mini-bosses do not count).' : 'Mini-boss form: fights the same, takes no boss slot, and never clears the stage.') +
+    ' Its module is built on this PC (clone building, as in the Enemy Maker).';
+}
+$('ce-fixed').onchange = () => ceFixedRender();
+$('ce-fixed-add').onclick = async () => {
+  const [base, form] = $('ce-fixed').value.split(':'), btn = $('ce-fixed-add'), boss = form === 'boss';
+  if (!FUMA_TRIO.includes(base)) return;
+  btn.disabled = true;
+  try {
+    await ceLoadLib();
+    // (a saved clone keeps "boss" only when unlike its base, and the trio are not bosses: no "boss" is the mini-boss form)
+    const isFixed = (x) => !x.error && x.base === base && x.kind === 'clone' && x.clone && (x.clone.boss === true) === boss && String(x.name || '').includes(`(${FIXED_TAG}`);
+    let e = ((CE.lib && CE.lib.enemies) || []).find(isFixed);
+    if (!e) {
+      status(`Making ${fixedName(base, boss)} in your enemy library…`);
+      const n = (await api('/api/enemylib/new', { method: 'POST', body: JSON.stringify({ base, kind: 'clone' }) })).enemy;
+      n.name = fixedName(base, boss).slice(0, 40);
+      n.desc = FIXED_DESC;
+      n.clone = Object.assign({}, n.clone, { boss });
+      e = (await api('/api/enemylib/save', { method: 'POST', body: JSON.stringify({ enemy: n }) })).enemy;
+    }
+    await ceBuildAdd(e, false);
+  } catch (err) { status('Fixed Clone: ' + err.message, true); } finally { btn.disabled = false; }
 };
 function ceLibOf(c) { return c && c.library && CE.lib ? (CE.lib.enemies || []).find((e) => ceLibIs(c, e) && !e.error) || null : null; }
 // A level enemy linked to this library enemy: by uuid (what it is) when both have one, else by its id (links from before uuids).
@@ -3480,6 +3553,7 @@ function ceFromLib(e, keep) {
     c.own = { name: e.own.name, image_base: e.own.image_base };
     const sh = ceOwnShots(e.own.shots);   // (its own projectiles' names, as enemylib._own_entry: its AI may shoot them)
     if (sh) c.own.shots = sh;
+    if (e.own.boss === true) c.own.boss = true;   // (a boss, as enemylib._own_entry)
     const think = ((e.own || {}).move || {}).think;
     if (think === 'ai' && e.ai && e.ai.mode === 'replace' && !e.ai_error) c.ai = JSON.parse(JSON.stringify(e.ai));
     else if (think === 'ai' && e.ai_error && keep && keep.ai) c.ai = JSON.parse(JSON.stringify(keep.ai));
@@ -3794,7 +3868,7 @@ function ceAfterChange() {
 function ceCheck(p) {
   const out = [], add = (sev, msg) => out.push({ sev, msg }), lim = ceLimits(), list = p.custom_enemies || [];
   if (!list.length) return out;
-  const pk = lim.packages.slice().sort((a, b) => a - b).join(', ');
+  const pk = lim.packages_text || lim.packages.slice().sort((a, b) => a - b).join(', ');
   if (list.length > lim.per_level) add('error', `The level has ${list.length} custom enemies: a level's package holds ${lim.per_level}`);
   const per = {};
   for (const c of list) {
@@ -4446,6 +4520,7 @@ function fillLevelTab() {
   $('l-forked').textContent = p.forked_from ? `copy of ${p.forked_from.name || p.forked_from.uuid.slice(0, 8)}` : '';
   $('l-forked').title = p.forked_from ? `Made as a copy of the level ${p.forked_from.uuid}` : '';
   $('l-area').value = p.area; $('l-boss').value = p.boss_room;
+  $('l-boss-more').value = (p.boss_rooms_more || []).join(', ');
   $('l-w').value = p.width; $('l-h').value = p.height; $('l-far-fit').value = p.far_fit === 'cover' ? 'cover' : 'tile';
   fillStrength();
   $('l-collext').checked = !!p.collision_ext;
@@ -4494,6 +4569,8 @@ function applyLevel() {
   p.far = $('l-far').value; p.far_image = $('l-far-image').value ? 'projects/assets/' + $('l-far-image').value : '';
   p.far_fit = $('l-far-fit').value;
   p.area = +$('l-area').value; p.boss_room = +$('l-boss').value;
+  p.boss_rooms_more = [...new Set(($('l-boss-more').value.match(/\d+/g) || []).map(Number).filter((r) => r >= 1 && r <= 255))].slice(0, 32);
+  if (!p.boss_rooms_more.length) delete p.boss_rooms_more;
   loadFar(); updateLevelInfo();
   status('Level settings applied');
 }
@@ -4880,6 +4957,16 @@ function resizeLevel() {
       g.params = shiftItemPositions(g, ox, oy, true, true);
     });
   }
+  // Music zones (stage pixels, whole cells) move too; a shrink clips them to the level and drops any left with no area.
+  let zonesLost = 0;
+  if (mzZones().length) {
+    const SW = W * CELL, SH = H * CELL, kept = [];
+    for (const z of mzZones()) {
+      const x0 = Math.max(0, z.x + ox), y0 = Math.max(0, z.y + oy), x1 = Math.min(SW, z.x + z.w + ox), y1 = Math.min(SH, z.y + z.h + oy);
+      if (x1 > x0 && y1 > y0) kept.push(Object.assign({}, z, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })); else zonesLost++;
+    }
+    mzSet(kept); S.mzSel = null; renderZoneList(); updateCounts();
+  }
   let bossLost = false;   // a shrink may cut the boss room away
   if (p.boss_room && !p.hit.some((v) => (v >> 8) === p.boss_room)) { p.boss_room = 0; bossLost = true; }
   S.chunks.clear(); S.roomsDirty = true; updateLevelInfo(); renderScript(); showProps(); fit(); draw();
@@ -4887,7 +4974,8 @@ function resizeLevel() {
   const where = ['top left', 'top', 'top right', 'left', 'middle', 'right', 'bottom left', 'bottom', 'bottom right'][S.resizeAnchor];
   status(`Level size ${W}×${H}, the level kept in the ${where}` + (raised ? ` (levels are at least ${MIN_W}×${MIN_H} cells: the game's view)` : '') +
          (pulled ? `. ${pulled} object positions were past the new edges and now sit on them` : '') +
-         (bossLost ? '. The boss room was cut away: pick a new one in the pause map' : ''), !!(pulled || bossLost));
+         (zonesLost ? `. ${zonesLost} music zone${zonesLost > 1 ? 's were' : ' was'} cut away` : '') +
+         (bossLost ? '. The boss room was cut away: pick a new one in the pause map' : ''), !!(pulled || zonesLost || bossLost));
 }
 function autoRooms() {
   if (!S.project) return;
@@ -5024,6 +5112,9 @@ const BOSS_NEEDS = {
   DLL_FcDracula: 'R. The Count: measures his room by its floor and side walls, so it needs solid walls on both sides.',
   DLL_Ryukotsu: 'Ryukotsuki: vanishes to fixed spots at x 3700-4200 px (from his own stage): his room must cover them.',
 };
+// Oxocutioner, Chimyriad and Decapiclops (stock or as variants) only act in the Fuma DLC stage's own layout.
+const FUMA_TRIO = ['DLL_FuKyokotsu', 'DLL_FuRyukibi', 'DLL_FuDokugan'];
+const FUMA_TRIO_NOTE = (b) => `Fuma trio enemies only act in their own DLC stage layout; they will stand still here. Use "${enemyName(b) || b} (Fixed Clone)" instead (Custom enemies: Fixed Clone).`;
 function bossNote(name) {
   const c = customOf(name), b = baseOf(name), set = ceBossSet(c);
   const keepsFloor = b === 'fafni' && c && c.floor_break === false;
@@ -5251,6 +5342,21 @@ function checkLevel() {
   for (const m of ceCheck(p)) add(m.sev, m.msg);
   for (const m of shapeNotes(p)) add(m.sev, m.msg, m.at || {});
   for (const n of survivalNotes(p)) add(n.sev, n.msg, n.at || {});
+  // Boss rules (hodlib/bossrules.py problems(): the same two rules)
+  {
+    let needs = 0;
+    for (const mode of placeModes(p)) {
+      (p[mode].enemies || []).forEach((e, i) => {
+        if (!e.boss_tag && !e.boss_need) return;
+        needs += e.boss_need ? 1 : 0;
+        const gate = (e.y >>> 0) & 0xC000;   // 0x4000 co-op only, 0x8000 solo only, both = always
+        if (e.boss_need && (gate === 0x4000 || gate === 0x8000)) add('error', `${e.name}${modeTag(mode)} must be beaten but is placed only in ${gate === 0x4000 ? 'co-op' : 'solo'}: the stage would never clear in ${gate === 0x4000 ? 'solo' : 'co-op'}. Place it for both, or untick Must be beaten (install will refuse it)`, { x: e.x >> 1, y: e.y & 0x3FFF, mode, sel: { kind: 'enemy', i } });
+      });
+    }
+    const chest = placeModes(p).some((m) => (p[m].gimmicks || []).some((g) => baseName(fullName(g)) === 'treasureBox' && (hexWords(g.params || '')[0] | 0) === 4));
+    if (needs && !chest) add('warn', 'Enemies must be beaten to clear the stage, but the level has no boss chest (a treasureBox of style 4): nothing comes when they die');
+    if (needs || placeModes(p).some((m) => (p[m].enemies || []).some((e) => e.boss_tag))) add('info', 'Boss tags and Must be beaten need the game mod Enhanced Level Editor Features (the level asks for it)');
+  }
   for (const mode of placeModes(p)) {
     const pl = p[mode], tag = modeTag(mode);
     // Player starts: standing on something, inside a room, not inside a wall.
@@ -5289,6 +5395,9 @@ function checkLevel() {
       const x = e.x >> 1, y = e.y & 0x3FFF, c = cellAt(x, y - 8), at = { x, y, mode, sel: { kind: 'enemy', i } };
       if (c === null) { add('error', `${e.name}${tag} is outside the level`, at); return; }
       if (!(c >> 8)) add('warn', `${e.name}${tag} is outside every room: it never notices players`, at);
+      // (game memory read 2026-12-03: these three call findNamedAt for their partners at fixed points of the Fuma DLC stage, every frame, and never leave setup without them; a clone has its own AI)
+      if (FUMA_TRIO.includes(baseOf(e.name)) && !(customOf(e.name) || {}).clone && !(customOf(e.name) || {}).own)
+        add('warn', `${enemyLabel(e.name)}${tag}: ${FUMA_TRIO_NOTE(baseOf(e.name))}`, at);
       // Inside a wall: 16 px or more deep. (The game lifts an enemy that starts a little inside a floor, and Chapter 1
       // has such spots; armc02 bats hang right under ceilings by design.)
       if (e.name !== 'armc02' && SOLID.has(c & 0xFF)) {
@@ -5488,6 +5597,18 @@ function checkLevel() {
     const big = p[k] && (S.index.music_big || {})[p[k]];   // (one of the game's own, e.g. BGM_007)
     if (big) add('warn', `${k === 'bgm' ? 'Stage' : 'Boss'} music ${p[k]}: ${big.note}`);
   }
+  mzZones().forEach((q, i) => {   // music zones
+    const at = { x: q.x + q.w / 2, y: q.y + q.h / 2 };
+    if (!cues.has(q.cue)) add('warn', `Music zone ${i + 1}: track ${q.cue} is not installed`, at);
+    if (q.x + q.w > p.width * CELL || q.y + q.h > p.height * CELL) add('warn', `Music zone ${i + 1} reaches past the edge of the level`, at);
+  });
+  for (const cue of new Set(mzZones().map((q) => q.cue))) {
+    if (cue === p.bgm || cue === p.bgm_boss) continue;   // (warned about above)
+    const t = (S.index.custom_music || []).find((x) => x.cue === cue);
+    if (t && /game mod/.test(t.warning || '')) add('warn', `Music zone track "${t.title}": ${t.warning}`);
+    const big = (S.index.music_big || {})[cue];
+    if (big) add('warn', `Music zone track ${cue}: ${big.note}`);
+  }
   const order = { error: 0, warn: 1, info: 2 };
   return out.sort((a, b) => order[a.sev] - order[b.sev]);
 }
@@ -5655,12 +5776,151 @@ async function openNamed(name) {
   $('sel-project').value = name;
 }
 
+// ---------------------------------------------------------------- music zones
+// Places in the level where the music changes when a player walks in (tools/hodlib/musiczones.py; in the game, the
+// built-in game mod "music-zones": docs/research/MUSIC_SWITCH.md). project.music_zones: [{x, y, w, h, cue}] in stage
+// pixels, drawn on the Music zones layer (key 9) on whole 16 px cells. The last one listed counts where zones overlap.
+const MZ_MAX = 64;
+S.mzSel = null;   // the selected zone's index on the Music zones layer
+function mzZones() { return S.project && Array.isArray(S.project.music_zones) ? S.project.music_zones : []; }
+function mzSet(list) { if (list.length) S.project.music_zones = list; else delete S.project.music_zones; }   // (none: the key goes)
+function mzAt(pt) {
+  const zs = mzZones();
+  for (let i = zs.length - 1; i >= 0; i--) { const q = zs[i]; if (pt.x >= q.x && pt.x < q.x + q.w && pt.y >= q.y && pt.y < q.y + q.h) return i; }
+  return -1;
+}
+function mzCorner(pt) {   // the zone whose bottom-right corner handle is under pt (the selected one first)
+  const zs = mzZones(), r = 7 / S.zoom, near = (i) => zs[i] && Math.abs(pt.x - (zs[i].x + zs[i].w)) <= r && Math.abs(pt.y - (zs[i].y + zs[i].h)) <= r;
+  if (S.mzSel != null && near(S.mzSel)) return S.mzSel;
+  for (let i = zs.length - 1; i >= 0; i--) if (near(i)) return i;
+  return -1;
+}
+function mzTitle(cue) {
+  const t = ((S.index && S.index.custom_music) || []).find((x) => x.cue === cue) || ((S.index && S.index.music_packs) || []).find((x) => x.cue === cue);
+  return t ? t.title : cue;
+}
+function zoneDown(pt, e) {
+  if (e.button !== 0) return;
+  if (S.locked.has('music')) { status('The Music zones layer is locked', true); return; }
+  const p = S.project, zs = mzZones(), corner = mzCorner(pt), at = corner >= 0 ? -1 : mzAt(pt);
+  if (corner >= 0 || at >= 0) {   // resize at the corner, or move (the undo step starts with the first real change)
+    S.mzSel = corner >= 0 ? corner : at;
+    const q = zs[S.mzSel];
+    drag = corner >= 0 ? { zone: 'size', i: corner } : { zone: 'move', i: at, dx: pt.x - q.x, dy: pt.y - q.y };
+    renderZoneList(); draw();
+    return;
+  }
+  if (pt.x < 0 || pt.y < 0 || pt.x >= p.width * CELL || pt.y >= p.height * CELL) { status('Draw music zones inside the level', true); return; }
+  if (zs.length >= MZ_MAX) { status(`A level has at most ${MZ_MAX} music zones`, true); return; }
+  const cue = $('mz-track').value;
+  if (!cue) { status('Pick the track new zones play on the left first', true); return; }
+  snapshot();
+  const x = Math.floor(pt.x / CELL) * CELL, y = Math.floor(pt.y / CELL) * CELL, list = zs.slice();
+  list.push({ x, y, w: CELL, h: CELL, cue });
+  mzSet(list);
+  S.mzSel = list.length - 1;
+  drag = { zone: 'new', i: S.mzSel, x0: x, y0: y, snapped: true };
+  renderZoneList(); draw();
+}
+function zoneDrag(pt) {
+  const p = S.project, W = p.width * CELL, H = p.height * CELL, q = mzZones()[drag.i];
+  if (!q) return;
+  const snap = (v) => Math.round(v / CELL) * CELL, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let nz;
+  if (drag.zone === 'move') nz = { x: clamp(snap(pt.x - drag.dx), 0, Math.max(0, W - q.w)), y: clamp(snap(pt.y - drag.dy), 0, Math.max(0, H - q.h)) };
+  else if (drag.zone === 'size') nz = { w: Math.max(CELL, clamp(snap(pt.x), 0, W) - q.x), h: Math.max(CELL, clamp(snap(pt.y), 0, H) - q.y) };
+  else {   // a new zone: from the cell it started in to the cell under the mouse, either way
+    const cx = clamp(Math.floor(pt.x / CELL) * CELL, 0, W - CELL), cy = clamp(Math.floor(pt.y / CELL) * CELL, 0, H - CELL);
+    nz = { x: Math.min(drag.x0, cx), y: Math.min(drag.y0, cy), w: Math.abs(cx - drag.x0) + CELL, h: Math.abs(cy - drag.y0) + CELL };
+  }
+  if (Object.keys(nz).every((k) => q[k] === nz[k])) return;
+  if (!drag.snapped) { snapshot(); drag.snapped = true; } else touch();
+  Object.assign(q, nz);
+  status(`Music zone ${drag.i + 1}: ${q.w / CELL}×${q.h / CELL} cells at ${q.x},${q.y}`);
+}
+function mzDelete(i) {
+  if (S.locked.has('music')) { status('The Music zones layer is locked', true); return; }
+  if (!mzZones()[i]) return;
+  snapshot();
+  const list = mzZones().slice();
+  list.splice(i, 1);
+  mzSet(list);
+  S.mzSel = null;
+  renderZoneList(); draw();
+  status(`Music zone ${i + 1} deleted`);
+}
+function drawZones(ctx, z) {
+  const zs = mzZones();
+  if (!zs.length || !layerVisible('music')) return;
+  const on = S.layer === 'music';
+  ctx.save();
+  ctx.font = `${12 / z}px sans-serif`;
+  zs.forEach((q, i) => {
+    const sel = on && i === S.mzSel;
+    ctx.fillStyle = sel ? 'rgba(76,201,224,.30)' : on ? 'rgba(76,201,224,.18)' : 'rgba(76,201,224,.10)';
+    ctx.fillRect(q.x, q.y, q.w, q.h);
+    ctx.strokeStyle = sel ? '#fff' : '#4cc9e0'; ctx.lineWidth = (sel ? 2 : 1.5) / z;
+    ctx.setLineDash(on ? [] : [6 / z, 4 / z]);
+    ctx.strokeRect(q.x, q.y, q.w, q.h);
+    if (z >= 0.25) {
+      ctx.save(); ctx.beginPath(); ctx.rect(q.x, q.y, q.w, q.h); ctx.clip();
+      ctx.fillStyle = '#c8f4fb'; ctx.fillText(`♪ ${i + 1} ${mzTitle(q.cue)}`, q.x + 3 / z, q.y + 13 / z);
+      ctx.restore();
+    }
+    if (on) { const r = (sel ? 5 : 3) / z; ctx.fillStyle = sel ? '#fff' : '#4cc9e0'; ctx.fillRect(q.x + q.w - r, q.y + q.h - r, 2 * r, 2 * r); }
+  });
+  ctx.restore();
+}
+function renderZoneList() {
+  const ul = $('mz-list');
+  if (!ul) return;
+  const zs = mzZones();
+  if (S.mzSel != null && !zs[S.mzSel]) S.mzSel = null;
+  const opts = $('mz-track').innerHTML;
+  ul.innerHTML = zs.length ? zs.map((q, i) => `<li data-i="${i}" class="${i === S.mzSel ? 'active' : ''}" style="flex-wrap:wrap">
+      <span class="item">Zone ${i + 1}<span class="muted small" style="margin-left:6px">${Math.round(q.w / CELL)}×${Math.round(q.h / CELL)} cells</span></span>
+      <button type="button" class="icon" data-frame="${i}" title="Show this zone"><svg class="ic sm"><use href="#i-fit"/></svg></button>
+      <button type="button" class="icon danger" data-del="${i}" title="Delete this zone (Delete)"><svg class="ic sm"><use href="#i-trash"/></svg></button>
+      <select data-cue="${i}" title="The track this zone plays" style="width:100%">${opts}</select></li>`).join('')
+    : '<li class="muted small"><span class="item">No zones yet: drag on the map to draw one</span></li>';
+  zs.forEach((q, i) => {
+    const sel = ul.querySelector(`[data-cue="${i}"]`);
+    sel.value = q.cue;
+    if (sel.value !== q.cue) {   // a track not installed here: kept, marked
+      sel.insertAdjacentHTML('afterbegin', `<option value="${esc(q.cue)}">${esc(q.cue)} (missing)</option>`);
+      sel.value = q.cue;
+    }
+  });
+  ul.onclick = (e) => {
+    const d = e.target.closest('[data-del]'), f = e.target.closest('[data-frame]'), li = e.target.closest('li[data-i]');
+    if (d) { mzDelete(+d.dataset.del); return; }
+    if (!li || e.target.closest('select')) return;
+    S.mzSel = +li.dataset.i;
+    if (f) {   // frame the zone on the map
+      const q = zs[S.mzSel];
+      setZoom(Math.min(view.width / q.w, view.height / q.h) * 0.6, false);
+      S.ox = q.x + q.w / 2 - view.width / S.zoom / 2; S.oy = q.y + q.h / 2 - view.height / S.zoom / 2;
+    }
+    renderZoneList(); draw();
+  };
+  ul.onchange = (e) => {
+    const sel = e.target.closest('[data-cue]'), q = sel && mzZones()[+sel.dataset.cue];
+    if (!q) return;
+    if (S.locked.has('music')) { status('The Music zones layer is locked', true); renderZoneList(); return; }
+    snapshot();
+    q.cue = sel.value;
+    S.mzSel = +sel.dataset.cue;
+    renderZoneList(); draw();
+  };
+  $('cnt-music').textContent = zs.length || '';
+}
+
 // ---------------------------------------------------------------- layers (LDtk-style: the active layer drives palette + tools)
-const LAYERS = ['far', 'bg', 'fg', 'hit', 'rooms', 'enemies', 'gimmicks', 'players'];   // keys 1-8, top to bottom
-const LAYER_TOOL = { far: 'pan', bg: 'stamp', fg: 'stamp', hit: 'collision', rooms: 'room', enemies: 'select', gimmicks: 'select', players: 'player' };
+const LAYERS = ['far', 'bg', 'fg', 'hit', 'rooms', 'enemies', 'gimmicks', 'players', 'music'];   // keys 1-9, top to bottom
+const LAYER_TOOL = { far: 'pan', bg: 'stamp', fg: 'stamp', hit: 'collision', rooms: 'room', enemies: 'select', gimmicks: 'select', players: 'player', music: 'zone' };
 const KIND_LAYER = { enemy: 'enemies', spawner: 'enemies', gimmick: 'gimmicks', player: 'players' };
 const TOOL_NAME = { area: 'Select area', select: 'Select', stamp: 'Brush', pick: 'Pick tile', collision: 'Collision brush', slope: 'Slope line', room: 'Room brush', erase: 'Erase', rect: 'Rectangle',
-                    enemy: 'Place enemy', gimmick: 'Place gimmick', link: 'Link', player: 'Move starts', pan: 'Pan' };
+                    enemy: 'Place enemy', gimmick: 'Place gimmick', link: 'Link', player: 'Move starts', pan: 'Pan', zone: 'Music zone' };
 S.layer = 'fg';
 S.locked = new Set();
 S.opacity = { bg: 1, fg: 1, hit: 0.5 };
@@ -5692,6 +5952,7 @@ function setLayer(l) {
   }
   if (l === 'hit') { $('show-hit').checked = true; renderCollisionList(); }
   if (l === 'rooms') { $('show-rooms').checked = true; renderRoomList(); }
+  if (l === 'music') { $('show-music').checked = true; renderZoneList(); }
   if (l === 'gimmicks') renderScript();
   const paints = { bg: 'stamp', fg: 'stamp', hit: 'collision', rooms: 'room' };
   if (paints[l]) S.lastPaint = S.lastPaint === 'erase' ? 'erase' : paints[l];   // what Rect fills with here
@@ -5904,6 +6165,7 @@ function updateCounts() {
   $('cnt-enemies').textContent = pl.enemies.length + pl.spawners.length || '';
   $('cnt-gimmicks').textContent = pl.gimmicks.length || '';
   $('cnt-players').textContent = pl.players.length || '';
+  $('cnt-music').textContent = mzZones().length || '';
   if (S.roomsDirty !== false) {   // recount rooms only after room edits
     const r = new Set(); for (const v of S.project.hit) if (v >> 8) r.add(v >> 8);
     $('cnt-rooms').textContent = r.size || ''; S.roomsDirty = false;
@@ -6070,6 +6332,12 @@ function renderInspectorExtras(o, k) {
     if (ROOM_BOUND.has(o.name)) txt += ' Turns back at the room edge.';
   }
   $('p-room').textContent = txt;
+  // boss rules (hodlib/bossrules.py, MULTI_BOSS.md): this placement's Target tag at the start and "must be beaten"
+  $('p-bossrules').classList.toggle('hidden', k !== 'enemy');
+  if (k === 'enemy') {
+    $('br-tag').checked = o.boss_tag === true;
+    $('br-need').checked = o.boss_need === true;
+  }
   // spawner params: total, at once, floor snap, child flags
   $('p-spawn').classList.toggle('hidden', k !== 'spawner');
   if (k === 'spawner') {
@@ -6129,6 +6397,14 @@ $('p-cond').addEventListener('click', (e) => {
   const floor = $('sp-floor').checked ? (parseInt(old.slice(4, 6), 16) ? old.slice(4, 6) : '01') : '00';
   o.params = b($('sp-limit').value) + b($('sp-alive').value) + floor + old.slice(6, 8) +
              ((Math.round(+$('sp-flags').value) || 0) >>> 0).toString(16).padStart(8, '0');
+  showProps(); draw();
+}));
+// Boss rules: a placement's boss_tag / boss_need (kept only while true; the build turns them into the boss_rules rows)
+[['br-tag', 'boss_tag'], ['br-need', 'boss_need']].forEach(([id, key]) => $(id).addEventListener('change', () => {
+  const o = S.sel && S.sel.kind === 'enemy' && getObj(S.sel);
+  if (!o) return;
+  snapshot();
+  if ($(id).checked) o[key] = true; else delete o[key];
   showProps(); draw();
 }));
 // Position / type fields apply as you edit them (raw params keep an explicit Apply).
@@ -6218,7 +6494,7 @@ $('t-phys').addEventListener('change', () => { if (T.sel && S.brush && S.brush.f
 $('t-save').onclick = saveTilePhysics;
 $('t-import').onclick = async () => { if (await importPicture()) $('dlg-import').close(); };
 $('l-far-upload').addEventListener('change', uploadFarPicture);
-['show-far', 'show-bg', 'show-fg', 'show-hit', 'show-rooms', 'show-enemies', 'show-gimmicks', 'show-players'].forEach((id) => $(id).addEventListener('change', () => {
+['show-far', 'show-bg', 'show-fg', 'show-hit', 'show-rooms', 'show-enemies', 'show-gimmicks', 'show-players', 'show-music'].forEach((id) => $(id).addEventListener('change', () => {
   if (S.sel && !kindVisible(S.sel.kind)) { S.sel = null; showProps(); }
   multiTrim();
   draw();
@@ -6367,7 +6643,7 @@ $('s-down').onclick = () => scriptMove('down');
 $('s-in').onclick = () => scriptMove('in');
 $('s-out').onclick = () => scriptMove('out');
 // Level settings apply as soon as a field changes.
-['l-name', 'l-title', 'l-bgm', 'l-bgm-boss', 'l-far', 'l-far-image', 'l-far-fit', 'l-area', 'l-boss']
+['l-name', 'l-title', 'l-bgm', 'l-bgm-boss', 'l-far', 'l-far-image', 'l-far-fit', 'l-area', 'l-boss', 'l-boss-more']
   .forEach((id) => $(id).addEventListener('change', () => { if (S.project) { applyLevel(); updateCounts(); } }));
 $('l-resize').onclick = resizeLevel;
 $('l-anchor').addEventListener('click', (e) => { const b = e.target.closest('button[data-a]'); if (b) setResizeAnchor(+b.dataset.a); });
@@ -6465,7 +6741,10 @@ function fillMusicSelects() {
   const packs = [...groups.values()].map((ts) => `<optgroup label="Music pack: ${esc(ts[0].pack_title || ts[0].pack_id)}">` +
     ts.map((t) => `<option value="${esc(t.cue)}">♫ ${esc(t.title)}</option>`).join('') + '</optgroup>').join('');
   const all = (mine ? `<optgroup label="Your music">${mine}</optgroup>` : '') + packs + `<optgroup label="Game music">${game}</optgroup>`;
-  const a = $('l-bgm').value, b = $('l-bgm-boss').value;
+  const a = $('l-bgm').value, b = $('l-bgm-boss').value, mz = $('mz-track').value;
+  $('mz-track').innerHTML = all;   // (music zones: the track new zones play; each zone's own select copies these)
+  $('mz-track').value = mz;
+  if ($('mz-track').value !== mz && S.project) $('mz-track').value = S.project.bgm;
   $('l-bgm').innerHTML = all;
   $('l-bgm-boss').innerHTML = '<option value="">Keep stage music (no boss music)</option>' + all;
   const want = S.project ? [S.project.bgm, S.project.bgm_boss || ''] : [a, b];
@@ -6476,6 +6755,7 @@ function fillMusicSelects() {
       $(id).value = v;
     }
   });
+  renderZoneList();
 }
 async function refreshMusic() {
   const r = await api('/api/music');
@@ -7515,7 +7795,7 @@ async function drawMinimap() {
   const p = S.project, token = (S.minimapToken || 0) + 1;
   S.minimapToken = token;
   try {
-    const r = await api('/api/minimap', { method: 'POST', body: JSON.stringify({ width: p.width, height: p.height, hit: b64FromTyped(p.hit), boss_room: p.boss_room }) });
+    const r = await api('/api/minimap', { method: 'POST', body: JSON.stringify({ width: p.width, height: p.height, hit: b64FromTyped(p.hit), boss_room: p.boss_room, boss_rooms_more: p.boss_rooms_more || [] }) });
     const im = await loadImage(r.png), c = $('l-minimap'), ctx = c.getContext('2d');
     if (S.minimapToken !== token || S.project !== p) return;   // a newer preview is on its way
     minimapInfo = Object.assign(r, { width: p.width, height: p.height });
@@ -7537,6 +7817,7 @@ $('l-minimap').addEventListener('click', (e) => {
   status(`Room ${id} is the boss room on the pause map`);
 });
 $('l-boss').addEventListener('change', () => { if ($('dlg-level').open) drawMinimap(); });
+$('l-boss-more').addEventListener('change', () => { if ($('dlg-level').open) drawMinimap(); });   // (after applyLevel: listed above)
 function fillTitles() {
   const t = (S.project && S.project.titles) || {};
   document.querySelectorAll('#l-titles input[data-lang]').forEach((i) => { i.value = t[i.dataset.lang] || ''; i.placeholder = S.project ? S.project.title || '' : ''; });
@@ -8772,7 +9053,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') { e.preventDefault(); document.body.classList.toggle('compact'); resize(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.area && S.tool === 'area') { areaDelete(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.tpSel && ['bg', 'fg'].includes(S.layer) && tpDelete()) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && S.layer === 'music' && S.mzSel != null && mzZones()[S.mzSel]) { mzDelete(S.mzSel); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); return; }
+  if (e.key === 'Escape' && S.layer === 'music' && S.mzSel != null) { S.mzSel = null; renderZoneList(); draw(); return; }
   if (e.key === 'Escape' && S.slopeFrom) { S.slopeFrom = null; status('Slope line: click the cell corner where the next slope starts'); draw(); return; }
   if (e.key === 'Escape') { S.linkFrom = null; S.sel = null; S.multi = []; S.tpSel = null; areaClear(); S.testArm = false; $('btn-test').classList.remove('active'); S.pickPos = null; WP.picking = null; view.style.cursor = ''; showProps(); draw(); return; }
   if (e.key.startsWith('Arrow') && multiOn()) {   // several objects: all nudge (one undo step per run of presses)
@@ -8811,11 +9094,11 @@ window.addEventListener('keydown', (e) => {
     if (c) { S.collValue = c[0]; S.collShape = null; setLayer('hit'); setTool('collision'); renderCollisionList(); }
     return;
   }
-  if (/^Digit[1-8]$/.test(e.code)) { setLayer(LAYERS[+e.code.slice(5) - 1]); return; }
+  if (/^Digit[1-9]$/.test(e.code)) { setLayer(LAYERS[+e.code.slice(5) - 1]); return; }
   const visible = (t) => !!document.querySelector(`#toolbar [data-tool="${t}"]:not(.hidden)`);
   const pick = (...ts) => { const t = ts.find(visible); if (t) setTool(t); };
   if (k === 'v') pick('select', 'player');
-  else if (k === 'b') pick({ hit: 'collision', rooms: 'room' }[S.layer] || 'stamp', 'stamp');
+  else if (k === 'b') pick({ hit: 'collision', rooms: 'room', music: 'zone' }[S.layer] || 'stamp', 'stamp');
   else if (k === 'e') pick('erase');
   else if (k === 'r') pick('rect');
   else if (k === 'i') pick('pick');

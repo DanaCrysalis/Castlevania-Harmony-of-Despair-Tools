@@ -25,7 +25,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from hodlib import hodmod, identity  # noqa: E402
 
-BASE = os.path.join(HERE, "modloader", "mods", "cotm-enemies.hodmod")   # (a built manifest to take the common fields from)
+BASE = os.path.join(HERE, "dana_mods", "cotm-enemies.hodmod")   # (a built manifest to take the common fields from)
 MOD_ID = "zz-shot-pool"
 ENEMY, ENEMY_SLOT = "DLL_ZzTst", "0x86E00000"
 SHOT, SHOT_SLOT = "dllshotZzTest", "0x86F00000"

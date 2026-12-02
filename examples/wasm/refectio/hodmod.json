@@ -9,6 +9,10 @@
  "author": "HoD Map Editor",
  "online": "safe",
  "needs": ["item-slots", "behaviour"],
+ "builds": [
+  {"name": "wrexxial-v0.6.0-2d977c2", "family": "wrexxial", "tested": false},
+  {"name": "wrexxial-v0.6.0", "family": "wrexxial", "tested": false}
+ ],
  "item_slots": [
   {
    "uuid": "05bc1db2-b513-4296-b7c8-8472b8f7e7ab",

@@ -1,5 +1,8 @@
 # Mod Loader: DLC names, DLC codes, launch check, page layout - start here
 
+**2026-12-03: `opd-append` may target an official DLC's sprite (`dlc:NN/data/opd/...`)** for the new built-in
+`yoko-dive-kick` (`docs/research/YOKO_DIVE_KICK.md`; test `tools/hodlib/test_yoko_kick_mod.py`); carried files on `dlc:`
+targets stay refused. Owed game checks YK1-YK6.
 **2026-12-01: no in-place game file writes (user rule).** `hodmods.restore_files` replaced sync_files/plain_of/disk_stack:
 the loader never writes a game file; every mod with a plan needs the start (redirect table whenever `stack.data`); a mod
 with overlays is incompatible without REDIRECT_MARK. Migration: records go back (files.json is the journal), leftovers

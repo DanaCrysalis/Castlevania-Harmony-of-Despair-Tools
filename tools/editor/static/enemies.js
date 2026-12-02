@@ -160,6 +160,7 @@ async function renderForm() {
   $('f-portrait').innerHTML = `<option value="">${e.kind === 'own' ? 'its first frame, enlarged' : 'the base\'s (in its colours)'}</option>` + (e.portrait ? `<option value="${esc(e.portrait)}">${esc(e.portrait)}</option>` : '');
   $('f-portrait').value = e.portrait || '';
   renderLocked();
+  renderFuma();
   renderGravity();
   renderBoss();
   renderSounds();
@@ -178,6 +179,20 @@ function renderLocked() {
   $('f-locked-note').textContent = locked ? 'A copy of Dracula fights with his own stats, drops and resistances: his three forms take their own ' +
     'records, never the copy\'s. So these stay as his and are locked, and it has no Compendium entry of its own (its defeats count for Dracula). ' +
     'What it can change: where he appears, and whether he is the stage\'s boss (his forms play the boss music either way).' : '';
+}
+// Oxocutioner, Chimyriad and Decapiclops (the Fuma trio): the stock ones and their variants wait forever for their partners at
+// the Fuma stage's own points (game memory read 2026-12-03); a clone runs their own AI anywhere (FUMA_TRIO_LINK.md)
+const FUMA_TRIO = ['DLL_FuKyokotsu', 'DLL_FuRyukibi', 'DLL_FuDokugan'];
+function renderFuma() {
+  const e = S.cur, on = FUMA_TRIO.includes(e.base) && (e.kind === 'variant' || e.kind === 'clone'), el = $('f-fuma-note');
+  el.classList.toggle('hidden', !on);
+  el.classList.toggle('err', on && e.kind === 'variant');
+  el.textContent = !on ? '' : e.kind === 'variant'
+    ? `A variant of ${baseName(e.base)} never acts outside the Fuma stage: like the original, it waits forever for its partner bosses at that ` +
+      `stage's own positions. Make an own module (clone) instead, or use "${baseName(e.base)} (Fixed Clone)" from the Level Editor's Custom enemies dialog.`
+    : `A clone of the Fuma trio works in any stage (with "Its base's own AI" or "plus mine"): it waits for a player in its room and needs no ` +
+      `partners; with other trio clones in the level it fights alongside them and absorbs a beaten partner's head. Made the stage's boss, ` +
+      `the stage clears when the last trio clone made a boss in the level is beaten.`;
 }
 function groupItems(items) { const g = {}; for (const it of items) (g[it.kind] = g[it.kind] || []).push(it); return g; }
 function setSel(sel, id) {
@@ -244,26 +259,30 @@ function renderGravity() {
 }
 // The stage's boss or not, for a clone (clone.boss: built into its module's code, hodlib/enemyclone.clone_fixes) or a
 // base-game copy (boss: the HoD proxy sets its boss byte +0xEC); absent = as its base. Gergoth's copies may also keep
-// the floor (floor_break false: the proxy marks his fall done).
+// the floor (floor_break false: the proxy marks his fall done). An enemy made from scratch keeps own.boss (true only:
+// built into its module, hodlib/scratch/guestlib EnemySpec.boss).
 const BOSS_BASES = ['DLL_FcDracula', 'DLL_PsBeel', 'DLL_Region', 'DLL_Ryukotsu'];
 const BG_BOSS_BASES = ['fafni', 'puppet', 'last', 'brau', 'death', 'asyu', 'x1dr00'];
 function bossOf(e) {   // [the setting's holder, its base is a boss]
-  return e.kind === 'clone' ? [e.clone || {}, BOSS_BASES.includes(e.base)] : [e, BG_BOSS_BASES.includes(e.base)];
+  return e.kind === 'clone' ? [e.clone || {}, BOSS_BASES.includes(e.base)] : e.kind === 'own' ? [e.own || {}, false]
+    : [e, BG_BOSS_BASES.includes(e.base)];
 }
 function renderBoss() {
-  const e = S.cur, can = e.kind === 'clone' || e.kind === 'basegame';
+  const e = S.cur, can = e.kind === 'clone' || e.kind === 'basegame' || e.kind === 'own';
   $('f-boss-sec').classList.toggle('hidden', !can);
   if (!can) return;
   const [h, baseBoss] = bossOf(e);
   const boss = typeof h.boss === 'boolean' ? h.boss : baseBoss;
-  const how = e.kind === 'clone' ? 'Needs its modules built again (Build modules) after a change.' : 'Set by the HoD proxy on this enemy only, never on the original.';
+  const how = e.kind === 'clone' ? 'Needs its modules built again (Build modules) after a change.'
+    : e.kind === 'own' ? 'Built into its module: build it again after a change. A boss needs a boss chest in the level (it appears when the boss is beaten).'
+    : 'Set by the HoD proxy on this enemy only, never on the original.';
   $('f-boss').checked = boss;
   $('f-boss-note').textContent = (boss
     ? (baseBoss ? 'Like its base: the boss of the stage (beating it clears the stage). '
       : 'Made a boss: the first boss the stage creates is its boss (the intro and its Boss tag, and beating it clears the stage). ' +
         'Put it first among the bosses of the level, in a room players walk into. ')
     : (baseBoss ? 'A mini-boss: it fights like its base but is a normal enemy to the game. Beating it does not clear the stage, and a stage can have several. '
-      : 'A normal enemy, like its base. ')) + how;
+      : e.kind === 'own' ? 'A normal enemy. ' : 'A normal enemy, like its base. ')) + how;
   const fl = e.kind === 'basegame' && e.base === 'fafni';
   $('f-floor-lbl').classList.toggle('hidden', !fl);
   if (fl) $('f-floor').checked = e.floor_break !== false;
@@ -272,6 +291,7 @@ $('f-boss').onchange = () => {
   const on = $('f-boss').checked;
   edit((e) => {
     if (e.kind === 'clone') e.clone = Object.assign({}, e.clone);
+    if (e.kind === 'own') e.own = Object.assign({}, e.own);
     const [h, baseBoss] = bossOf(e);
     if (on === baseBoss) delete h.boss; else h.boss = on;
   });
@@ -513,16 +533,7 @@ async function loadSprite() {
     im.src = m.image_data;
   } catch (err) { S.spriteKey = ''; status('Preview: ' + err.message, true); }
 }
-// The key shown `at` (same unit as durations) into an animation: looping, or played once and held on its last key.
-// Shared by the Look preview below and the Animations tab of an enemy made from scratch (enemies_own.js).
-function animFrameAt(durations, at, loop, n) {
-  n = n === undefined ? durations.length : n;
-  const total = durations.slice(0, n).reduce((x, y) => x + y, 0) || 1;
-  at = loop ? Math.max(0, at) % total : Math.max(0, at);
-  let f = 0;
-  while (f < n - 1 && at >= durations[f]) { at -= durations[f]; f++; }
-  return f;
-}
+// animFrameAt (the key shown at a time into an animation): spriteanim.js, shared with the Character Viewer.
 function drawLoop(t) {
   S.raf = requestAnimationFrame(drawLoop);
   const m = S.sprite, cv = $('pv'), ctx = cv.getContext('2d');

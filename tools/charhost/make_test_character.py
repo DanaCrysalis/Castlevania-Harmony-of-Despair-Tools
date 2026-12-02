@@ -1,7 +1,9 @@
 """A test character mod on a character host, seat 13 (CHARACTER_HOST_DESIGN.md §10 H1, §12g, CHARACTER_SLOTS G1):
 `charhost-test13.hodmod` on the Simon host (the default), `charhost-soma13.hodmod` on the Soma host (--template soma),
 `charhost-maria13.hodmod` on the Maria host (--template maria) or `charhost-charlotte13.hodmod` on the Charlotte host
-(--template charlotte) or `charhost-shanoa13.hodmod` on the Shanoa host (--template shanoa), ADDED mods (not ones that come with the tools) for the game-test runner. Never shipped: they
+(--template charlotte) or `charhost-shanoa13.hodmod` on the Shanoa host (--template shanoa) or `charhost-julius13.hodmod`
+on the Julius host (--template julius) or `charhost-jonathan13.hodmod` on the Jonathan host (--template jonathan),
+ADDED mods (not ones that come with the tools) for the game-test runner. Never shipped: they
 carry stand-in copies of the player's own body art and voice banks (Simon's from DLC 15, Soma's from the base game,
 Maria's from DLC 12 with her body's eight pages and palette beside it, Charlotte's from the base game with her 19
 pages and palette beside it, design 12j), read from the game named by --exe, so they are written under work/
@@ -25,7 +27,7 @@ What one holds (the markup character of design §6.2, nothing native):
               --native-off <group,...> lists the template's native_off groups in the host entry (check C7: Charlotte
               with spell,spell_charge); the title, the log line and the default file name say so.
 
-  .venv/Scripts/python.exe -I tools/charhost/make_test_character.py [--template simon|soma|maria|charlotte|shanoa] [--exe <harmonyrecomp.exe>]
+  .venv/Scripts/python.exe -I tools/charhost/make_test_character.py [--template simon|soma|maria|charlotte|shanoa|julius|jonathan] [--exe <harmonyrecomp.exe>]
       [--out <file>] [--no-script] [--native-off <group,...>]
 """
 import argparse
@@ -71,6 +73,23 @@ MODS = {
                            "data/sound/VXJ_SOMA.xsb": "data/sound/VXJ_CH.xsb",
                            "data/sound/VXJ_SOMA.xwb": "data/sound/VXJ_CH.xwb"},
              "needs_text": "the base game's Soma files are needed"},
+    "yoko": {"id": "charhost-yoko13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1ce513",
+                                                "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1ce613",
+                                                "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1ce713"),
+             "name": "Yoko Host Test 13", "title": "Yoko",
+             "weapon": 0x9D,   # (157: past Alucard's 0x9C, before the Shield Rod's 0xA0; no official or pinned index)
+             "text": None,     # (the template's: weapon 113's name and description in the base game's text)
+             # (her body p_yoko.opd names its 12 pages and palette without a folder: they go beside the body, design
+             # 12j. Her staff has no weapon art (its row's sprite ids are all 0xFFFFFFFF): it is drawn in her body)
+             "stand_ins": dict({"dlc:14/data/opd/player/yoko/p_yoko.opd": "data/opd/player/ch/p_body.opd",
+                                "dlc:14/data/opd/player/yoko/c_yoko.col": "data/opd/player/ch/c_yoko.col",
+                                "dlc:14/data/sound/VX_YOKO.xsb": "data/sound/VX_CH.xsb",
+                                "dlc:14/data/sound/VX_YOKO.xwb": "data/sound/VX_CH.xwb",
+                                "dlc:14/data/sound/VXJ_YOKO.xsb": "data/sound/VXJ_CH.xsb",
+                                "dlc:14/data/sound/VXJ_YOKO.xwb": "data/sound/VXJ_CH.xwb"},
+                               **{"dlc:14/data/opd/player/yoko/f_yoko%02X.csr" % k:
+                                  "data/opd/player/ch/f_yoko%02X.csr" % k for k in range(0x0C)}),
+             "needs_text": "the Yoko Belnades DLC, package 14, is needed"},
     "maria": {"id": "charhost-maria13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1c9b13",
                                                   "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1c9c13",
                                                   "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1c9d13"),
@@ -124,6 +143,107 @@ MODS = {
                                  **{"data/opd/player/syanoa/f_rplay%02x.csr" % k:
                                     "data/opd/player/chost/f_rplay%02x.csr" % k for k in range(0x22)}),
                "needs_text": "the base game's Shanoa files are needed"},
+    "julius": {"id": "charhost-julius13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cc413",
+                                                    "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cc513",
+                                                    "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cc613"),
+               "name": "Julius Host Test 13", "title": "Julius",
+               "weapon": 0x99,   # (153: past Charlotte's 0x98; no official, pinned or item-slots index)
+               "text": None,     # (the template's: weapon 123's name and description in the base game's text)
+               # (his body names its 34 pages and palette without a folder: they go beside the body, design 12j; no
+               # f_juli1e.csr in the game, and the body doesn't name one. His whip art, p_wpa9.opd with its three
+               # pages, is the template's: host-weapon-art)
+               "stand_ins": dict({"dlc:11/data/opd/player/julius/p_juli.opd": "data/opd/player/chost/p_body.opd",
+                                  "dlc:11/data/opd/player/julius/c_juli.col": "data/opd/player/chost/c_juli.col",
+                                  "dlc:11/data/sound/VX_JULIUS.xsb": "data/sound/VX_CH.xsb",
+                                  "dlc:11/data/sound/VX_JULIUS.xwb": "data/sound/VX_CH.xwb",
+                                  "dlc:11/data/sound/VXJ_JULIUS.xsb": "data/sound/VXJ_CH.xsb",
+                                  "dlc:11/data/sound/VXJ_JULIUS.xwb": "data/sound/VXJ_CH.xwb"},
+                                 **{"dlc:11/data/opd/player/julius/f_juli%02x.csr" % k:
+                                    "data/opd/player/chost/f_juli%02x.csr" % k for k in range(0x23) if k != 0x1E}),
+               "needs_text": "the Julius Belmont DLC, package 11, is needed"},
+    "jonathan": {"id": "charhost-jonathan13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cd713",
+                                                        "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cd813",
+                                                        "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cd913"),
+                 "name": "Jonathan Host Test 13", "title": "Jonathan",
+                 "weapon": 0x9B,   # (155: past Julius's 0x99, 0x9A left to the Richter test; no official or pinned index)
+                 "text": None,     # (the template's: weapon 123's name and description in the base game's text)
+                 # (his body P_TPM.OPD names its 27 pages and palette C_TPM.COL without a folder: they go beside the
+                 # body, design 12j. His whip art, p_wp75.opd, is the template's: host-weapon-art)
+                 "stand_ins": dict({"data/opd/player/tpm/P_TPM.OPD": "data/opd/player/chost/p_body.opd",
+                                    "data/opd/player/tpm/c_tpm.col": "data/opd/player/chost/C_TPM.COL",
+                                    "data/sound/VX_JONATHAN.xsb": "data/sound/VX_CH.xsb",
+                                    "data/sound/VX_JONATHAN.xwb": "data/sound/VX_CH.xwb",
+                                    "data/sound/VXJ_JONATHAN.xsb": "data/sound/VXJ_CH.xsb",
+                                    "data/sound/VXJ_JONATHAN.xwb": "data/sound/VXJ_CH.xwb"},
+                                   **{"data/opd/player/tpm/f_tpm%s.csr" % s: "data/opd/player/chost/f_tpm%s.csr" % s
+                                      for s in ["%02x" % k for k in range(0x1A)] + ["1A"]}),
+                 "needs_text": "the base game's Jonathan files are needed"},
+    "richter": {"id": "charhost-richter13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1ce113",
+                                                      "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1ce213",
+                                                      "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1ce313"),
+                "name": "Richter Host Test 13", "title": "Richter",
+                "weapon": 0x9A,   # (154: past Julius's 0x99, before Jonathan's 0x9B; no official or pinned index)
+                "text": None,     # (the template's: weapon 123's name and description in the base game's text)
+                # (his body P_0S_RIC.OPD names its 29 pages and palette without a folder, in capitals (S0_RI_00.CSR,
+                # C_0S_RIC.COL; six as SO_RI_1A.csr): they go beside the body under the names it gives, design 12j.
+                # His package's c_yoko.col isn't named. His whip art, p_wp74.opd (one page), is the template's)
+                "stand_ins": dict({"dlc:13/data/opd/player/ric/P_0S_RIC.OPD": "data/opd/player/chost/p_body.opd",
+                                   "dlc:13/data/opd/player/ric/c_0s_ric.col": "data/opd/player/chost/C_0S_RIC.COL",
+                                   "dlc:13/data/sound/VX_RICHTER.xsb": "data/sound/VX_CH.xsb",
+                                   "dlc:13/data/sound/VX_RICHTER.xwb": "data/sound/VX_CH.xwb",
+                                   "dlc:13/data/sound/VXJ_RICHTER.xsb": "data/sound/VXJ_CH.xsb",
+                                   "dlc:13/data/sound/VXJ_RICHTER.xwb": "data/sound/VXJ_CH.xwb"},
+                                  **{"dlc:13/data/opd/player/ric/s0_ri_%02x.csr" % k:
+                                     "data/opd/player/chost/S0_RI_%02X.CSR" % k
+                                     for k in list(range(0x0B)) + list(range(0x0C, 0x17)) + [0x19]},
+                                  **{"dlc:13/data/opd/player/ric/SO_RI_%02X.csr" % k:
+                                     "data/opd/player/chost/SO_RI_%02X.csr" % k for k in range(0x1A, 0x20)}),
+                "needs_text": "the Richter Belmont DLC, package 13, is needed"},
+    "axearmor": {"id": "charhost-axearmor13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cfd13",
+                                                        "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cfe13",
+                                                        "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cff13"),
+                 "name": "Axe Armor Host Test 13", "title": "Axe Armor",
+                 "weapon": None,   # (no equipment: Axe Armor starts with none and no table row has his bit 0x8000)
+                 "text": None,
+                 # (his body P_AXE_PL.OPD names its one page F_AXE_PL.CSR and palette c_axe_pl.col without a folder:
+                 # they go beside the body, design 12j. No voice banks: his module names none)
+                 "stand_ins": {"data/opd/player/axe_pl/P_AXE_PL.OPD": "data/opd/player/chost/p_body.opd",
+                               "data/opd/player/axe_pl/F_AXE_PL.CSR": "data/opd/player/chost/F_AXE_PL.CSR",
+                               "data/opd/player/axe_pl/c_axe_pl.col": "data/opd/player/chost/c_axe_pl.col"},
+                 "needs_text": "the base game's Axe Armor files are needed"},
+    "alucard": {"id": "charhost-alucard13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cf113",
+                                                      "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cf213",
+                                                      "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cf313"),
+                "name": "Alucard Host Test 13", "title": "Alucard",
+                "weapon": 0x9C,   # (156: past Jonathan's 0x9B; no official or pinned index)
+                "text": None,     # (the template's: weapon 47's name and description in the base game's text)
+                # (his body P_ARU_00.OPD names its 61 pages T_ARU_00-3C.CSR and palette C_X2BASE.COL without a folder,
+                # in capitals: they go beside the body under those names, design 12j. His sword art, ar/P_ARSW00.OPD
+                # published as wp/p_wp00.opd with T_ARSW01.CSR / C_ARSW01.COL, is the template's: host-weapon-art)
+                "stand_ins": dict({"data/opd/player/aru/P_ARU_00.OPD": "data/opd/player/chost/p_body.opd",
+                                   "data/opd/player/aru/C_X2BASE.COL": "data/opd/player/chost/C_X2BASE.COL",
+                                   "data/sound/VX_ALUCARD.xsb": "data/sound/VX_CH.xsb",
+                                   "data/sound/VX_ALUCARD.xwb": "data/sound/VX_CH.xwb",
+                                   "data/sound/VXJ_ALUCARD.xsb": "data/sound/VXJ_CH.xsb",
+                                   "data/sound/VXJ_ALUCARD.xwb": "data/sound/VXJ_CH.xwb"},
+                                  **{"data/opd/player/aru/T_ARU_%02X.CSR" % k:
+                                     "data/opd/player/chost/T_ARU_%02X.CSR" % k for k in range(0x3D)}),
+                "needs_text": "the base game's Alucard files are needed"},
+    "fuma": {"id": "charhost-fuma13", "uuids": ("7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cfa13",
+                                                "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cfb13",
+                                                "7c1e5a40-13c8-4d2e-9b0a-5f3e2d1cfc13"),
+             "name": "Getsu Host Test 13", "title": "Getsu",
+             "weapon": 0x9E,   # (158: past Yoko's 0x9D, 0x9F left to Axe Armor; no official or pinned index)
+             # (the template's weapon 144 has its text in DLC 16's banks, not the base game's: the mod names it)
+             "text": {"en": ["Host Sword", "Getsu's sword, borrowed by the\nseat test character."]},
+             # (his body p_fuma.opd names its two pages and palette c_fuma.col without a folder: they go beside the
+             # body, design 12j. He has no voice banks (his module names none). His sword art, p_wpad.opd from DLC
+             # 16, is the template's: host-weapon-art)
+             "stand_ins": dict({"dlc:16/data/opd/player/fuma/p_fuma.opd": "data/opd/player/chost/p_body.opd",
+                                "dlc:16/data/opd/player/fuma/c_fuma.col": "data/opd/player/chost/c_fuma.col"},
+                               **{"dlc:16/data/opd/player/fuma/f_fuma%02d.csr" % k:
+                                  "data/opd/player/chost/f_fuma%02d.csr" % k for k in range(2)}),
+             "needs_text": "the Getsu Fuma DLC, package 16, is needed"},
 }
 # (kept for callers of the Simon test character: its UUIDs and stand-ins under their earlier names)
 MOD_UUID, CHAR_UUID, PKG_UUID = MODS["simon"]["uuids"]
@@ -168,11 +288,13 @@ def manifest(script=True, template="simon", read=None, native_off=()):
     t = T.load(template)
     native_off = list(native_off)
     lua = _lua(template, native_off) if script else b"-- %s: no script logic (the bare host)\n" % spec["id"].encode()
+    equip = T.equipment(t) is not None   # (a template without equipment, Axe Armor's: no weapon row, no overlays)
     make = {DEF: {"kind": "def-clone", "params": {"from": {"host": template}, "seat": SEAT,
-                                                  "fields": equipment.def_fields(t, spec["weapon"])}},
+                                                  "fields": equipment.def_fields(t, spec["weapon"]) if equip else {}}},
             "data/menu/": {"kind": "nathan-menu-art", "params": {"files": {"nathan_menu_art.png": PORTRAIT},
                                                                  "seat": SEAT}}}
-    make.update(equipment.package_make(t, SEAT, spec["weapon"], BUILT, spec["text"]))
+    if equip:
+        make.update(equipment.package_make(t, SEAT, spec["weapon"], BUILT, spec["text"]))
     m = {"format": "hodmod", "format_version": 1, "uuid": mod_uuid, "id": spec["id"], "version": 2,
          "title": "Test character on the %s host (seat 13)%s" % (
              spec["title"], ", native_off " + ",".join(native_off) if native_off else ""),
@@ -189,7 +311,7 @@ def manifest(script=True, template="simon", read=None, native_off=()):
                        "characters": {"test13": {"character": char_uuid, "host": template, "scripts": ["test13"]}}}}
     if native_off:
         m["behaviour"]["characters"]["test13"]["native_off"] = native_off
-    if read is not None:
+    if read is not None and equip:
         m["overlays"] = equipment.bits_overlays(t, char_uuid, SEAT, read)
     return m, {SCRIPT: lua, PORTRAIT: portrait()}
 

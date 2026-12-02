@@ -43,7 +43,7 @@ Manifest, format 1:
    "overlays": [{"id": "...", "file": "files/...", "target": "data/...", "expect_sha256": "...", "sha256": "...",
                  "enabled_if": "frames=new"}],
                (or, instead of "file", "build": {"kind": "opd-append", ...}: see hodlib/opd.py run_recipe; it needs
-                sprite-edit; or a table-edit kind {"kind": ..., "params": {...}}: hodlib/recipes.py, RECIPE_TARGETS.
+                sprite-edit, and may target an official DLC's sprite, dlc:NN/data/opd/...; or a table-edit kind {"kind": ..., "params": {...}}: hodlib/recipes.py, RECIPE_TARGETS.
                 A target may be a file of an installed official DLC package, "dlc:NN/data/...", made by a table-edit
                 recipe and served by the HoD proxy's redirects. "new": true marks a file the game doesn't have, made
                 by a table-row or def-clone recipe inside such a package (a new <set>_dlcNN.dat or .def): no expect_sha256,
@@ -72,7 +72,8 @@ Manifest, format 1:
                 with "base"; "tested": the seat it was made with, for another mod's), resolved by check(seats=);
                 docs/research/CHARACTER_SLOTS_DESIGN.md §3. An item_slots item's "characters": [{"character": ...}]
                 ORs their seat bits into its mask at each start: itemslots.seat_bits, HOST_CARDS_RE P1)
-   "behaviour": {"api": 1, "scripts": [{"id": "...", "lua" | "wasm": "files/behaviour/..."}], "data": {name: file},
+   "behaviour": {"api": 1, "scripts": [{"id": "...", "lua" | "wasm": "files/behaviour/...", "compile": "auto" | "never"}],
+                 "data": {name: file},
                  "bins": {name: file}, "rows": [{"kind", "index", "default"}], "assets": {...}, "characters": {name: {"character": ...}},
                  "enemies": [...], "shots": [...], "families": [...]}
                (needs "behaviour": scripts for the HoD proxy's behaviour engine, any mod may have them; groundwork,
@@ -171,7 +172,7 @@ LOBBY_SCREEN = GAME_STATE + 0x1013  # 0 title, 2 main menu, 3 Single Player page
 
 MAX_ZIP = 64 << 20                  # a patch file
 MAX_UNPACKED = 128 << 20
-MAX_ENTRIES = 64
+MAX_ENTRIES = 256                  # zip entries (a character's full body: 60+ pages; the sizes guard the rest)
 MAX_OVERLAYS = 64                   # game files one mod changes or adds
 MAX_WRITE = 64                     # bytes in one write
 HOST_SPAN = 4                       # bytes a host-rva / host-aob write may change: one immediate or displacement
@@ -226,6 +227,8 @@ CAPABILITIES = {
                    "allows it, without them) and your own game files, on your machine (the mod holds none of them)",
     "cotm-convert": "makes the mod's sprites, sounds and data from your own Circle of the Moon ROM and your own game "
                     "files, on your machine (the mod holds none of them)",
+    "pc98-convert": "makes the mod's sprites and sounds from files taken from your own Rusty (PC-98) hard-disk image "
+                    "and your own game files, on your machine (the mod holds none of them)",
     "nathan-dss": "Nathan's Dual Set-up System (his cards' attacks, summons and menus), run by the HoD proxy next to "
                   "the game (built-in mods only)",
     "card-icon": "the card icon on the equipment screen's Enchanted row for characters whose Enchanted slot holds "
@@ -251,13 +254,16 @@ CAPABILITIES = {
 # A mod names them in "features": [{"id": capability, "families": [...]}] (built-in mods only, like code-patch).
 FEATURES = {"collision-shapes": "HOD_COLLSHAPES", "nathan-dss": "HOD_FEATURES",
             "card-icon": "HOD_FEATURES", "hidden-warp": "HOD_FEATURES", "behaviour": "HOD_BEHAVIOUR",
-            "kinds": "HOD_KINDS", "gimmick-tags": "HOD_FEATURES", "menu-icons": "HOD_FEATURES"}
+            "kinds": "HOD_KINDS", "gimmick-tags": "HOD_FEATURES", "menu-icons": "HOD_FEATURES",
+            "boss-rules": "HOD_FEATURES"}
+# (boss-rules: the engine kind boss_rules, hodlib/bossrules.py: named by the loader when an installed chapter has boss
+# tags or required enemies; its rows come from the chapters, not from a mod)
 # (kinds, gimmick-tags, menu-icons: engine kinds, spec v0.28, hodlib/kinds.py. "kinds" is added for a behaviour block
 # with collision_shapes / gimmick_tags / menu_icons (HOD_KINDS=1 only keeps the proxy next to the game; it reads
 # HOD_FEATURE_DATA\kinds\ whatever the variable); the hub rows gimmick-tags / menu-icons are named by the loader when
 # the start's merged table has rows. No .hodmod names any of them. collision-shapes / hidden-warp stay for the legacy
 # path only: a manifest naming them runs as kinds on a proxy with kinds.PROXY_MARK, for one release.)
-ENGINE_FEATURES = frozenset({"behaviour", "kinds", "gimmick-tags", "menu-icons"})
+ENGINE_FEATURES = frozenset({"behaviour", "kinds", "gimmick-tags", "menu-icons", "boss-rules"})
 KINDS_VAR = "HOD_KINDS"
 # Features a mod still runs without (a HoD proxy that lacks one, e.g. a proxy older than the mod): the mod's other
 # features run; a chapter that needs the missing one names it (needs_hodmods) and its start is refused as before.
@@ -306,7 +312,11 @@ SHARED_FEATURES = ("card-icon",)
 # Behaviour data files the Mod Loader works out at each start without any feature ({"computed": id} in behaviour.data):
 # "package-text" -> {"package": n, "text_bank": the text-id bank byte of package n, << 24} for the mod's one package
 # (chapterpack.text_bank: its text banks' ids are text_bank | group << 16 | index).
-BEHAVIOUR_COMPUTED = ("package-text",)
+# "music-zones" -> {"stages": {stage name: [zone, ...]}}: the installed chapters' music zones (hodlib/musiczones.py),
+# for the Music zones game mod.
+# "options" -> {option id: chosen value}: the mod's own options as the player chose them (any behaviour mod; the
+# per-mod Debug switch left out), e.g. the Hitbox overlay's keys.
+BEHAVIOUR_COMPUTED = ("package-text", "music-zones", "options")
 
 
 def package_text_computed(package):
@@ -869,8 +879,9 @@ def _behaviour_computed(block, feature_ids, packages=()):
         fid = d.get("computed")
         if fid is None:
             continue
-        if fid in BEHAVIOUR_COMPUTED:   # (no feature: the mod's one package's number, package_text_computed)
-            if len(packages) != 1:
+        if fid in BEHAVIOUR_COMPUTED:   # (no feature: the mod's one package's number, package_text_computed; or
+            # the installed chapters' music zones, which any mod may read)
+            if fid == "package-text" and len(packages) != 1:
                 raise PatchError("behaviour.data.%s: computed %s is for a mod with one package (it has %d)" % (
                     d["name"], fid, len(packages)))
             continue
@@ -981,8 +992,8 @@ def _recipe(b, what, target):
         if lang and not target.lower().endswith("_%s.txrc" % lang):   # (game strings in the bank's own language)
             raise PatchError("%s: a text-add's lang is its text bank's language" % what)
         return out
-    _data_path(target, what + " target", ".opd")
-    fr, an = b.get("frames", []), b.get("anims", [])
+    _data_path(target, what + " target", ".opd", dlc=True)   # (an official DLC's sprite too, dlc:NN/...: served by
+    fr, an = b.get("frames", []), b.get("anims", [])        #  the HoD proxy's redirects, as its table recipes are)
     if not isinstance(fr, list) or not isinstance(an, list) or len(fr) > 32 or len(an) > 32 or not (fr or an):
         raise PatchError("%s: frames and anims are lists of up to 32" % what)
     frames = []
@@ -1528,9 +1539,9 @@ def parse_manifest(m, names=(), frozen=None):
                              "a .hodmod: game modules are made on the player's PC)" % (oid, tgt))
         if split_dlc(tgt) and (o.get("file") is not None or not isinstance(o.get("build"), dict)
                                or not isinstance(o["build"].get("kind"), str) or
-                               o["build"]["kind"] not in tuple(RECIPE_TARGETS) + RESOURCE_RECIPES):
-            raise PatchError("overlay %s: an official DLC file is only made by a table-edit or resource recipe "
-                             "(where that kind puts it)" % oid)
+                               o["build"]["kind"] not in tuple(RECIPE_TARGETS) + RESOURCE_RECIPES + ("opd-append",)):
+            raise PatchError("overlay %s: an official DLC file is only made by a table-edit, opd-append or resource "
+                             "recipe (where that kind puts it): from the player's own copy, never a carried file" % oid)
         f, build = o.get("file"), o.get("build")
         if (f is None) == (build is None):
             raise PatchError("overlay %s: either a file it carries or a build recipe, one of the two" % oid)
@@ -1900,7 +1911,8 @@ class Patch:
             raise PatchError("not a .hodmod (it is a zip holding hodmod.json)") from None
         infos = z.infolist()
         if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNPACKED:
-            raise PatchError("patch holds too much")
+            raise PatchError("patch holds too much (%d entries and %d MB unpacked at most)" % (MAX_ENTRIES,
+                                                                                         MAX_UNPACKED >> 20))
         names = {i.filename for i in infos if not i.is_dir()}
         if "hodmod.json" not in names:
             raise PatchError("not a .hodmod (no hodmod.json inside)")
@@ -2669,7 +2681,7 @@ def _resource_run(patch, build, stack, res, runs, values=None):
 
 
 def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, runs=None, names=None, fdata=None,
-              feature_ids=(), fvalues=None, resolve=None, bdata=None):
+              feature_ids=(), fvalues=None, resolve=None, bdata=None, record=None):
     """The patch's files, made on what the mods before it left: ({target: bytes}, {overlay id: recipe info}).
     Several overlays of one mod may build one file in turn: each one's expect_sha256 is the file as the one before left
     it, so the chain is as tested while every step is. res: the mod's resources (resources.Reader) for its resource
@@ -2678,7 +2690,9 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
     fdata: {} that gets {feature id: {file: bytes}}, the data files of the features in feature_ids; fvalues: {} that
     gets {feature id: {key: number}}, their computed settings (COMPUTED_SETTINGS) from the same runs; bdata: {} that
     gets {"data" | "bins": {name: bytes}}, the behaviour block's files a recipe makes (audit C3), when "behaviour" is
-    in feature_ids. resolve(v, what):
+    in feature_ids. record: {} that gets what the files come out as, for `hodtools build-hashes` (hodlib/modcheck.py):
+    {("overlay", id): {"expect_sha256": the file it starts from (None: a new file), "sha256": the file made with the
+    tested numbers}, ("feature", id, file) / ("behaviour", "data" | "bins", name): {"sha256"}}. resolve(v, what):
     an overlay's item references (raw_params) with this start's numbers; when they differ from the ones the mod was
     made with, the file is made with those first (its sha256 must match: the chain is the tested one), then with these
     (the file served)."""
@@ -2742,6 +2756,8 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
                         t, "%s's version" % " and ".join(before) if before else "another version of the game's"))
             if stock and _sha(data) != o["sha256"]:
                 notes.append("%s comes out different from the file tested (another version of a game file it reads)" % t)
+            if record is not None:
+                record[("overlay", o["id"])] = {"expect_sha256": None if o["new"] else _sha(src), "sha256": _sha(data)}
             out[t] = data
             tested[t] = stock and _sha(data) == o["sha256"]
             continue
@@ -2787,6 +2803,8 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
                 notes.append("%s comes out different from the file tested" % t)
             out[t], tout[t] = data, tried
             tested[t] = stock and _sha(tried) == o["sha256"]
+            if record is not None:
+                record[("overlay", o["id"])] = {"expect_sha256": None, "sha256": _sha(tried)}
             continue
         src = out[t] if t in out else stack.get(t)
         if src is None:
@@ -2831,6 +2849,8 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
         tried = data if tried is None else tried
         out[t], tout[t] = data, tried
         tested[t] = stock and _sha(tried) == o["sha256"]
+        if record is not None:
+            record[("overlay", o["id"])] = {"expect_sha256": _sha(tsrc), "sha256": _sha(tried)}
     for f in patch.m.get("features") or []:   # (data files of the features this start runs, from the same runs)
         if fdata is None or f["id"] not in feature_ids:
             continue
@@ -2843,6 +2863,8 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
             if _sha(data) != d["sha256"]:
                 notes.append("%s's %s comes out different from the file tested (another version of a game file it "
                              "reads)" % (f["id"], d["file"]))
+            if record is not None:
+                record[("feature", f["id"], d["file"])] = {"sha256": _sha(data)}
             fdata.setdefault(f["id"], {})[d["file"]] = data
     if bdata is not None and "behaviour" in feature_ids:   # (behaviour data and bins from the same runs: audit C3)
         for key in BEHAVIOUR_OUTPUTS:
@@ -2855,6 +2877,8 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
                 if _sha(data) != d["sha256"]:
                     notes.append("its behaviour %s file %s comes out different from the file tested (another version "
                                  "of a game file it reads)" % ("data" if key == "data" else "bin", d["name"]))
+                if record is not None:
+                    record[("behaviour", key, d["name"])] = {"sha256": _sha(data)}
                 bdata.setdefault(key, {})[d["name"]] = data
     if fvalues is not None:   # (computed settings of the features this start runs: card-icon-art's frames)
         for run in runs.values():
@@ -2873,7 +2897,7 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
 
 
 def check(patch, exe_path, game_data=None, chosen=None, allowed=None, packages_root=None, stack=None, resources=None,
-          slots=None, seats=None):
+          slots=None, seats=None, record=None):
     """How the patch fits the configured game, before anything is written:
     {status: compatible | potential | incompatible, reason, build, family, plan}.
     plan = {"early": [(write id, rva, expect, write, group)], "early_lib": [(write id, library file, rva, expect,
@@ -2890,7 +2914,8 @@ def check(patch, exe_path, game_data=None, chosen=None, allowed=None, packages_r
     items data); None: to the numbers the mod was made with.
     seats: this start's character seats (charseats.Seats, the Mod Loader's scan) for a mod that is on: its character
     references resolve to them first, then its item references to slots (plan["seats"]: {character uuid: seat} of its
-    own characters); None: to the seats it was made with (charseats.probe)."""
+    own characters); None: to the seats it was made with (charseats.probe).
+    record: {} that gets what each overlay's and data file's file comes out as (_overlays: hodlib/modcheck.py)."""
     values = patch.option_values(chosen)
     try:   # (an optional source's state, for res.<source> conditions)
         values.update(source_values(patch, resources))
@@ -3016,7 +3041,7 @@ def check(patch, exe_path, game_data=None, chosen=None, allowed=None, packages_r
                     raise PatchError(str(e)) from None
         plan["files"], infos = _overlays(patch, values, game_data, stack or Stack(game_data), packages_root, notes,
                                          resources, {}, plan["names"], plan["feature_data"], plan["features"],
-                                         plan["feature_values"], resolve, plan["behaviour_data"])
+                                         plan["feature_values"], resolve, plan["behaviour_data"], record)
 
         def value(v):
             if not isinstance(v, dict):

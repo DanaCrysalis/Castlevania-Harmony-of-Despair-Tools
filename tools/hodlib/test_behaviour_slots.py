@@ -65,7 +65,7 @@ def main():
     refused(lambda: bm.parse_enemies([en(slot="0x86200000")], kit_slots=KIT), "is at 86000000", "another slot than the module's")
     refused(lambda: bm.parse_enemies([en(), en(id="abd")], kit_slots=KIT), "listed twice", "two entries on one module")
     # through the manifest: the built CotM mod's, a made-up kit and its behaviour block
-    built = os.path.join(TOOLS, "modloader", "mods", "cotm-enemies.hodmod")
+    built = os.path.join(TOOLS, "dana_mods", "cotm-enemies.hodmod")
     with zipfile.ZipFile(built) as z:
         base = json.loads(z.read("hodmod.json").decode("utf-8"))
         names = set(z.namelist())

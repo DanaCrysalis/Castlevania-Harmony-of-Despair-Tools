@@ -1,5 +1,5 @@
 """Generic ROM art: HoD sprites made from frames of the player's own Order of Ecclesia (NDS) or Circle of the Moon
-(GBA) ROM, as a mod's data says (resource recipe kind "rom-sprite", docs/research/ROM_ART_RECIPES.md). No mod's art
+(GBA) ROM, or Rusty's PC-98 hard disk (pc98-tbl sheets), as a mod's data says (resource recipe kind "rom-sprite", docs/research/ROM_ART_RECIPES.md). No mod's art
 is written here: a .hodmod names the ROM, the source frames, what to do with them and the files that come out; the
 built-in mods' recipes are data too (hodlib/rom_art/*.json).
 
@@ -20,6 +20,7 @@ import re
 import struct
 
 from . import cotm_gfx as cg
+from . import pc98
 from . import sotn_sprites as ss
 
 PAGE = 128
@@ -45,12 +46,68 @@ ROMS = {
              "formats": ("ooe-sprite",), "whole": None},
     "AAME": {"source": "gba-rom", "name": "Castlevania: Circle of the Moon (USA)", "capability": "cotm-convert",
              "formats": ("cotm-enemy", "cotm-sheet"), "whole": cg.ROM_SIZE},
+    # (a PC-98 hard disk has no game code: this is the name the resources block's pc98-hdi accepts give the game;
+    # the release, Japanese or the English patch, is told by its files' sha256)
+    "PC98-RUSTY": {"source": "pc98-hdi", "name": "Rusty (PC-98, C-Lab)", "capability": "pc98-convert",
+                   "formats": ("pc98-tbl",), "whole": None},
 }
+PC98_ORIGINS = ("bottom-center", "center", "top-left", "game")
+# (origin "game": where the game draws each frame. PAGE0 (Rusty) and PAGE1's whip from JO.EXE's tables
+# (pc98.rusty_offsets, pc98.whip_offsets), the origin at her 64x48 player box's bottom centre, where the game centres
+# her frames (all but the rope-swing poses 36-38), so the whip lines up with her; every other frame at the game's
+# bottom-centre draw point (pc98.draw_anchor), which needs no JO.EXE)
+PC98_GAME_ANCHOR_X, PC98_GAME_ANCHOR_Y = pc98.BOX_W // 2, pc98.BOX_H
+PC98_GAME_TABLES = ("PAGE0.TBL", "PAGE1.TBL")
+# (a pc98-tbl source's "scale": the PC-98's 640x400 screen is shown 4:3, so its pixels are 1.2 times taller than wide
+# and the raw frames look squashed in HoD, whose pixels are square)
+PC98_SCALE_MODES = ("aspect", "none", "match", "factor")
+PC98_PIXEL_ASPECT = 1.2
+# (standing height in pixels, opaque rows of the first frame of animation 0, of HoD's full-size characters, measured
+# from the game's own OPD sprites by Dana: what "match" can name)
+PC98_MATCH_HEIGHTS = {"alucard": 48, "shanoa": 46, "richter": 44, "yoko": 44}
+PC98_SCALE_KEYS = {"aspect": ("pixel_aspect", "keep", "slim"), "none": (),
+                   "match": ("match", "frame", "pixel_aspect", "slim"), "factor": ("x", "y")}
+
+
+def _pc98_scale(v, what):
+    """A pc98-tbl source's scale, as {"mode", ...} with every value filled in. A string is a mode name, or a
+    character's name for "match"."""
+    if isinstance(v, str):
+        v = {"mode": "match", "match": v} if v in PC98_MATCH_HEIGHTS else {"mode": v}
+    _need(isinstance(v, dict), "%s: a mode name (%s), a character (%s) or {\"mode\": ...}" % (
+        what, " | ".join(PC98_SCALE_MODES), " | ".join(PC98_MATCH_HEIGHTS)))
+    mode = v.get("mode", "aspect")
+    _need(mode in PC98_SCALE_MODES, "%s: mode is %s" % (what, " | ".join(PC98_SCALE_MODES)))
+    _keys(v, what, (), ("mode",) + PC98_SCALE_KEYS[mode])
+    out = {"mode": mode}
+    if "pixel_aspect" in PC98_SCALE_KEYS[mode]:
+        out["pixel_aspect"] = v.get("pixel_aspect", PC98_PIXEL_ASPECT)
+        _need(_num(out["pixel_aspect"], 0.5, 2), "%s: pixel_aspect (pixel height / width) is 0.5 to 2" % what)
+        out["slim"] = v.get("slim", 1)
+        _need(_num(out["slim"], 0.5, 1.5), "%s: slim (an extra width factor) is 0.5 to 1.5" % what)
+    if mode == "aspect":
+        out["keep"] = v.get("keep", "height")
+        _need(out["keep"] in ("height", "width"), "%s: keep is height (narrower) or width (taller)" % what)
+    elif mode == "match":
+        _need("match" in v, "%s: match names a character (%s) or a height in pixels" % (
+            what, " | ".join(PC98_MATCH_HEIGHTS)))
+        m = v["match"]
+        _need((isinstance(m, str) and m in PC98_MATCH_HEIGHTS) or _whole(m, 8, 256), "%s: match is %s or a height of 8 to 256 pixels" % (
+            what, " | ".join(PC98_MATCH_HEIGHTS)))
+        out["match"] = PC98_MATCH_HEIGHTS.get(m, m) if isinstance(m, str) else m
+        out["frame"] = v.get("frame", 0)
+        _need(_whole(out["frame"], 0, 4095), "%s: frame (the pose whose height is matched) is a frame number" % what)
+    elif mode == "factor":
+        for k in ("x", "y"):
+            out[k] = v.get(k, 1)
+            _need(_num(out[k], 0.25, 4), "%s: %s is 0.25 to 4" % (what, k))
+    return out
 CARRIED_FORMATS = ("png-pages",)
 NOTE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,;:'()\-]{0,119}\Z")
 NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
 SRC_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}\Z")
 ROM_PATH_RE = re.compile(r"[A-Za-z0-9_\-]{1,64}(/[A-Za-z0-9_.\-]{1,64}){0,7}\Z")
+PC98_PATH_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}(/[A-Za-z0-9_.\-]{1,64}){0,7}\Z")   # (a DOS file at the root)
 GAME_RE = re.compile(r"(dlc:\d\d/data/)?[A-Za-z0-9_\-]{1,64}(/[A-Za-z0-9_.\-]{1,64}){0,7}\Z")
 CARRIED_RE = re.compile(r"files/[A-Za-z0-9_\-./]{1,200}\Z")
 FOLDER_RE = re.compile(r"(file:data/(opd|enemy)|package:data)(/[A-Za-z0-9_\-]{1,64}){1,6}/\Z")
@@ -112,6 +169,25 @@ def _source(name, s, code, carried_only):
             _need(_whole(size, 32, 32 * 256 + 64) and _whole(skip, 0, 64) and skip + 32 <= size,
                   "%s palettes: size 32 to 8256 bytes, skip 0 to 64 (a palette after it)" % what)
             out["palettes"] = {"at": _offset(pl["at"], what + " palettes", limit), "size": size, "skip": skip}
+        return out
+    if fmt == "pc98-tbl":
+        _keys(s, what, ("format", "tbl", "rgb"), ("dat", "black", "origin", "scale", "exe"))
+        tbl = _path(s["tbl"], PC98_PATH_RE, what + " tbl")
+        _need(tbl.upper().endswith(".TBL"), "%s: tbl names a .TBL file" % what)
+        dat = _path(s.get("dat", tbl[:-4] + ".DAT"), PC98_PATH_RE, what + " dat")
+        _need(_whole(s.get("black", 0), 0, 15), "%s: black is the palette slot 1 to 15 for the sheet's opaque colour "
+              "0 (0 or absent: the first slot the sheet never draws)" % what)
+        origin = s.get("origin", PC98_ORIGINS[0])
+        _need(origin in PC98_ORIGINS, "%s: origin is %s" % (what, " | ".join(PC98_ORIGINS)))
+        out = {"format": fmt, "tbl": tbl, "dat": dat, "rgb": _path(s["rgb"], PC98_PATH_RE, what + " rgb"),
+               "black": s.get("black", 0), "origin": origin,
+               "scale": _pc98_scale(s.get("scale", "aspect"), what + " scale")}
+        tables = origin == "game" and tbl.upper().rsplit("/", 1)[-1] in PC98_GAME_TABLES
+        _need(tables == ("exe" in s), "%s: origin game on PAGE0 or PAGE1 (Rusty, her whip) reads their places from the "
+              "game's program: name it in exe (JO.EXE), and only then" % what)
+        if tables:
+            out["exe"] = _path(s["exe"], PC98_PATH_RE, what + " exe")
+            _need(out["exe"].upper().endswith(".EXE"), "%s: exe names the game's program (JO.EXE)" % what)
         return out
     if fmt == "cotm-enemy":
         _keys(s, what, ("format", "enemy"))
@@ -412,6 +488,10 @@ def rom_spec(p):
     else:
         seen = []
         for s in p["sources"].values():
+            if s["format"] == "pc98-tbl":
+                seen += [k for k in (s["tbl"], s["dat"], s["rgb"]) + ((s["exe"],) if "exe" in s else ())
+                         if k not in seen]
+                continue
             keys = [s["sprite"], s["texture"]]
             if "palettes" in s:
                 keys.append(range_key(s["palettes"]["at"], s["palettes"]["size"]))
@@ -717,10 +797,104 @@ class _PngPages:
         return list(p) if not mirror else [p[r + x] for r in range(0, len(p), PAGE) for x in range(PAGE - 1, -1, -1)]
 
 
+class _Pc98Sheet:
+    """A PC-98 .TBL/.DAT sheet with its .RGB palette (hodlib/pc98.py): one image per frame, its origin at the
+    source's `origin` (bottom-center by default: x = -w/2, y = -h). Pixels outside the mask are 0 (transparent);
+    the sheet's opaque colour 0 (the black outlines) is moved to the slot `black`, which the palette gives colour 0's
+    RGB, as HoD draws index 0 transparent."""
+
+    def __init__(self, spec, rom):
+        self.name = spec["tbl"]
+        try:
+            self.sheet = pc98.Sheet(rom.read_file(spec["tbl"]), rom.read_file(spec["dat"]), spec["tbl"])
+            self.pal = pc98.palette(rom.read_file(spec["rgb"]), spec["rgb"])
+        except pc98.Pc98Error as e:
+            raise RomArtError(str(e)) from None
+        self.origin = spec["origin"]
+        self.offsets = {}   # (origin game: {frame: (x, y)} of its top-left in Rusty's box, from JO.EXE's tables)
+        if "exe" in spec:
+            try:
+                exe = rom.read_file(spec["exe"])
+                if spec["tbl"].upper().rsplit("/", 1)[-1] == PC98_GAME_TABLES[0]:
+                    self.offsets = pc98.rusty_offsets(exe, spec["exe"])
+                else:
+                    self.offsets = pc98.whip_anchors(pc98.whip_offsets(exe, spec["exe"]))
+            except pc98.Pc98Error as e:
+                raise RomArtError(str(e)) from None
+        self.black = spec["black"]
+        try:
+            used = self.sheet.used()
+        except pc98.Pc98Error as e:
+            raise RomArtError(str(e)) from None
+        free = [c for c in range(1, 16) if c not in used]
+        if 0 not in used:   # (no opaque black to move)
+            self.black = None
+        elif not self.black:
+            _need(free, "%s draws all 16 colours: there is no slot left for its opaque black" % self.name)
+            self.black = free[0]
+        else:
+            _need(self.black not in used, "%s draws colour %d itself: black must be a slot it never draws (%s)" % (
+                self.name, self.black, ", ".join(map(str, free)) or "none"))
+        sc = spec["scale"]
+        mode = sc["mode"]
+        if mode == "none":
+            self.sx = self.sy = 1
+        elif mode == "factor":
+            self.sx, self.sy = sc["x"], sc["y"]
+        else:
+            if mode == "match":
+                try:
+                    w, h, px = self.sheet.frame(sc["frame"])
+                except pc98.Pc98Error as e:
+                    raise RomArtError("%s scale: %s" % (self.name, e)) from None
+                tall = pc98.opaque_rows(w, h, px)
+                _need(tall, "%s scale: frame %d draws nothing, so it has no height to match" % (self.name, sc["frame"]))
+                self.sy = sc["match"] / tall
+                self.sx = self.sy / sc["pixel_aspect"]
+            elif sc["keep"] == "height":
+                self.sx, self.sy = 1 / sc["pixel_aspect"], 1
+            else:
+                self.sx, self.sy = 1, sc["pixel_aspect"]
+            self.sx *= sc["slim"]
+
+    def image(self, n, flips=True):
+        try:
+            w, h, px = self.sheet.frame(n)
+        except pc98.Pc98Error as e:
+            raise RomArtError(str(e)) from None
+        if n in self.offsets:
+            gx, gy = self.offsets[n]
+            ax, ay = PC98_GAME_ANCHOR_X - gx, PC98_GAME_ANCHOR_Y - gy   # (the origin in the frame's own pixels)
+        elif self.origin == "game":
+            ax, ay = pc98.draw_anchor(w, h)
+        else:
+            ax, ay = {"bottom-center": (w // 2, h), "center": (w // 2, h // 2), "top-left": (0, 0)}[self.origin]
+        if (self.sx, self.sy) != (1, 1):
+            _need(w * self.sx <= MAX_SIDE + 1 and h * self.sy <= MAX_SIDE + 1, "%s frame %d: %dx%d scaled is over %d "
+                  "a side" % (self.name, n, w, h, MAX_SIDE))
+            w0, h0 = w, h
+            w, h, px = pc98.resize(w, h, px, self.sx, self.sy)
+            # (the origin moves with the pixels: columns from the centre, rows from the bottom, as resize counts them)
+            ax, ay = round(w / 2 + (ax - w0 / 2) * self.sx), round(h - (h0 - ay) * self.sy)
+        _need(w <= MAX_SIDE and h <= MAX_SIDE, "%s frame %d: %dx%d, over %d a side" % (self.name, n, w, h, MAX_SIDE))
+        x, y = -ax, -ay
+        b = self.black
+        return (x, y, w, h, [0 if v is None else b if v == 0 else v for v in px])
+
+    def palette(self, i):
+        _need(i == 0, "%s: a .RGB is one palette (index 0)" % self.name)
+        pal = [tuple(pc98.rgb5(c) for c in rgb) for rgb in self.pal]
+        if self.black is not None:
+            pal[self.black] = pal[0]
+        return pal
+
+
 def _open_sources(specs, rom, files):
     out, whole = {}, None
     for name, s in specs.items():
-        if s["format"] == "ooe-sprite":
+        if s["format"] == "pc98-tbl":
+            out[name] = _Pc98Sheet(s, rom)
+        elif s["format"] == "ooe-sprite":
             out[name] = _OoeSprite(s, rom)
         elif s["format"] in ("cotm-enemy", "cotm-sheet"):
             if whole is None:
