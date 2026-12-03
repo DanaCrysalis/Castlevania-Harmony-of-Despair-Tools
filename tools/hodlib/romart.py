@@ -1,5 +1,5 @@
-"""Generic ROM art: HoD sprites made from frames of the player's own Order of Ecclesia (NDS) or Circle of the Moon
-(GBA) ROM, or Rusty's PC-98 hard disk (pc98-tbl sheets), as a mod's data says (resource recipe kind "rom-sprite", docs/research/ROM_ART_RECIPES.md). No mod's art
+"""Generic ROM art: HoD sprites made from frames of the player's own Order of Ecclesia, Dawn of Sorrow or Portrait of
+Ruin (NDS) or Circle of the Moon (GBA) ROM, or Rusty's PC-98 hard disk (pc98-tbl sheets), as a mod's data says (resource recipe kind "rom-sprite", docs/research/ROM_ART_RECIPES.md). No mod's art
 is written here: a .hodmod names the ROM, the source frames, what to do with them and the files that come out; the
 built-in mods' recipes are data too (hodlib/rom_art/*.json).
 
@@ -39,11 +39,24 @@ def range_key(offset, size):
     return "@0x%X:%d" % (offset, size)
 
 
+def _range_of(key):
+    """(offset, size) of a range key."""
+    off, size = key[3:].split(":")
+    return int(off, 16), int(size)
+
+
 # The ROMs whose readers are written: game code -> its dump kind, name, capability, the source formats it has and,
 # for a ROM read whole, its size (the one range every recipe of it reads).
 ROMS = {
     "YR9E": {"source": "nds-rom", "name": "Castlevania: Order of Ecclesia (USA)", "capability": "ooe-convert",
-             "formats": ("ooe-sprite",), "whole": None},
+             "formats": ("ooe-sprite", "ds-sprite"), "whole": None},
+    # (the two other DS games on the same engine: ds-sprite reads their so/ sprite files, or a sprite kept in the
+    # game's code (arm9 or an overlay, by RAM address: Dawn of Sorrow keeps its players' there), their sc/ pages and
+    # palettes; docs/research/ROM_ART_RECIPES.md section 12)
+    "ACVE": {"source": "nds-rom", "name": "Castlevania: Dawn of Sorrow (USA)", "capability": "dos-convert",
+             "formats": ("ds-sprite",), "whole": None},
+    "ACBE": {"source": "nds-rom", "name": "Castlevania: Portrait of Ruin (USA)", "capability": "por-convert",
+             "formats": ("ds-sprite",), "whole": None},
     "AAME": {"source": "gba-rom", "name": "Castlevania: Circle of the Moon (USA)", "capability": "cotm-convert",
              "formats": ("cotm-enemy", "cotm-sheet"), "whole": cg.ROM_SIZE},
     # (a PC-98 hard disk has no game code: this is the name the resources block's pc98-hdi accepts give the game;
@@ -51,6 +64,14 @@ ROMS = {
     "PC98-RUSTY": {"source": "pc98-hdi", "name": "Rusty (PC-98, C-Lab)", "capability": "pc98-convert",
                    "formats": ("pc98-tbl",), "whole": None},
 }
+# ds-sprite: the ROM's header (the arm9's RAM address at 0x28), and the code files hodlib/dumps.NdsRom names as
+# DSVEdit does (its /ftc/ folder): the arm9, the overlay table and each overlay (overlay9_<id>)
+NDS_HEADER = range_key(0, 0x200)
+FTC_ARM9, FTC_Y9, FTC_OVERLAY = "ftc/arm9.bin", "ftc/arm9_overlay_table.bin", "ftc/overlay9_%d"
+DS_RAM = (0x02000000, 0x023FFFFF)   # (the DS's main RAM: where a RAM address may point)
+DS_PAGES = {0x2000: 128, 0x8000: 256}   # (a 4-bit page file's size -> its width: 128x128 or 256x256)
+DS_PAGE_8BIT = (0x4000, 0x10000)        # (8-bit pages, 256-colour: not read)
+DS_MAGIC = 0xBEEFF00D                   # (a so/ sprite file's first word)
 PC98_ORIGINS = ("bottom-center", "center", "top-left", "game")
 # (origin "game": where the game draws each frame. PAGE0 (Rusty) and PAGE1's whip from JO.EXE's tables
 # (pc98.rusty_offsets, pc98.whip_offsets), the origin at her 64x48 player box's bottom centre, where the game centres
@@ -170,6 +191,8 @@ def _source(name, s, code, carried_only):
                   "%s palettes: size 32 to 8256 bytes, skip 0 to 64 (a palette after it)" % what)
             out["palettes"] = {"at": _offset(pl["at"], what + " palettes", limit), "size": size, "skip": skip}
         return out
+    if fmt == "ds-sprite":
+        return _ds_source(s, what, limit)
     if fmt == "pc98-tbl":
         _keys(s, what, ("format", "tbl", "rgb"), ("dat", "black", "origin", "scale", "exe"))
         tbl = _path(s["tbl"], PC98_PATH_RE, what + " tbl")
@@ -208,6 +231,74 @@ def _source(name, s, code, carried_only):
     _keys(s, what, ("format", "pages"))   # png-pages
     _need(isinstance(s["pages"], list) and 1 <= len(s["pages"]) <= 16, "%s: pages, 1 to 16 files" % what)
     return {"format": fmt, "pages": [_path(x, CARRIED_RE, what + " page") for x in s["pages"]]}
+
+
+def _ram(v, what):
+    """A RAM address in the DS's main RAM: a whole number or a hex string "0x..."."""
+    if isinstance(v, str) and re.fullmatch(r"0x[0-9A-Fa-f]{1,8}", v):
+        v = int(v, 16)
+    _need(_whole(v, *DS_RAM), "%s: a RAM address 0x%08X to 0x%08X (a number or \"0x...\")" % ((what,) + DS_RAM))
+    return v
+
+
+def _ds_source(s, what, limit):
+    _keys(s, what, ("format", "sprite", "pages"), ("palettes", "code"))
+    out = {"format": "ds-sprite"}
+    code = s.get("code", [])
+    _need(isinstance(code, list) and len(code) <= 8 and all(c == "arm9" or _whole(c, 0, 255) for c in code) and
+          len(set(map(str, code))) == len(code), "%s: code lists up to 8 of \"arm9\" and overlay numbers, each once" % what)
+    sp = s["sprite"]
+    if isinstance(sp, dict):
+        out["sprite"] = _ram_ref(sp, what + " sprite")
+    else:
+        out["sprite"] = _path(sp, ROM_PATH_RE, what + " sprite")
+    pg = s["pages"]
+    _need(isinstance(pg, list) and 1 <= len(pg) <= 64, "%s: pages, 1 to 64 ROM files (sc/...), in the sprite's page "
+          "order" % what)
+    out["pages"] = [_path(x, ROM_PATH_RE, what + " page") for x in pg]
+    _need(len(set(x.lower() for x in out["pages"])) == len(out["pages"]), "%s: a page twice" % what)
+    if "palettes" in s:
+        pl = s["palettes"]
+        _need(isinstance(pl, dict), "%s palettes: {ram}, {ptr} or {at, size, skip}" % what)
+        if "ram" in pl or "ptr" in pl:
+            out["palettes"] = _ram_ref(pl, what + " palettes")
+        else:
+            _keys(pl, what + " palettes", ("at", "size"), ("skip",))
+            size, skip = pl["size"], pl.get("skip", 0)
+            _need(_whole(size, 32, 32 * 256 + 64) and _whole(skip, 0, 64) and skip + 32 <= size,
+                  "%s palettes: size 32 to 8256 bytes, skip 0 to 64 (a palette after it)" % what)
+            out["palettes"] = {"at": _offset(pl["at"], what + " palettes", limit), "size": size, "skip": skip}
+    in_ram = isinstance(out["sprite"], dict) or "at" not in out.get("palettes", {"at": 0})
+    _need(in_ram == bool(code), "%s: code (the arm9 and the overlays a RAM address is in) is needed for a sprite or "
+          "palettes given by ram or ptr, and only then" % what)
+    if code:
+        out["code"] = list(code)
+    return out
+
+
+def _ram_ref(v, what):
+    """{"ram": address} (the data is there) or {"ptr": address} (a u32 there holds the data's address: a game table's
+    field, as DSVEdit's player list)."""
+    _need(isinstance(v, dict) and len(v) == 1 and ("ram" in v or "ptr" in v), "%s: {ram} or {ptr}" % what)
+    k = "ram" if "ram" in v else "ptr"
+    return {k: _ram(v[k], "%s %s" % (what, k))}
+
+
+def _ds_inputs(s):
+    """The ROM files and ranges a parsed ds-sprite source reads."""
+    keys = [] if isinstance(s["sprite"], dict) else [s["sprite"]]
+    keys += s["pages"]
+    pl = s.get("palettes", {})
+    if "at" in pl:
+        keys.append(range_key(pl["at"], pl["size"]))
+    code = s.get("code", [])
+    if "arm9" in code:
+        keys += [NDS_HEADER, FTC_ARM9]
+    ovl = [c for c in code if c != "arm9"]
+    if ovl:
+        keys.append(FTC_Y9)
+        keys += [FTC_OVERLAY % c for c in ovl]
+    return keys
 
 
 def _pal_ref(r, sources, what):
@@ -270,7 +361,8 @@ def _frame(f, i, sources, mode, what):
         _keys(f, what, ("src",), common[1:] + ("flips", "trim", "ops", "palette", "box"))
     out = {"src": f["src"]}
     if "anim" in f or "step" in f:
-        _need(src["format"] == "ooe-sprite" and "frame" not in f, "%s: anim/step only for ooe-sprite, not with frame" % what)
+        _need(src["format"] in ("ooe-sprite", "ds-sprite") and "frame" not in f,
+              "%s: anim/step only for ooe-sprite and ds-sprite, not with frame" % what)
         _need(_whole(f.get("anim"), 0, 1023) and _whole(f.get("step"), 0, 1023), "%s: anim and step 0 to 1023" % what)
         out.update(anim=f["anim"], step=f["step"])
     else:
@@ -309,8 +401,9 @@ def _sprite(s, i, sources, base_template):
           ("pack", "palettes", "rest", "boxes", "anims", "frame_count", "template"))
     opd, col = s["opd"], s["col"]
     _need(isinstance(opd, str) and NAME_RE.match(opd) and opd.lower().endswith(".opd"), "%s: opd, a .opd name" % what)
-    _need(isinstance(col, str) and NAME_RE.match(col) and col.lower().endswith(".col") and len(col) <= 32,
-          "%s: col, a .col name" % what)
+    _need(isinstance(col, str) and NAME_RE.match(col) and col.lower().endswith(".col"), "%s: col, a .col name" % what)
+    _need(len(col) <= ss.PALETTE_NAME_MAX, "%s: col %s is %d characters; the sprite keeps its .col name in an "
+          "%d-character slot (c_<5 characters>.col)" % (what, col, len(col), ss.PALETTE_NAME_MAX))
     pages = s["pages"]
     if isinstance(pages, str):
         _need(re.fullmatch(r"[A-Za-z0-9_\-]{1,26}", pages), "%s: pages, a stem (f_x) or a list of .csr names" % what)
@@ -491,6 +584,9 @@ def rom_spec(p):
             if s["format"] == "pc98-tbl":
                 seen += [k for k in (s["tbl"], s["dat"], s["rgb"]) + ((s["exe"],) if "exe" in s else ())
                          if k not in seen]
+                continue
+            if s["format"] == "ds-sprite":
+                seen += [k for k in _ds_inputs(s) if k not in seen]
                 continue
             keys = [s["sprite"], s["texture"]]
             if "palettes" in s:
@@ -720,6 +816,177 @@ class _OoeSprite:
         return [self.page[r + x] for r in range(0, len(self.page), PAGE) for x in range(PAGE - 1, -1, -1)]
 
 
+class _DsMemory:
+    """The arm9 and overlays a ds-sprite source lists, placed at their RAM addresses (the ROM's header and overlay
+    table), read by RAM address. Overlays are not compressed in the three DS games (checked on Order of Ecclesia:
+    no overlay table entry has the compressed flag); a compressed one is refused."""
+
+    def __init__(self, code, rom):
+        self.blocks = []
+        for c in code:
+            if c == "arm9":
+                h = rom.read_file(NDS_HEADER)
+                _need(len(h) >= 0x30, "the ROM's header is short")
+                at, data, what = struct.unpack_from("<I", h, 0x28)[0], rom.read_file(FTC_ARM9), "the arm9"
+            else:
+                y9 = rom.read_file(FTC_Y9)
+                ent = [struct.unpack_from("<8I", y9, i) for i in range(0, len(y9) - 31, 32)]
+                ent = [e for e in ent if e[0] == c]
+                _need(ent, "the ROM has no overlay %d" % c)
+                _need(not (ent[0][7] >> 24) & 1, "overlay %d is compressed (not read)" % c)
+                at, data, what = ent[0][1], rom.read_file(FTC_OVERLAY % c), "overlay %d" % c
+            for b, d, w in self.blocks:
+                _need(at + len(data) <= b or b + len(d) <= at, "%s and %s share RAM: list one of them" % (what, w))
+            self.blocks.append((at, data, what))
+
+    def read(self, addr, n):
+        for b, d, _ in self.blocks:
+            if b <= addr and addr + n <= b + len(d):
+                return d[addr - b:addr - b + n]
+        raise RomArtError("RAM 0x%08X (%d bytes) is in none of the code the source lists" % (addr, n))
+
+    def unpack(self, fmt, addr):
+        return struct.unpack(fmt, self.read(addr, struct.calcsize(fmt)))
+
+
+class _DsFile:
+    """A so/ sprite file read like _DsMemory, its offsets as addresses."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def read(self, addr, n):
+        _need(0 <= addr and addr + n <= len(self.data), "an offset past the sprite file's end")
+        return self.data[addr:addr + n]
+
+    def unpack(self, fmt, addr):
+        return struct.unpack(fmt, self.read(addr, struct.calcsize(fmt)))
+
+
+class _DsSprite:
+    """A sprite of Dawn of Sorrow, Portrait of Ruin or Order of Ecclesia (the DS engine DSVEdit reads; checked on
+    Order of Ecclesia's ROM, docs/research/ROM_ART_RECIPES.md section 12).
+
+    The sprite is a so/ file (u32 0xBEEFF00D; u32 offsets at 4: parts, hitboxes, frames, frame delays, animations,
+    two unused, the footer; u32 frames, u32 animations at 0x24) or kept in the game's code at a RAM address (u16
+    frames, u16 animations, u32 frame list, u32 animation list: pointers are RAM addresses). A frame is 12 bytes
+    (u16 ?, u8 hitboxes, u8 parts, u32 first hitbox, u32 first part: in a file the part offset counts from the parts
+    list); a part 16 (s16 x, y, u16 u, v, w, h, u8 page, u8 flip: bit 1 x, bit 0 y, u8 palette, u8 ?); an animation
+    8 (u32 steps, u32 first step: in a file from the frame delays list), a step 8 (u16 frame, u16 ticks, u32 ?).
+    Pages are the sc/ files in the sprite's page order, 4-bit, 128x128 (0x2000 bytes) or 256x256 (0x8000: it takes
+    four page numbers, as the game counts them). Palettes: a ROM range (as ooe-sprite) or a palette list at a RAM
+    address (u8 0, u8 ?, u8 rows, u8 0, then rows of 16 colours BGR555)."""
+
+    def __init__(self, spec, rom):
+        sp = spec["sprite"]
+        self.mem = _DsMemory(spec["code"], rom) if spec.get("code") else None
+        if isinstance(sp, dict):
+            at = self._follow(sp, "sprite")
+            self.name = "the sprite at RAM 0x%08X" % at
+            m = self.src = self.mem
+            try:
+                self.nframes, self.nanims, self.frames_at, self.anims_at = m.unpack("<HHII", at)
+            except RomArtError:
+                raise RomArtError("%s: not in the code the source lists" % self.name) from None
+            self.parts_at = self.steps_at = 0
+        else:
+            self.name = sp
+            m = self.src = _DsFile(rom.read_file(sp))
+            try:
+                hd = m.unpack("<11I", 0)
+            except RomArtError:
+                raise RomArtError("%s: not a sprite file" % sp) from None
+            _need(hd[0] == DS_MAGIC, "%s: not a sprite file (no 0xBEEFF00D)" % sp)
+            self.parts_at, self.frames_at, self.steps_at, self.anims_at = hd[1], hd[3], hd[4], hd[5]
+            self.nframes, self.nanims = hd[9], hd[10]
+        self.page_of = {}
+        self.page = []
+        n = 0
+        for k, path in enumerate(spec["pages"]):
+            tex = rom.read_file(path)
+            _need(len(tex) not in DS_PAGE_8BIT, "%s: an 8-bit (256-colour) page, not read" % path)
+            _need(len(tex) in DS_PAGES, "%s: not a page (0x2000 or 0x8000 bytes, 4-bit)" % path)
+            w = DS_PAGES[len(tex)]
+            self.page.append((w, [v for b in tex for v in (b & 15, b >> 4)]))
+            self.page_of[n] = k
+            n += 1 if w == 128 else 4
+        self.pals = spec.get("palettes")
+        if self.pals and "at" in self.pals:
+            self.block = rom.read_file(range_key(self.pals["at"], self.pals["size"]))
+            _need(len(self.block) == self.pals["size"], "palette range: short")
+
+    def _follow(self, ref, what):
+        """The RAM address of {ram} or {ptr}."""
+        if "ram" in ref:
+            return ref["ram"]
+        at = self.mem.unpack("<I", ref["ptr"])[0]
+        _need(DS_RAM[0] <= at <= DS_RAM[1], "the %s pointer at RAM 0x%08X holds 0x%08X, not a RAM address" % (
+            what, ref["ptr"], at))
+        _need(any(b <= at < b + len(d) for b, d, _ in self.mem.blocks), "the %s pointer at RAM 0x%08X points to "
+              "0x%08X, in none of the code the source lists (an asset? name its so/ file as the sprite)" % (
+                  what, ref["ptr"], at))
+        return at
+
+    def parts(self, n):
+        _need(0 <= n < self.nframes, "%s has no frame %d (%d)" % (self.name, n, self.nframes))
+        def damaged():
+            return RomArtError("%s: frame %d is damaged" % (self.name, n))
+        try:
+            _, _, count, _, off = self.src.unpack("<HBBII", self.frames_at + 12 * n)
+        except RomArtError:
+            raise damaged() from None
+        _need(count <= MAX_PARTS, "%s frame %d: %d parts" % (self.name, n, count))
+        out = []
+        for i in range(count):
+            try:
+                x, y, u, v, w, h, page, fl, _, _ = self.src.unpack("<hhHHHHBBBB", self.parts_at + off + 16 * i)
+            except RomArtError:
+                raise damaged() from None
+            out.append((x, y, u, v, w, h, page, bool(fl & 2), bool(fl & 1)))
+        return out
+
+    def anim_frame(self, a, k):
+        _need(0 <= a < self.nanims, "%s has no animation %d (%d)" % (self.name, a, self.nanims))
+        try:
+            count, start = self.src.unpack("<II", self.anims_at + 8 * a)
+        except RomArtError:
+            raise RomArtError("%s: animation %d is damaged" % (self.name, a)) from None
+        _need(k < count, "%s: animation %d has %d steps, no step %d" % (self.name, a, count, k))
+        try:
+            return self.src.unpack("<H", self.steps_at + start + 8 * k)[0]
+        except RomArtError:
+            raise RomArtError("%s: animation %d step %d is damaged" % (self.name, a, k)) from None
+
+    def image(self, n, flips=True):
+        pieces = []
+        parts = self.parts(n)
+        _need(sum(p[4] * p[5] for p in parts) <= MAX_SIDE * MAX_SIDE * 8, "%s frame %d: too many pixels" % (self.name, n))
+        for x, y, u, v, w, h, page, fx, fy in parts:
+            _need(page in self.page_of, "%s frame %d: a part on page %d, which the source's pages do not hold" % (
+                self.name, n, page))
+            pw, px_ = self.page[self.page_of[page]]
+            _need(u + w <= pw and v + h <= pw, "%s frame %d: a part outside its page" % (self.name, n))
+            fx, fy = fx and flips, fy and flips
+            px = [px_[(v + (h - 1 - r if fy else r)) * pw + u + (w - 1 - c if fx else c)]
+                  for r in range(h) for c in range(w)]
+            pieces.append((x, y, w, h, px))
+        return compose(pieces)
+
+    def palette(self, i):
+        _need(self.pals is not None, "%s: the source names no palettes" % self.name)
+        if "at" in self.pals:
+            at = self.pals["skip"] + 32 * i
+            _need(at + 32 <= len(self.block), "%s: no palette %d in its range" % (self.name, i))
+            cols = struct.unpack_from("<16H", self.block, at)
+        else:
+            ram = self._follow(self.pals, "palettes")
+            z0, _, rows, z1 = self.mem.read(ram, 4)
+            _need(z0 == 0 and z1 == 0, "%s: no palette list at RAM 0x%08X" % (self.name, ram))
+            _need(i < rows, "%s: no palette %d (the list has %d)" % (self.name, i, rows))
+            cols = self.mem.unpack("<16H", ram + 4 + 32 * i)
+        return [(c & 31, (c >> 5) & 31, (c >> 10) & 31) for c in cols]
+
+
 class _CotmFrames:
     """Circle of the Moon OAM part frames: an enemy's (its graphics and sprite rows) or a sheet's (offsets)."""
 
@@ -896,6 +1163,8 @@ def _open_sources(specs, rom, files):
             out[name] = _Pc98Sheet(s, rom)
         elif s["format"] == "ooe-sprite":
             out[name] = _OoeSprite(s, rom)
+        elif s["format"] == "ds-sprite":
+            out[name] = _DsSprite(s, rom)
         elif s["format"] in ("cotm-enemy", "cotm-sheet"):
             if whole is None:
                 whole = cg.check_rom(rom.read_file(range_key(0, cg.ROM_SIZE)))

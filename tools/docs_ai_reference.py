@@ -116,6 +116,8 @@ VALUE_DOC = {
     "in_water": ("1 / 0", "1 when its position is in water (the game's own water test)."),
     "sees_player": ("1 / 0", "1 when no wall lies between it and the player (the game's own line test), 0 with no "
                              "player."),
+    "has_path": ("1 / 0", "1 when the level links a patrol path to this placement (the Level Editor's Paths layer): "
+                          "`move path` follows it. 0 in the preview, which has no level."),
     "room": ("number", "`room`: the number of the room it is in; `room(player)`: the player's room; `room(home)`: the "
                        "room it started in (0: outside any room). `room(player) == room(home)` is \"the player is in "
                        "its room\"."),
@@ -130,7 +132,8 @@ VALUE_DOC = {
 # enemyai.ACTIONS must be here.
 ACTION_DOC = {
     "move": (["move stop", "move toward player SPEED", "move away player SPEED", "move forward SPEED",
-              "move home SPEED", "move patrol SPEED", "move fly toward player SPEED", "move hover SPEED"],
+              "move home SPEED", "move patrol SPEED", "move fly toward player SPEED", "move hover SPEED",
+              "move path", "move path SPEED"],
              "A movement setting: it is kept and applied every frame until another `move` (also during a `wait` and "
              "after a `goto`). SPEED is in px a frame (1 = 60 px/s); its sign is ignored. See \"Moves\" below.",
              "Both kinds. The game moves an enemy at most about 8 px a frame, so speeds above 8 are cut there (the "
@@ -546,6 +549,13 @@ def build():
         "`leash R` limits every move sideways to R px from home.",
         "Flying or walking: a walker with gravity on moves sideways only; `gravity off` (or a flyer) lets `home` and "
         "`fly toward player` move it up and down too.",
+        "`move path [SPEED]` (in the Rules / State machine tabs: \"follow its patrol path\"): along the patrol path "
+        "the level links to this placement (the Level Editor's Paths layer), pausing at each point and turning at its "
+        "ends as the path says; SPEED px a frame, left out or 0: the path's own speed. Each frame of `move path` is one "
+        "step of the path, so it picks up where it left off. With no path it stands (so does the preview). Only enemies "
+        "made from base-game enemies (not bosses): a DLC base's AI runs in its own module, which has no paths. On a "
+        "copy with \"plus mine\" the path walks it until your AI's first `move`, and comes back only with `move path` "
+        "(for example `if has_path: move path` in its calm state).",
     ])
 
     # ---- shots

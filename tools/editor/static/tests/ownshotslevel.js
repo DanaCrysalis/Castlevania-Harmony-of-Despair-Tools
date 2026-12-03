@@ -15,7 +15,7 @@
   for (let k = 0; k < 200 && !S.ready; k++) await new Promise((r) => setTimeout(r, 100));
   if (!(S.project && S.project.name === LEVEL)) {   // (the suite level, made by testlevel.js; nothing is saved to it)
     S.dirty = false; S.edits = 0;
-    const sel = $('sel-project'); sel.value = LEVEL; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = LEVEL; await openNamed(LEVEL);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === LEVEL && S.savedAs === LEVEL); k++) await new Promise((r) => setTimeout(r, 100));
   }
   const fx = await (await fetch('/static/tests/own_level_shape.json', { cache: 'no-store' })).json();

@@ -30,7 +30,9 @@ Kind files (ASCII, LF, positional fields; the proxy's own reading of them is K2-
     end                                                            closes the stage
   gimmick_tags.txt
     kinds 1
-    tag <gimmick> <tag: 8 hex digits> <draw 0|1> <activation prompt|touch> <prompt_text: 8 hex digits, 0 = keep> <mod id>
+    tag <gimmick> <tag: 8 hex digits> <draw 0|1> <activation prompt|touch|switched> <prompt_text: 8 hex digits, 0 = keep> <mod id>
+    ("kinds 2" at the top when a row is "switched": a mirror off until the gimmick it is linked under sends it on;
+    it needs a proxy with GATES_MARK, docs/research/ENEMY_GATES.md)
   menu_icons.txt
     kinds 1
     icon <slot> <character> <frame> <dim_frame> <mod id>
@@ -41,6 +43,12 @@ shapes include a v2 body (free heights) writes "kinds 2" at the top of collision
 shape made by a cell_height pure function ("height": "<pure id>", WASM_LOADTIME_COMPILE.md §17) writes "kinds 3" and
 needs PROXY_MARK3 ("hodkinds 3"): the proxy bakes the function after the mods load and builds the body then (a body
 the v2 rule refuses, or a failed function, makes that shape act like its stock code; the loader can't check it ahead).
+A start with a one-way kind (KINDS_ONEWAY, docs/research/ONE_WAY_COLLISION.md §2: oneway-wall-right stops bodies going
+right, oneway-wall-left going left, oneway-ceiling going up; no floor, everyone else reads air there; oneway-floor, §7: a
+floor you jump up through and can't drop down through) writes "kinds 4"
+and needs PROXY_MARK4 ("hodkinds 4"). So does a start with a player-only shape (KIND_PLAYER, ONE_WAY_COLLISION.md §5:
+"alias": a stock one-way floor code, written "alias:<2 hex digits>" in place of the mask; the player reads that code,
+the game's enemy code reads air: stairs enemies ignore).
 """
 import json
 import os
@@ -49,15 +57,43 @@ import re
 PROXY_MARK = b"hodkinds 1"
 PROXY_MARK2 = b"hodkinds 2"         # (the proxy also builds v2 bodies: collision_shapes.txt "kinds 2")
 PROXY_MARK3 = b"hodkinds 3"         # (... and shapes made by a cell_height pure function: "kinds 3", "pure:<id>")
+PROXY_MARK4 = b"hodkinds 4"         # (... and the one-way kinds: "kinds 4", ONE_WAY_COLLISION.md §2)
+GATES_MARK = b"hodgates 1"          # (... and "switched" mirror tags and enemy-switch groups: ENEMY_GATES.md)
 PURE_KIND = "cell_height"
 FOLDER = "kinds"                     # HOD_FEATURE_DATA\kinds\ (a folder of its own: no mod id clashes with it)
 FILES = {"collision_shapes": "collision_shapes.txt", "gimmick_tags": "gimmick_tags.txt", "menu_icons": "menu_icons.txt"}
 KEYS = tuple(FILES)                  # (the behaviour block's kind keys)
+# the engine kinds whose rows come from the installed chapters, not from a mod's behaviour block (written and taken
+# away by write_files with the others: hodlib/bossrules.py, hodlib/enemypaths.py)
+ENGINE_FILES = ("boss_rules.txt", "enemy_paths.txt")
 HUB_IDS = {"gimmick_tags": "gimmick-tags", "menu_icons": "menu-icons"}   # (hub rows the loader names in HOD_FEATURES)
 
 SHAPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}\Z")
-SHAPE_KEYS = {"id", "name", "kind", "rects", "mask", "height", "water", "default_code", "slopes"}
+SHAPE_KEYS = {"id", "name", "kind", "rects", "mask", "height", "water", "default_code", "slopes", "alias"}
 KINDS_V1 = ("solid", "platform", "hazard", "hazard-platform")
+# One-way kinds (ONE_WAY_COLLISION.md §2): only the right wall probe (823C2720: a body moving right), only the left one
+# (823C2468: moving left), or only the ceiling probe sees the body; no floor; every other caller reads air (0x00), so
+# the walk and ground checks let bodies in and the probes push them back from the one side. A whole cell is allowed.
+# oneway-floor (ONE_WAY_COLLISION.md §7): only the floor probe sees the body, as a platform's but never dropped through
+# (Down + jump does not pass it); the other callers read a platform's stand-ins, the player's ground check solid ground
+# on its top row (the proxy's own rule, not in the tables).
+KINDS_ONEWAY = ("oneway-wall-right", "oneway-wall-left", "oneway-ceiling", "oneway-floor")
+KINDS = KINDS_V1 + KINDS_ONEWAY   # (the kinds with a body)
+# The player-only kind (ONE_WAY_COLLISION.md §5): no body; "alias" names a stock one-way floor code (ALIAS_CODES) that
+# the proxy hands every caller but the game's enemy code, which reads air there (stairs the enemies ignore).
+KIND_PLAYER = "player-only"
+
+
+def _alias_ok(c):
+    if c in (0x01, 0x09):
+        return True
+    if c & 0x03 != 0x01 or not c & 0xC0:
+        return False
+    n, off = c >> 6, (c >> 4) & 3
+    return n == 3 or (n == 2 and not off & 1) or (n == 1 and off == 0)
+
+
+ALIAS_CODES = tuple(c for c in range(256) if _alias_ok(c))   # (30: the one-way floors and the floor slope pieces)
 KINDS_LATER = {"walls": "v1b", }     # (kinds known but not open yet: refused with the stage that opens them)
 MAX_SHAPES = 64                      # per mod
 MAX_RECTS = 16
@@ -72,7 +108,7 @@ MAX_ROOM = 255
 
 GIMMICKS = ("warpMirror",)           # (v1)
 TAG_KEYS = {"gimmick", "tag", "draw", "activation", "prompt_text"}
-ACTIVATIONS = ("prompt", "touch")
+ACTIVATIONS = ("prompt", "touch", "switched")
 MAX_TAGS = 32
 
 ICON_KEYS = {"slot", "characters", "frame", "dim_frame"}
@@ -101,11 +137,24 @@ ELEF_SHAPES = [
      "default_code": 21},
     {"id": "quarter-bottom-right", "name": "Quarter block, bottom right", "kind": "solid", "rects": [[8, 8, 16, 16]],
      "default_code": 22},
-]
+    {"id": "oneway-wall-right", "name": "One-way wall, stops going right", "kind": "oneway-wall-right",
+     "rects": [[0, 0, 16, 16]]},
+    {"id": "oneway-wall-left", "name": "One-way wall, stops going left", "kind": "oneway-wall-left",
+     "rects": [[0, 0, 16, 16]]},
+    {"id": "oneway-ceiling", "name": "One-way ceiling (solid from below only)", "kind": "oneway-ceiling",
+     "rects": [[0, 0, 16, 16]]},
+    {"id": "oneway-floor", "name": "One-way floor (jump up through, no dropping down)", "kind": "oneway-floor",
+     "rects": [[0, 0, 16, 16]]},
+] + [{"id": "player-only-%02x" % c, "kind": KIND_PLAYER, "alias": c, "name": "Player-only %s%s" % (
+    "ledge" if c in (0x01, 0x09) else "stairs %s, %s%s" % (
+        {1: "45°", 2: "over 2 cells", 3: "over 4 cells"}[c >> 6], "rising right" if c & 4 else "falling right",
+        "" if c >> 6 == 1 else ", piece %d from the top" % (((c >> 4) & 3) // (2 if c >> 6 == 2 else 1) + 1)),
+    " (water)" if c & 8 else "")} for c in ALIAS_CODES]   # (the Slope line's "player only" stairs: the editor hides them)
 ELEF_TAGS = [
     {"gimmick": "warpMirror", "tag": "HIDE", "draw": False},
     {"gimmick": "warpMirror", "tag": "AUTO", "draw": False, "activation": "touch"},
     {"gimmick": "warpMirror", "tag": "DOOR", "draw": False, "prompt_text": 0x000C001C},   # ("Enter": group 12 line 28)
+    {"gimmick": "warpMirror", "tag": "SWON", "activation": "switched"},   # (off until switched on: ENEMY_GATES.md)
 ]
 
 VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "collision_shape_vectors.json")
@@ -210,6 +259,8 @@ STANDINS = {
     ("platform", True): {"E": (0x08, 0x08), "F": (0x09, 0x09), "T": (0x29, 0x29), "B": (0x08, 0x39)},
     ("hazard-platform", False): {"E": (0x00, 0x00), "F": (0x05, 0x05), "T": (0x05, 0x00)},   # (no B: refused)
     ("hazard", False): {"E": (0x00, 0x00), "F": (0x04, 0x04), "T": (0x04, 0x00), "B": (0x00, 0x04)},
+    **{(k, False): {"E": (0x00, 0x00), "F": (0x00, 0x00), "T": (0x00, 0x00), "B": (0x00, 0x00)} for k in KINDS_ONEWAY},
+    ("oneway-floor", False): {"E": (0x00, 0x00), "F": (0x01, 0x01), "T": (0x21, 0x21), "B": (0x00, 0x31)},   # (a platform's)
 }
 
 
@@ -223,7 +274,7 @@ def check_body(mask, kind, water, what):
     stand-ins use (exact for v1, quantised for v2). Raises KindsError naming the shape and the rule."""
     if not any(mask):
         raise KindsError("%s: the body is empty" % what)
-    if all(mask):
+    if all(mask) and kind not in KINDS_ONEWAY:   # (a one-way whole cell has no stock code)
         raise KindsError("%s: the body is the whole cell (use the game's own codes for a full cell)" % what)
     profiles = []
     for x in range(16):
@@ -318,8 +369,23 @@ def parse_shape(e, what, pure=None):
     kind = e.get("kind")
     if kind in KINDS_LATER:
         raise KindsError("%s: kind %s comes with %s" % (w, kind, KINDS_LATER[kind]))
-    if kind not in KINDS_V1:
-        raise KindsError("%s: kind is one of %s" % (w, ", ".join(KINDS_V1)))
+    if kind not in KINDS and kind != KIND_PLAYER:
+        raise KindsError("%s: kind is one of %s" % (w, ", ".join(KINDS + (KIND_PLAYER,))))
+    dc = e.get("default_code")
+    if dc is not None and (isinstance(dc, bool) or dc not in DEFAULT_CODES):
+        raise KindsError("%s: default_code is one of 0x11-0x1F (17-31; only for levels made before shapes had ids)" % w)
+    if (kind == KIND_PLAYER) != ("alias" in e):
+        raise KindsError("%s: alias goes with kind %s (and it needs one)" % (w, KIND_PLAYER))
+    if kind == KIND_PLAYER:   # (no body: the proxy gives the player the stock code, enemies air)
+        a = e["alias"]
+        if set(e) & {"rects", "mask", "height", "water"}:
+            raise KindsError("%s: a player-only shape has an alias code only (no rects, mask, height or water)" % w)
+        if isinstance(a, bool) or a not in ALIAS_CODES:
+            raise KindsError("%s: alias is a stock one-way floor code (0x01, 0x09 or a floor slope piece without the "
+                             "wall bit)" % w)
+        return {"id": sid, "name": name or sid, "kind": kind, "water": False, "mask": None, "profiles": "",   # (the code
+                # carries water: the file line says 0, as the proxy wants)
+                "version": 4, "default_code": dc, "pure": None, "alias": a}
     if ("rects" in e) + ("mask" in e) + ("height" in e) != 1:
         raise KindsError("%s: rects, mask or height (one of them)" % w)
     water = e.get("water", False)
@@ -331,20 +397,20 @@ def parse_shape(e, what, pure=None):
             raise KindsError("%s.height: the id of one of the block's pure functions of kind %s" % (w, PURE_KIND))
         if water and kind not in ("solid", "platform"):
             raise KindsError("%s: water only with solid or platform (water never hurts)" % w)
+        if kind in KINDS_ONEWAY:
+            raise KindsError("%s: a one-way kind takes rects or mask, not height" % w)
         mask, profiles = None, []
     else:
         mask = rects_mask(e["rects"], w + " rects") if "rects" in e else picture_mask(e["mask"], w + " mask")
         profiles = check_body(mask, kind, water, w)
-    dc = e.get("default_code")
-    if dc is not None and (isinstance(dc, bool) or dc not in DEFAULT_CODES):
-        raise KindsError("%s: default_code is one of 0x11-0x1F (17-31; only for levels made before shapes had ids)" % w)
     return {"id": sid, "name": name or sid, "kind": kind, "water": water, "mask": mask, "profiles": "".join(profiles),
-            "version": 3 if mask is None else body_version(mask), "default_code": dc, "pure": hp}
+            "version": 4 if kind in KINDS_ONEWAY else 3 if mask is None else body_version(mask), "default_code": dc,
+            "pure": hp, "alias": None}
 
 
 def parse_collision_shapes(v, pure=None):
     """A block's collision_shapes -> [{id, name, kind, water, mask (256 ints 0/1, y * 16 + x; None for a shape made by
-    a cell_height function), profiles, version (1, 2, or 3: made by a function), default_code, pure (its pure id or
+    a cell_height function), profiles, version (1, 2, 3: made by a function, or 4: a one-way kind), default_code, pure (its pure id or
     None)}]. pure: {pure id: kind} of the block (pure_heights). Raises KindsError."""
     if not isinstance(v, list) or len(v) > MAX_SHAPES:
         raise KindsError("behaviour.collision_shapes: a list of up to %d shapes" % MAX_SHAPES)
@@ -393,7 +459,7 @@ def parse_gimmick_tags(v, text_ok=None):
             raise KindsError("%s: draw is true or false" % w)
         act = e.get("activation", "prompt")
         if act not in ACTIVATIONS:
-            raise KindsError("%s: activation is prompt or touch" % w)
+            raise KindsError("%s: activation is prompt, touch or switched" % w)
         pt = e.get("prompt_text")
         if pt is not None:
             _int(pt, w + " prompt_text (group << 16 | line)", 1, 0xFFFFFFFF)
@@ -687,11 +753,13 @@ def files_text(merged, tables):
         raise KindsError("the start's chapters use %d collision shapes (at most %d)" % (len(used), MAX_FILE_SHAPES))
     if tables:
         num = {k: i + 1 for i, k in enumerate(used)}
-        lines = ["kinds %d" % max([1] + [3 if merged["shapes"][k]["mask"] is None else
+        lines = ["kinds %d" % max([1] + [4 if merged["shapes"][k]["kind"] in KINDS_ONEWAY + (KIND_PLAYER,) else
+                                          3 if merged["shapes"][k]["mask"] is None else
                                           body_version(merged["shapes"][k]["mask"]) for k in used])]
         for k in used:
             s = merged["shapes"][k]
             lines.append("shape %d %s %s %s %d %s" % (num[k], s["mod_id"], s["id"], s["kind"], int(s["water"]),
+                                                      "alias:%02x" % s["alias"] if s.get("alias") is not None else
                                                       "pure:" + s["pure"] if s["mask"] is None else mask_hex(s["mask"])))
         for st in sorted(tables):
             if not STAGE_NAME_RE.match(st):
@@ -705,7 +773,8 @@ def files_text(merged, tables):
             lines.append("end")
         out[FILES["collision_shapes"]] = "\n".join(lines) + "\n"
     if merged["gimmick_tags"]:
-        out[FILES["gimmick_tags"]] = "\n".join(["kinds 1"] + [
+        out[FILES["gimmick_tags"]] = "\n".join([
+            "kinds 2" if any(t["activation"] == "switched" for t in merged["gimmick_tags"]) else "kinds 1"] + [
             "tag %s %08x %d %s %08x %s" % (t["gimmick"], t["value"], int(t["draw"]), t["activation"], t["prompt_text"],
                                            t["mod_id"]) for t in merged["gimmick_tags"]]) + "\n"
     if merged["menu_icons"]:
@@ -724,7 +793,7 @@ def write_files(root, texts):
     folder = os.path.join(root, FOLDER)
     if texts:
         os.makedirs(folder, exist_ok=True)
-    for name in FILES.values():
+    for name in list(FILES.values()) + [n for n in ENGINE_FILES if n not in FILES.values()]:
         p = os.path.join(folder, name)
         if name in texts:
             tmp = p + ".tmp"
@@ -764,10 +833,10 @@ def v1_bodies():
 
 def vectors():
     """[{kind, water, mask (hex), tables: {name: 512 hex digits, one u8 per entry}}]: every v1 body under every kind
-    and water it allows."""
+    and water it allows (the one-way kinds also as a whole cell)."""
     out = []
-    for mask in v1_bodies():
-        for kind in KINDS_V1:
+    for mask in v1_bodies() + [[1] * 256]:
+        for kind in KINDS:
             for water in (False, True):
                 try:
                     check_body(mask, kind, water, "vector")

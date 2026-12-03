@@ -6,7 +6,7 @@
 //     [, strip_status =, seconds =, order =]} -> handle
 //   hod.attack_rule{player = p, add_elements = ... [, hits = n, seconds = n, order =]} -> handle
 //   hod.modifier{stat = "mp_gain" | "str" | "int" | "def" | "lck" | "atk" | "speed" | "jump" | "attack_speed" |
-//     "mp_regen" | "air_jumps" | "backdash" | "kick" | "can_kick" | "air_backdash" [, player = p, add = n, scale = n, source = "hit"|"curse"|"item"|"hearts"|"other" (mp_gain only;
+//     "mp_regen" | "air_jumps" | "backdash" | "kick" | "can_kick" | "air_backdash" | "ability.<name or 1-43>" [, player = p, add = n, scale = n, source = "hit"|"curse"|"item"|"hearts"|"other" (mp_gain only;
 //     "curse" is the curse status's drain, a negative amount), weapon = n (atk only: the global weapon index the getter
 //     reads, 0-65535; Lua only), at_least = n, at_most = n, seconds =, order =]} -> handle;
 //     hod.set_modifier(h, {add =, scale =, at_least = n or false, at_most = n or false}) -> bool
@@ -20,6 +20,9 @@
 //     can_kick: from the character's own answer, 1 or 0 (Charlotte, Yoko), a result of 0.5 or more lets the player
 //     dive kick; air_backdash: backdashes in the air before landing, from 0, rounded and held at 0-3, the ground
 //     backdash's push (base-game characters only, the local player))
+//     (ability.<name or id> (Equipment abilities 2026-12-04): an armour ability granted, stacking with what is worn: the
+//     chain from 0 is added to the equipment sum by the game's own rule for that id (bh_ability.h); counts (the rings)
+//     take floor(n), up to 6; local players)
 //   hod.withdraw(h) -> bool (a claim on an added row returns to its default and stays; the rest go);
 //   hod.rule_uses(h) -> hits / swings counted (damage and attack rules), else nil
 //   hod.body_override(p [, {frame_map = {[from] = to, ...}, palette = n, palette_of = "name", hide = bool,
@@ -39,7 +42,8 @@
 //               i32 strip, f64 seconds, i32 order) -> i32
 //   attack_rule(i32 player, i32 add, i32 hits, f64 seconds, i32 order) -> i32
 //   modifier(i32 player, i32 stat (1 mp_gain, 2 str, 3 int, 4 def, 5 lck, 6 atk, 7 speed, 8 jump, 9 attack_speed,
-//            10 mp_regen, 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash), i32 source (-1 any; mp_gain only: 0-4), f64 add, f64 scale, f64 seconds, i32 order) -> i32
+//            10 mp_regen, 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash, 16 ability), i32 source (-1 any; mp_gain only: 0-4;
+//            ability: the ability id 1-43), f64 add, f64 scale, f64 seconds, i32 order) -> i32
 //   set_modifier(i32 h, f64 add, f64 scale) -> i32;  withdraw(i32 h) -> i32;  rule_uses(i32 h) -> i32 (-1: none)
 //   modifier_limits(i32 h, f64 at_least, f64 at_most) -> i32: both limits at once (NaN: none on that side)
 //   body_override(i32 player, i32 palette (-1 the game's), i32 hide, i32* pairs (from, to), i32 npairs) -> i32
@@ -508,6 +512,11 @@ static int api_modifier(lua_State* L) {
   if (!st) luaL_error(L, "%s: stat (a name) is required", fn);
   for (const auto& k : kStats)
     if (!strcmp(st, k.name)) x.stat = k.stat;
+  int ability = ability_parse(st);   // ("ability.<name>" / "ability.<1-43>": spec "Equipment abilities")
+  if (ability < 0)
+    luaL_error(L, "%s: '%s' is not an ability (ability.<1-43>, or a name such as ability.thief_ring: the spec's "
+               "\"Equipment abilities\" table)", fn, st);
+  if (ability > 0) x.stat = MS_ABILITY;
   if (!x.stat) {
     for (int i = 0; kStatsLater[i]; i++)
       if (!strcmp(st, kStatsLater[i]))
@@ -532,6 +541,7 @@ static int api_modifier(lua_State* L) {
     x.source = (uint8_t)s;
   }
   lua_pop(L, 1);
+  if (ability > 0) x.source = (uint8_t)ability;
   lua_Integer weapon = 0;
   if (rl_int(L, 1, "weapon", 0, 65535, fn, &weapon)) {   // (the global weapon index: the getter's r4)
     if (x.stat != MS_ATK) luaL_error(L, "%s: weapon is for atk only", fn);
@@ -765,10 +775,12 @@ m3ApiRawFunction(wapi_modifier) {
   m3ApiGetArg(int32_t, order);
   WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
   if (!wm_pay(runtime, kRuleCallCost)) m3ApiTrap(wm_pay_trap(runtime));
-  if (stat < MS_MP_GAIN || stat > MS_LAST || source < -1 || source > 4 || (stat != MS_MP_GAIN && source != -1) ||
+  bool ab = stat == MS_ABILITY;
+  if (stat < MS_MP_GAIN || stat > MS_LAST || (ab ? (source < 1 || source >= kAbilities) : (source < -1 || source > 4)) ||
+      (stat != MS_MP_GAIN && !ab && source != -1) ||
       !(add >= -1e9 && add <= 1e9) || !(scale >= 0 && scale <= 1e6) || !wr_seconds_ok(seconds) || !wr_order_ok(order))
     m3ApiTrap("hod.modifier: stat 1 mp_gain (source -1-4), 2 str, 3 int, 4 def, 5 lck, 6 atk, 7 speed, 8 jump, 9 attack_speed, "
-              "10 mp_regen, 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash (source -1), add within 1e9, scale 0-1e6, seconds 0 or 1/60 s-1 year");
+              "10 mp_regen, 11 air_jumps, 12 backdash, 13 kick, 14 can_kick, 15 air_backdash (source -1), 16 ability (source = the ability id 1-43), add within 1e9, scale 0-1e6, seconds 0 or 1/60 s-1 year");
   bool bad = false;
   Modifier x = {};
   x.player = wr_player(wp, &bad);

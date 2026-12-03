@@ -22,6 +22,10 @@
 //                 +0x1A8 itself, as message 521 does, and makes no prompt. The game's own checks still run (the player
 //                 can act, the warp's own start check); only the first end ever warps (the second shows nothing)
 //   prompt_text   825A0E88's handler swaps the text id (only 0x000C001A with reply 267 from a tagged mirror)
+//   switched      (activation "switched"; a file with such a row starts "kinds 2"; ENEMY_GATES.md) the mirror is off
+//                 until the gimmick it is linked under sends it on (message 522, byte +20 = 1; the mirror's own handler
+//                 823AF7D0 ignores 522): while off it is not drawn, makes no prompt and drops message 521 (the use);
+//                 off again on 522 with +20 = 0. Each mirror object starts off when its parameter reader runs
 // The parameter reader's handler records the object and its tag row. Every warpMirror runs the parameter reader when it
 // is set up, so an object address reused by a later mirror is recorded or cleared again then; one reused by another
 // kind of object never reaches the mirror's draw, and the message handlers check the object's vtable.
@@ -39,7 +43,7 @@ constexpr uint32_t kMirrorText = 0x000C001A, kEnterText = 0x000C001C;   // ("Ent
 constexpr uint32_t kPromptReply = 267;   // (825A0E88's r5 for the mirror's prompt)
 struct Tag {
   uint32_t value;   // (word 3)
-  bool draw, touch;
+  bool draw, touch, switched;
   uint32_t text;    // (0: the game's own)
   char mod[65];
 };
@@ -52,11 +56,13 @@ constexpr int kMax = 256;   // (tagged mirrors recorded at once; full: the oldes
                             //  of mirrors gone with their stage stay until then: a stage holds a few tagged mirrors)
 static uint32_t g_obj[kMax];
 static uint8_t g_kind[kMax];   // (the tag row + 1)
+static uint8_t g_on[kMax];     // (a switched mirror: its switch sent on)
 static int g_n, g_next;
 static SRWLOCK g_lock = SRWLOCK_INIT;
-static volatile LONG g_full_logged, g_first_logged, g_auto_logged, g_door_logged;
+static volatile LONG g_full_logged, g_first_logged, g_auto_logged, g_door_logged, g_on_logged;
 
-// Parses gimmick_tags.txt ("kinds 1", then "tag warpMirror <tag hex8> <draw 0|1> <prompt|touch> <text hex8> <mod>");
+// Parses gimmick_tags.txt ("kinds 1" or "kinds 2", then "tag warpMirror <tag hex8> <draw 0|1>
+// <prompt|touch|switched> <text hex8> <mod>");
 // identical rows from two mods are one row; two different rows for one tag refuse the file
 static bool parse_tags(const std::string& text, char* why, size_t whyn) {
   g_ntags = 0;
@@ -73,7 +79,7 @@ static bool parse_tags(const std::string& text, char* why, size_t whyn) {
     int draw = -1, n = 0;
     auto fail = [&](const char* w) { return snprintf(why, whyn, "line %d: %s", line_no, w), g_ntags = 0, false; };
     if (line_no == 1) {
-      if (ln != "kinds 1") return fail("the file does not start with \"kinds 1\"");
+      if (ln != "kinds 1" && ln != "kinds 2") return fail("the file does not start with \"kinds 1\" or \"kinds 2\"");
       continue;
     }
     if (ln.find_first_not_of(' ') == std::string::npos) continue;
@@ -85,14 +91,15 @@ static bool parse_tags(const std::string& text, char* why, size_t whyn) {
     for (int k = 0; k < 4; k++) printable = printable && ((tag >> (8 * k)) & 0xFF) >= 0x20 && ((tag >> (8 * k)) & 0xFF) <= 0x7E;
     if (!tag || !printable) return fail("a tag is 4 printable characters");
     if (draw != 0 && draw != 1) return fail("draw is 0 or 1");
-    bool touch = !strcmp(act, "touch");
-    if (!touch && strcmp(act, "prompt")) return fail("activation is prompt or touch");
-    Tag t{tag, draw == 1, touch, text_id, {}};
+    bool touch = !strcmp(act, "touch"), switched = !strcmp(act, "switched");
+    if (!touch && !switched && strcmp(act, "prompt")) return fail("activation is prompt, touch or switched");
+    Tag t{tag, draw == 1, touch, switched, text_id, {}};
     snprintf(t.mod, sizeof t.mod, "%s", mod);
     bool dup = false;
     for (int i = 0; i < g_ntags; i++)
       if (g_tags[i].value == tag) {
-        if (g_tags[i].draw != t.draw || g_tags[i].touch != t.touch || g_tags[i].text != t.text)
+        if (g_tags[i].draw != t.draw || g_tags[i].touch != t.touch || g_tags[i].switched != t.switched ||
+            g_tags[i].text != t.text)
           return fail("two different rows for one tag");
         dup = true;
       }
@@ -105,9 +112,9 @@ static bool parse_tags(const std::string& text, char* why, size_t whyn) {
 }
 // The legacy switch "hidden-warp" (one release): Enhanced Level Editor Features' three tags (kinds.ELEF_TAGS)
 static void legacy_tags() {
-  g_tags[0] = Tag{kHide, false, false, 0, "collision-shapes"};
-  g_tags[1] = Tag{kAuto, false, true, 0, "collision-shapes"};
-  g_tags[2] = Tag{kDoor, false, false, kEnterText, "collision-shapes"};
+  g_tags[0] = Tag{kHide, false, false, false, 0, "collision-shapes"};
+  g_tags[1] = Tag{kAuto, false, true, false, 0, "collision-shapes"};
+  g_tags[2] = Tag{kDoor, false, false, false, kEnterText, "collision-shapes"};
   g_ntags = 3;
 }
 // The table, once (the hub asks every row's `when` at boot): "gimmick-tags" named -> the kind file decides; else
@@ -149,16 +156,34 @@ static int tag_row(uint32_t w3) {   // (row + 1, 0 none)
     if (g_tags[i].value == w3) return i + 1;
   return 0;
 }
-static const Tag* tag_of(uint32_t o) {   // the recorded mirror's row, or null
+static const Tag* tag_of(uint32_t o, bool* on = nullptr) {   // the recorded mirror's row (and switched state), or null
   AcquireSRWLockShared(&g_lock);
   int k = 0;
   for (int i = 0; i < g_n; i++)
     if (g_obj[i] == o) {
       k = g_kind[i];
+      if (on) *on = g_on[i] != 0;
       break;
     }
   ReleaseSRWLockShared(&g_lock);
   return k ? &g_tags[k - 1] : nullptr;
+}
+static void set_on(uint32_t o, bool on) {
+  AcquireSRWLockExclusive(&g_lock);
+  for (int i = 0; i < g_n; i++)
+    if (g_obj[i] == o) g_on[i] = on;
+  ReleaseSRWLockExclusive(&g_lock);
+}
+// a recorded switched mirror, still off, whose +4 is the sender word w (a live warpMirror only)
+static bool off_mirror(uint8_t* b, uint32_t w) {
+  if (!w) return false;
+  AcquireSRWLockShared(&g_lock);
+  bool found = false;
+  for (int i = 0; i < g_n && !found; i++)
+    found = g_kind[i] && g_tags[g_kind[i] - 1].switched && !g_on[i] && hubcore::rd(b, g_obj[i] + 4) == w &&
+            hubcore::rd(b, g_obj[i]) == kVtable;
+  ReleaseSRWLockShared(&g_lock);
+  return found;
 }
 // the recorded mirror whose +4 is the sender word w (0: none) and whose row passes `want`; a live warpMirror only
 template <class F>
@@ -180,11 +205,11 @@ static void record(uint32_t o, int k) {
   while (i < g_n && g_obj[i] != o) i++;
   bool full = false;
   if (i < g_n) {
-    if (k) g_kind[i] = (uint8_t)k;
-    else --g_n, g_obj[i] = g_obj[g_n], g_kind[i] = g_kind[g_n];   // (a normal mirror now: off the list)
+    if (k) g_kind[i] = (uint8_t)k, g_on[i] = 0;
+    else --g_n, g_obj[i] = g_obj[g_n], g_kind[i] = g_kind[g_n], g_on[i] = g_on[g_n];   // (a normal mirror now: off the list)
   } else if (k) {
-    if (g_n < kMax) g_obj[g_n] = o, g_kind[g_n] = (uint8_t)k, g_n++;
-    else g_obj[g_next] = o, g_kind[g_next] = (uint8_t)k, g_next = (g_next + 1) % kMax, full = true;   // (the oldest first)
+    if (g_n < kMax) g_obj[g_n] = o, g_kind[g_n] = (uint8_t)k, g_on[g_n] = 0, g_n++;
+    else g_obj[g_next] = o, g_kind[g_next] = (uint8_t)k, g_on[g_next] = 0, g_next = (g_next + 1) % kMax, full = true;   // (the oldest first)
   }
   ReleaseSRWLockExclusive(&g_lock);
   if (full && !InterlockedExchange(&g_full_logged, 1))
@@ -202,8 +227,9 @@ static void params(const hub::Next& next, void* ctx, uint8_t* b) {
 }
 // 823AEBF8 (warpMirror's draw): not run for a mirror whose row says draw 0
 static void draw(const hub::Next& next, void* ctx, uint8_t* b) {
-  const Tag* t = tag_of((uint32_t)reg(ctx, 3));
-  if (t && !t->draw) return;
+  bool on = false;
+  const Tag* t = tag_of((uint32_t)reg(ctx, 3), &on);
+  if (t && (!t->draw || (t->switched && !on))) return;
   next(ctx, b);
 }
 // 82461BF8 (the player's mirror prompt, r3 the message, r4 = 0 for 0x10C "in the zone"): a touch mirror starts its warp
@@ -211,6 +237,7 @@ static void draw(const hub::Next& next, void* ctx, uint8_t* b) {
 static void prompt(const hub::Next& next, void* ctx, uint8_t* b) {
   uint32_t m = (uint32_t)reg(ctx, 3);
   if ((reg(ctx, 4) & 0xFF) == 0 && m && (hubcore::rd(b, m + 4) & 0x7FFFFFFF) == 0x10C) {   // (the id's top bit: a flag)
+    if (off_mirror(b, hubcore::rd(b, m + 8))) return;   // (a switched mirror still off: no prompt)
     uint32_t o = mirror_of(b, hubcore::rd(b, m + 8), [](const Tag& t) { return t.touch; });
     if (o) {
       if ((int32_t)reg(ctx, 7) < 1 && hubcore::rd(b, o + 0x1A4) == 0 && hubcore::rd(b, o + 0xE4) == 2) {
@@ -231,6 +258,25 @@ static void prompt_text(const hub::Next& next, void* ctx, uint8_t* b) {
       mirror_of(b, (uint32_t)reg(ctx, 7), [](const Tag& r) { return r.text != 0; }, &t) && t) {
     reg(ctx, 4) = t->text;
     if (!InterlockedExchange(&g_door_logged, 1)) logf("gimmick-tags: a tagged mirror's prompt reads text %08X", (unsigned)t->text);
+  }
+  next(ctx, b);
+}
+
+// 823AF7D0 (warpMirror's message handler: r3 the mirror, r4 the message; the game's own sets +0x1A8 on 521 and passes
+// the rest to the base handler 82372518): a switched mirror turns on or off with 522 (byte +20) and drops 521 while off
+static void message(const hub::Next& next, void* ctx, uint8_t* b) {
+  uint32_t o = (uint32_t)reg(ctx, 3), m = (uint32_t)reg(ctx, 4);
+  bool on = false;
+  const Tag* t = o >= 0x10000 && m >= 0x10000 && hubcore::rd(b, o) == kVtable ? tag_of(o, &on) : nullptr;
+  if (t && t->switched) {
+    uint32_t id = hubcore::rd(b, m + 4) & 0x7FFFFFFF;
+    if (id == 522) {
+      bool v = hubcore::rd8(b, m + 20) != 0;
+      set_on(o, v);
+      if (v && !InterlockedExchange(&g_on_logged, 1)) logf("gimmick-tags: a switched warp mirror was turned on");
+    } else if (id == 521 && !on) {
+      return;   // (off: no warp)
+    }
   }
   next(ctx, b);
 }

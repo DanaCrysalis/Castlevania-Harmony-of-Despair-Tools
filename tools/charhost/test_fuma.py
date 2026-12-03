@@ -6,7 +6,9 @@ Always: fuma.json passes the schema; 16 script-state slots (37-52, null in his m
 vtable; the per-seat patches for seats 12-15 (his private id function li r3,<seat> at rva 0x11068 behind entries
 143/144, the 34-character body sprite chost<seat>/p_ch<seat>.opd in its 40-byte room) with no voice names (Getsu is
 silent) and no package_files patch (his entry 147 already answers 1: a DLC character); the three own_weapon imm16
-patches (the four cmplwi 0x90 against his sword's index 144) taking the package's weapon index; the free motion ids;
+patches (the four cmplwi 0x90 against his sword's index 144) taking the package's weapon index; the word patch
+wave_request (the three wave shot requests name 144, the wave shot's registry id) and wave_level (the init's li r5,-1
+for ctrl+752 becomes li r5,0); the free motion ids;
 his sword art (DLC 16's p_wpad, one page); a fuma host entry with every native_off group, and commands refused (no
 command table). With the development checkout's game (skipped cleanly without it): dllFuma.dll and player_fuma.def
 against the template, the seat clones 12-15 (the id answers the seat, entry 147 li r3,1, the body name in place, the
@@ -37,6 +39,9 @@ LI1 = 0x18FA0         # (the module's shared li r3,1; blr: entry 147 and the sta
 LI0 = 0x19DA8         # (the shared li r3,0; blr: entries 145/146/274/286/287)
 BODY = 0x1C68
 CMP = {0x112F0: 4, 0x1149C: 10, 0x116B8: 11, 0x11860: 11}   # (cmplwi crN,rX,0x90: rva -> register)
+REQ = (0x114E4, 0x11704, 0x118AC)   # (lwz r4,0x138(r11) before each wave shot request: li r4,0x90 in a host)
+LWZ_R4, LI_R4_144 = 0x808B0138, 0x38800090
+LEVEL, LI_R5_M1, LI_R5_0 = 0x11A50, 0x38A0FFFF, 0x38A00000   # (the init's li r5,-1 for ctrl+752, the wave's level)
 PAGES = ["c_fuma.col", "f_fuma00.csr", "f_fuma01.csr"]
 ART = ["c_wpad.col", "f_wpad.csr", "p_wpad.opd"]
 FUMA_FREE = [197, 198, 199, 200, 201, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
@@ -111,6 +116,21 @@ def schema(t):
             "don't fit 40", "a body name past his 39 characters")
     refused(t, lambda c: patch(c, "own_weapon_r11").update(value="weapon"), "own_weapon_r11 value: one of",
             "an own_weapon value other than the seat or the package's weapon index")
+    wr = patch(t, "wave_request")
+    check(wr["kind"] == "word" and sorted(T.num(r) for r in wr["rvas"]) == sorted(REQ) and
+          int(wr["stock"], 16) == LWZ_R4 and int(wr["new"], 16) == LI_R4_144,
+          "wave_request: the three shot requests' lwz r4,0x138(r11) become li r4,0x90 (the wave shot's registry id)")
+    wl = patch(t, "wave_level")
+    check(wl["kind"] == "word" and [T.num(r) for r in wl["rvas"]] == [LEVEL] and int(wl["stock"], 16) == LI_R5_M1 and
+          int(wl["new"], 16) == LI_R5_0, "wave_level: the init's li r5,-1 (ctrl+752) becomes li r5,0")
+    refused(t, lambda c: patch(c, "wave_request").update(new=wr["stock"]), "wave_request new: the same as stock",
+            "a word patch that changes nothing")
+    refused(t, lambda c: patch(c, "wave_request").update(new="4bfffff0"), "a branch (b) is never",
+            "a word patch that writes a branch")
+    refused(t, lambda c: patch(c, "wave_request").update(rvas=["0x114E6"]), "is not word-aligned",
+            "a word patch off a word boundary")
+    refused(t, lambda c: patch(c, "wave_request").update(rvas=["0x1149C"]), "overlaps patch own_weapon_r10",
+            "a word patch over an imm16 word")
 
 
 def patches(t):
@@ -129,6 +149,14 @@ def patches(t):
                 g, WEAPON)) for r, g in CMP.items())
         check(ok, "seat %d: li r3,%d at rva 0x11068, the body chost%d/p_ch%d.opd in its 40-byte room, the four "
                   "compares 0x90 -> 0x%X, no voice names" % (seat, seat, seat, seat, WEAPON))
+    wr = {p["rva"]: p for p in T.seat_patches(t, 13, 0x85D00000) if p["name"].startswith("wave_request")}
+    check(sorted(wr) == sorted(REQ) and all(p["stock"] == struct.pack(">I", LWZ_R4) and
+                                            p["new"] == struct.pack(">I", LI_R4_144) for p in wr.values()),
+          "every seat: the three wave requests lwz r4,0x138(r11) -> li r4,0x90")
+    wl = [p for p in T.seat_patches(t, 13, 0x85D00000) if p["name"].startswith("wave_level")]
+    check([(p["rva"], p["stock"], p["new"]) for p in wl] == [(LEVEL, struct.pack(">I", LI_R5_M1),
+                                                              struct.pack(">I", LI_R5_0))],
+          "every seat: the init's li r5,-1 -> li r5,0")
     stock = {p["rva"]: p for p in T.seat_patches(t, 13, 0x85D00000) if p["name"].startswith("own_weapon")}
     check(all(p["new"] == p["stock"] for p in stock.values()) and len(stock) == 4,
           "without a package weapon index the four compares keep 0x90")
@@ -189,9 +217,13 @@ def real(t):
           all(u32(image, VT + 4 * e) == base0 + LI0 for e in (145, 146, 274, 286, 287)) and
           image[LI0:LI0 + 8].hex() == "386000004e800020" and
           all(u32(image, r) == cmp_word(g, 0x90) for r, g in CMP.items()) and
+          all(u32(image, r) == LWZ_R4 and u32(image, r + 4) >> 26 == 18 for r in REQ) and
+          u32(image, LEVEL) == LI_R5_M1 and u32(image, 0x11ACC) == 0x90A302F0 and
           not any(u32(image, 0x25F0 + 4 * k) for k in range(114)),
           "the plain image: the id function referred to by entries 143/144 only; entry 147 -> li r3,1; 145/146/274/"
-          "286/287 -> li r3,0 (no bank path); the four cmplwi 0x90; the voice cue table all 0")
+          "286/287 -> li r3,0 (no bank path); the four cmplwi 0x90; the three lwz r4,0x138(r11) each before a bl; li r5,-1 "
+          "for stw r5,0x2F0(r3); the "
+          "voice cue table all 0")
     for seat in T.SEATS:
         base = pm.seat_constants(seat)["image_base"]
         try:
@@ -204,9 +236,10 @@ def real(t):
         ok = ok and u32(im, VT + 4 * 147) == base + LI1 and im[LI1:LI1 + 8].hex() == "386000014e800020"
         ok = ok and im[BODY:BODY + 40].rstrip(b"\0") == b"data/opd/player/chost%d/p_ch%d.opd" % (seat, seat)
         ok = ok and all(u32(im, r) == cmp_word(g, WEAPON) for r, g in CMP.items())
+        ok = ok and all(u32(im, r) == LI_R4_144 for r in REQ) and u32(im, LEVEL) == LI_R5_0
         ok = ok and rep["prefixes"] == {} and rep["values"] == {"package_weapon_index": WEAPON}
         check(ok, "seat %d's clone (0x%08X): the id answers %d, entry 147 still li r3,1, the body name in place, the "
-                  "four compares name 0x%X" % (seat, base, seat, WEAPON))
+                  "four compares name 0x%X, the three wave requests li r4,0x90, li r5,0 for ctrl+752" % (seat, base, seat, WEAPON))
     sc = pm.seat_constants(13)
     plain, _ = xexclone.official_clone(src, sc["image_base"], sc["pe_name"], name="dllFuma.dll")
     check(pm.find_id_vtable(plain, sc["image_base"]) == VT, "find_id_vtable finds 0x2890 in Getsu's plain clone")

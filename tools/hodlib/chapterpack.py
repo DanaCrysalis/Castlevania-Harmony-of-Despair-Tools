@@ -442,6 +442,13 @@ def _read_manifest(path_or_bytes):
         out["boss_rules"] = bossrules.clean_rows(m.get("boss_rules"))
         if out["boss_rules"] and bossrules.MOD_ID not in out["needs_hodmods"]:
             out["needs_hodmods"] = sorted(out["needs_hodmods"] + [bossrules.MOD_ID])
+        # (patrol paths of placed enemies: the enemy_paths kind, the same mod; hodlib/enemypaths.py)
+        from . import enemypaths
+        ep = enemypaths.clean_data(m.get("enemy_paths"))
+        if ep:
+            out["enemy_paths"] = ep
+            if enemypaths.MOD_ID not in out["needs_hodmods"]:
+                out["needs_hodmods"] = sorted(out["needs_hodmods"] + [enemypaths.MOD_ID])
         if any(h in HIDDEN_WARP_ALIAS for h in out["needs_hodmods"]):
             out["needs_hodmods"] = sorted({HIDDEN_WARP_ALIAS.get(h, h) for h in out["needs_hodmods"]})
         out["needs_object_heap_mib"] = objheap.need_of(m.get("needs_object_heap_mib"))

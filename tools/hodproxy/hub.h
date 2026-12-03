@@ -244,8 +244,10 @@ static int insn_len(const uint8_t* p) {
         case 0x6F: case 0x7F: return o16 ? modrm(0, -1) : 0;   // (movdqa only)
         case 0x1F: return modrm(0, 0);                          // (nop r/m)
       }
+      if (op2 >= 0xC8 && op2 <= 0xCF) return int(p - s);       // bswap r (enemySwitch's params reader)
       return 0;
     }
+    case 0x3D: return int(p - s) + (o16 && !w ? 2 : 4);         // cmp eax, imm (warpMirror's message handler)
   }
   return 0;
 }
@@ -381,6 +383,8 @@ static bool self_check(char* why, size_t wn) {
       {{0xF3, 0x0F, 0x6F, 0x00}, 0},                        // movdqu: refused (other prefix)
       {{0x66, 0x48, 0x81, 0xC1, 1, 0, 0, 0}, 8},            // add rcx, imm32 (REX.W wins over 66)
       {{0x66, 0x81, 0xC1, 1, 0}, 5},                        // add cx, imm16
+      {{0x41, 0x0F, 0xC8}, 3},                              // bswap r8d
+      {{0x3D, 0, 0, 0, 0xE0}, 5},                           // cmp eax, 0xE0000000
   };
   for (const V& v : kVec)
     if (insn_len(v.b) != v.len) return fail("a decoder test vector failed");

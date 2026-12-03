@@ -7,7 +7,7 @@ Always: alucard.json passes the schema; 13 script-state slots (40-52) on a copy 
 37/38 (the mist) and 39 (the command moves) left native; the per-seat patches for seats 12-15 (his private id function
 li r3,<seat> at rva 0x11220 behind entries 143/144, entry 147 pointed at the shared li r3,1 as Soma's, the 34-character
 body chost<seat>/p_ch<seat>.opd in its 52-byte room, the banks, the 71 VX_ALC_ cue prefixes); the free motion ids; his
-sword art from the ar/ folder (P_ARSW00.OPD published as wp/p_wp00.opd, with T_ARSW01.CSR and C_ARSW01.COL: the exe's
+sword art from the ar/ folder (P_ARSW00.OPD published as wp/p_wp0c.opd, seat sprite id 0x0C, with T_ARSW01.CSR and C_ARSW01.COL: the exe's
 weapon art path 8246CA28 asks a seat for wp/p_wp<id>.opd); the bits (guard rows and the five dark magic spells, no
 weapon rows); an alucard host entry with every native_off group. With the development checkout's game (skipped cleanly
 without it): dllAlucard.dll and player_default.def against the template, the seat clones 12-15, find_id_vtable on the
@@ -37,7 +37,7 @@ LI1 = 0x11228         # (the module's shared li r3,1; blr: entries 145/150 and t
 LI0 = 0x18A50         # (the shared li r3,0; blr: stock entry 147)
 BODY = 0x20C0
 PAGES = ["C_X2BASE.COL"] + ["T_ARU_%02X.CSR" % k for k in range(0x3D)]
-ART = ["C_ARSW01.COL", "T_ARSW01.CSR", "p_wp00.opd"]
+ART = ["C_ARSW01.COL", "T_ARSW01.CSR", "p_wp0c.opd"]
 ALUCARD_FREE = [197, 198, 199, 200, 201, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 217, 218, 219, 221, 225,
                 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 250, 253, 254, 257, 260, 261, 262, 263, 264, 265, 266,
                 267]
@@ -94,11 +94,13 @@ def schema(t):
           "mist: pressed 0x100 (RB); shield guard: ctrl+528 bit 0x100 cleared after init")
     w = t["equipment"]["weapon"]
     check(w["index"] == 47 and w["item"] == "0x62" and w["mask"] == "0x2" and w["sprites"] == "0xFFFFFF00" and
-          w["art"]["folder"] == "data/opd/weapon/ar/" and w["art"]["publish"] == {"p_wp00.opd": "P_ARSW00.OPD"},
-          "his sword: base weapon 47 (item 0x62), sprite 0x00, ar/P_ARSW00.OPD published as wp/p_wp00.opd")
+          w["seat_sprites"] == "0xFFFFFF0C" and
+          w["art"]["folder"] == "data/opd/weapon/ar/" and w["art"]["publish"] == {"p_wp0c.opd": "P_ARSW00.OPD"},
+          "his sword: base weapon 47 (item 0x62), sprite 0x00, the seat's row sprite 0x0C (p_wp00.opd is a game "
+          "file), ar/P_ARSW00.OPD published as wp/p_wp0c.opd")
     check(sorted(n for _p, n, _s in T.weapon_art(t)) == ART and
-          [p for p, n, _s in T.weapon_art(t) if n == "p_wp00.opd"] == ["data/opd/weapon/ar/P_ARSW00.OPD"],
-          "the package's wp/ files: p_wp00.opd (his P_ARSW00.OPD) and the page and palette it names")
+          [p for p, n, _s in T.weapon_art(t) if n == "p_wp0c.opd"] == ["data/opd/weapon/ar/P_ARSW00.OPD"],
+          "the package's wp/ files: p_wp0c.opd (his P_ARSW00.OPD) and the page and palette it names")
     tables = [b["table"] for b in t["equipment"]["bits"]]
     check("data/player/darkmagicset.dat" in tables and not [x for x in tables if "weaponset" in x] and
           all(b["test"] == "0x2" for b in t["equipment"]["bits"]),
@@ -274,14 +276,15 @@ def test_character():
               "seat %d: the stand-ins are byte for byte Alucard's own files" % seat)
         art = sorted(k for k in out if k.startswith("data/opd/weapon/"))
         check(art == ["data/opd/weapon/wp/" + n for n in ART] and
-              out["data/opd/weapon/wp/p_wp00.opd"] == read("data/opd/weapon/ar/P_ARSW00.OPD") and
+              out["data/opd/weapon/wp/p_wp0c.opd"] == read("data/opd/weapon/ar/P_ARSW00.OPD") and
               out["data/opd/weapon/wp/T_ARSW01.CSR"] == read("data/opd/weapon/ar/T_ARSW01.CSR"),
-              "seat %d: his sword's art in the package's wp/ (sprite id 0x00: P_ARSW00.OPD as p_wp00.opd)" % seat)
+              "seat %d: his sword's art in the package's wp/ (sprite id 0x0C: P_ARSW00.OPD as p_wp0c.opd)" % seat)
         table = out["data/item/weaponset_dlc40.dat"]
         row = table[16:16 + 150]
-        check(u32(row, 0x38) == T.seat_bit(seat) and u32(row, T.sprite_offset(seat)) == 0xFFFFFF00 and
+        check(u32(row, 0x38) == T.seat_bit(seat) and u32(row, T.sprite_offset(seat)) == 0xFFFFFF0C and
               u32(row, T.sprite_offset(2)) == 0xFFFFFF00 and u32(table, 12) == 0x9C and u32(row, 8) == 4,
-              "seat %d: the weapon row at 0x9C, mask 0x%X, Alucard's sprite ids in slot %d, sword class 4 kept" % (
+              "seat %d: the weapon row at 0x9C, mask 0x%X, sprite id 0x0C in slot %d (his own 0x00 kept in his slot 2), "
+              "sword class 4 kept" % (
                   seat, T.seat_bit(seat), seat))
         d = out["data/player/player_test%d.def" % seat]
         check(len(d) == 164 and u32(d, 4) == seat and u32(d, 0x30) == 0x33 + 0x9C and

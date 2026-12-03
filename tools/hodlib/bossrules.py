@@ -14,6 +14,12 @@ in its manifest / mod.json: [{"kind": "tag"|"need", "x", "y", "name", "layer"?}]
 holds them; "layer" "normal" or "hard" when the row is for one difficulty only, none for both; name "*" for an enemy
 made from scratch, whose record name is given at install: the row then matches by position). A level with rows needs Enhanced Level Editor Features (MOD_ID), which turns the engine kinds on; at each Start
 the Mod Loader writes HOD_FEATURE_DATA\\kinds\\boss_rules.txt from the installed chapters (text()).
+
+Enemy-switch groups (docs/research/ENEMY_GATES.md): "gates": [1-255, ...] on an enemy placement puts it in those groups;
+an enemySwitch gimmick whose params word 1 is GATE_MAGIC | id (the editor's "Watches: group id") fires the gimmicks
+linked under it once every placement of its group is beaten, instead of watching the nearest enemy. Rows
+{"kind": "gate", "x", "y", "name", "gate": id, "layer"?}; a file with them starts "kinds 2" and needs a proxy with
+GATES_MARK.
 """
 import json
 import os
@@ -26,6 +32,9 @@ MAX_ROWS = 256                # (the proxy's table, all stages together)
 NAME_RE = re.compile(r"^[\x21-\x7e]{1,16}\Z")   # (an enemy record's 16-byte name, no spaces; "*" any name)
 LAYERS = {"normal": ":n", "hard": ":h"}   # (a row for one difficulty: the kind file's kind suffix)
 STAGE_RE = re.compile(r"^[A-Za-z0-9_]{1,31}\Z")
+GATE_MAGIC = 0x45470000       # (enemySwitch params word 1: "EG" << 16 | group id 1-255; bossrules.h kGateMagic)
+MAX_GATE = 255
+GATES_MARK = b"hodgates 1"    # (a proxy that runs gate rows and switched mirror tags: bossrules.h kGatesMark)
 
 
 def _int(v):
@@ -36,18 +45,22 @@ def clean_rows(v):
     """Rows cleaned: [{"kind", "x", "y", "name", "layer"?}], each once, at most MAX_ROWS; bad rows left out."""
     out, seen = [], set()
     for r in v if isinstance(v, list) else []:
-        if not isinstance(r, dict) or r.get("kind") not in ("tag", "need") or not NAME_RE.match(str(r.get("name") or "")):
+        if not isinstance(r, dict) or r.get("kind") not in ("tag", "need", "gate") or not NAME_RE.match(str(r.get("name") or "")):
+            continue
+        gate = r.get("gate") if r["kind"] == "gate" else None
+        if r["kind"] == "gate" and not (_int(gate) and 1 <= gate <= MAX_GATE):
             continue
         if not (_int(r.get("x")) and _int(r.get("y")) and 0 <= r["x"] <= 0xFFFF and 0 <= r["y"] <= 0xFFFF):
             continue
         layer = r.get("layer")
         if layer is not None and layer not in LAYERS:
             continue
-        k = (r["kind"], r["x"], r["y"], r["name"], layer)
+        k = (r["kind"], r["x"], r["y"], r["name"], layer, gate)
         if k in seen:
             continue
         seen.add(k)
-        out.append(dict({"kind": r["kind"], "x": r["x"], "y": r["y"], "name": r["name"]}, **({"layer": layer} if layer else {})))
+        out.append(dict({"kind": r["kind"], "x": r["x"], "y": r["y"], "name": r["name"]}, **({"gate": gate} if gate else {}),
+                        **({"layer": layer} if layer else {})))
         if len(out) >= MAX_ROWS:
             break
     return out
@@ -64,7 +77,35 @@ def _layer_rows(layer):
         for flag, kind in (("boss_tag", "tag"), ("boss_need", "need")):
             if e.get(flag) is True:
                 rows.append({"kind": kind, "x": e.get("x"), "y": e.get("y"), "name": name})
+        for g in e.get("gates") if isinstance(e.get("gates"), list) else []:
+            rows.append({"kind": "gate", "x": e.get("x"), "y": e.get("y"), "name": name, "gate": g})
     return clean_rows(rows)
+
+
+def switch_group(g):
+    """An enemySwitch gimmick's group id (its params word 1 = GATE_MAGIC | id), 0 none."""
+    p = str((g or {}).get("params") or "") if isinstance(g, dict) else ""
+    try:
+        w1 = int(p[8:16], 16) if len(p) >= 16 else 0
+    except ValueError:
+        return 0
+    return w1 & 0xFFFF if w1 & 0xFFFF0000 == GATE_MAGIC and 1 <= w1 & 0xFFFF <= MAX_GATE else 0
+
+
+def uses_gates(project):
+    """Whether the level has enemy-switch groups (a switch's group or a placement's gates): it needs MOD_ID."""
+    if not isinstance(project, dict):
+        return False
+    for layer in ("normal", "hard"):
+        lay = project.get(layer) or {}
+        if not isinstance(lay, dict):
+            continue
+        if any(isinstance(e, dict) and isinstance(e.get("gates"), list) and e["gates"] for e in lay.get("enemies") or []):
+            return True
+        if any(isinstance(g, dict) and str(g.get("name") or "").lstrip("+") == "enemySwitch" and switch_group(g)
+               for g in lay.get("gimmicks") or []):
+            return True
+    return False
 
 
 def project_rows(project):
@@ -142,12 +183,16 @@ def rows_from_content(content_dir):
 
 
 def text(stage_rows):
-    """The kind file's text for {stage: rows}, or "" with no rows (at most MAX_ROWS in all: the rest left out)."""
+    """The kind file's text for {stage: rows}, or "" with no rows (at most MAX_ROWS in all: the rest left out). With a
+    gate row it starts "kinds 2" (a proxy without GATES_MARK refuses it)."""
     lines, n = ["kinds 1"], 0
     for stage in sorted(stage_rows):
         for r in clean_rows(stage_rows[stage]):
             if n >= MAX_ROWS:
                 break
-            lines.append("%s%s %s %d %d %s" % (r["kind"], LAYERS.get(r.get("layer"), ""), stage, r["x"], r["y"], r["name"]))
+            lines.append("%s%s %s %d %d %s%s" % (r["kind"], LAYERS.get(r.get("layer"), ""), stage, r["x"], r["y"], r["name"],
+                                                 " %d" % r["gate"] if r["kind"] == "gate" else ""))
             n += 1
+    if any(ln.startswith("gate") for ln in lines[1:]):
+        lines[0] = "kinds 2"
     return "\n".join(lines) + "\n" if n else ""

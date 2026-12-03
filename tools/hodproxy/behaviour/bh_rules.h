@@ -27,6 +27,7 @@
 #include "bh_snapshot.h"
 #include "bh_clock.h"
 #include "bh_objects.h"
+#include "bh_ability.h"
 
 namespace bh {
 
@@ -38,7 +39,9 @@ enum ClaimResult : uint8_t { CR_NATIVE = 0, CR_HANDLED = 1, CR_REFUSE = 2 };   /
 enum DamageOp : uint8_t { DO_NONE = 0, DO_CANCEL, DO_SCALE, DO_SET };
 enum ModStat : uint8_t { MS_MP_GAIN = 1, MS_STR, MS_INT, MS_DEF, MS_LCK, MS_ATK, MS_SPEED, MS_JUMP,
                        MS_ATTACK_SPEED, MS_MP_REGEN, MS_AIR_JUMPS, MS_BACKDASH, MS_KICK, MS_CAN_KICK,
-                       MS_AIR_BACKDASH, MS_LAST = MS_AIR_BACKDASH };
+                       MS_AIR_BACKDASH, MS_ABILITY, MS_LAST = MS_ABILITY };
+// (ability: an equipment ability granted, its id 1-43 in the modifier's source; the chain starts from 0 and its result
+// is added to the equipment sum by the game's own rule for that id: bh_ability.h, features.h behaviour_ability_sum)
 // (air_jumps: the air jumps before landing, from the native count; backdash: the ground backdash's speed in percent
 // (body+400); kick: the dive kick's speed in percent; can_kick: may the player dive kick (0/1, from the module's own
 // answer); air_backdash: backdashes in the air before landing (from 0); features.h behaviour_move_*, bh_move.h)

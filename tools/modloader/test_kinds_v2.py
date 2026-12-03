@@ -178,5 +178,66 @@ finally:
     ml.game_data_dir = ml_gd
 check(kinds.PROXY_MARK3 == b"hodkinds 3", "the cell_height proxy mark")
 
+# ---------------------------------------------------------------- one-way kinds (ONE_WAY_COLLISION.md §2): kinds 4
+k4 = kinds.parse_block({"collision_shapes": [
+    {"id": "half", "kind": "solid", "rects": [[0, 0, 8, 16]]},
+    {"id": "door", "kind": "oneway-wall-right", "rects": [[0, 0, 16, 16]]},
+    {"id": "lid", "kind": "oneway-ceiling", "rects": [[0, 8, 16, 16]]}]})
+check(k4["collision_shapes"][1]["version"] == 4 and k4["collision_shapes"][1]["mask"] == [1] * 256,
+      "a one-way wall may be the whole cell: version 4")
+for bad, needle in (({"id": "x", "kind": "solid", "rects": [[0, 0, 16, 16]]}, "whole cell"),
+                    ({"id": "x", "kind": "oneway-wall-left", "water": True, "rects": [[0, 0, 16, 16]]}, "water only"),
+                    ({"id": "x", "kind": "walls", "rects": [[0, 0, 16, 16]]}, "comes with"),
+                    ({"id": "x", "kind": "oneway-wall-up", "rects": [[0, 0, 16, 16]]}, "kind is one of")):
+    refused(lambda: kinds.parse_block({"collision_shapes": [bad]}), "one-way %r" % bad, needle)
+t4 = kinds.shape_tables(k4["collision_shapes"][2])
+check(set(t4["standin"]) == {0} and sum(t4["mode"]) == 128, "a one-way body reads as air to every other caller")
+m, t = tables(k4, ["half"])
+check(kinds.files_text(m, t)["collision_shapes.txt"].startswith("kinds 1\n"), "a level not using them: kinds 1")
+m, t = tables(k4, ["half", "door"])
+txt = kinds.files_text(m, t)["collision_shapes.txt"]
+check(txt.startswith("kinds 4\n") and "shape 2 free door oneway-wall-right 0 " + "ffff" * 16 + "\n" in txt,
+      "a level using one: kinds 4\n" + txt)
+plan4 = dict(plan, mods=[("free", U, "Free Heights", k4)])
+pk4 = dict(pk, mod=dict(pk["mod"], collision_shapes=[{"room": 1, "code": 0x11, "mod": U, "shape": "door"}]))
+ml.game_data_dir = lambda cfg: ""
+try:
+    refused(lambda: ml._kinds_tables({"exe": None}, copy.deepcopy(plan4), [pk4], lambda f: f in ("kinds", "kinds2", "kinds3")),
+            "a one-way level on a proxy without hodkinds 4", "player-only stairs")
+    out = ml._kinds_tables({"exe": None}, copy.deepcopy(plan4), [pk4], lambda f: f in ("kinds", "kinds2", "kinds3", "kinds4"))
+    check(out["texts"]["collision_shapes.txt"].startswith("kinds 4\n"), "a one-way level on a hodkinds 4 proxy")
+finally:
+    ml.game_data_dir = ml_gd
+check(kinds.PROXY_MARK4 == b"hodkinds 4", "the one-way proxy mark")
+elef = [s for s in kinds.ELEF_SHAPES if s["kind"] in kinds.KINDS_ONEWAY]
+check([s["kind"] for s in elef] == list(kinds.KINDS_ONEWAY), "Enhanced Level Editor Features lists the four one-way shapes")
+
+# ---------------------------------------------------------------- player-only stairs (ONE_WAY_COLLISION.md §5): kinds 4
+check(len(kinds.ALIAS_CODES) == 30 and 0x41 in kinds.ALIAS_CODES and 0xFD in kinds.ALIAS_CODES and 0x01 in kinds.ALIAS_CODES
+      and not {0x03, 0x43, 0x51, 0x91, 0x11} & set(kinds.ALIAS_CODES), "the alias codes: one-way floors and floor slope pieces")
+kp = kinds.parse_block({"collision_shapes": [
+    {"id": "half", "kind": "solid", "rects": [[0, 0, 8, 16]]},
+    {"id": "up", "kind": "player-only", "alias": 0x45},
+    {"id": "wet", "kind": "player-only", "alias": 0xA9}]})
+sp = kp["collision_shapes"]
+check(sp[1]["version"] == 4 and sp[1]["alias"] == 0x45 and sp[1]["mask"] is None and not sp[1]["water"] and not sp[2]["water"],
+      "a player-only shape: version 4, its alias, water 0 (the code carries it)")
+for bad, needle in (({"id": "x", "kind": "player-only"}, "alias goes with"),
+                    ({"id": "x", "kind": "solid", "alias": 0x41, "rects": [[0, 0, 8, 16]]}, "alias goes with"),
+                    ({"id": "x", "kind": "player-only", "alias": 0x03}, "one-way floor code"),
+                    ({"id": "x", "kind": "player-only", "alias": 0x43}, "one-way floor code"),
+                    ({"id": "x", "kind": "player-only", "alias": True}, "one-way floor code"),
+                    ({"id": "x", "kind": "player-only", "alias": 0x41, "water": True}, "alias code only"),
+                    ({"id": "x", "kind": "player-only", "alias": 0x41, "rects": [[0, 0, 8, 16]]}, "alias code only")):
+    refused(lambda: kinds.parse_block({"collision_shapes": [bad]}), "player-only %r" % bad, needle)
+m, t = tables(kp, ["half", "up", "wet"])
+txt = kinds.files_text(m, t)["collision_shapes.txt"]
+check(txt.startswith("kinds 4\n") and "shape 2 free up player-only 0 alias:45\n" in txt
+      and "shape 3 free wet player-only 0 alias:a9\n" in txt, "a level using player-only stairs: kinds 4\n" + txt)
+elp = [s for s in kinds.ELEF_SHAPES if s["kind"] == kinds.KIND_PLAYER]
+check(sorted(s["alias"] for s in elp) == list(kinds.ALIAS_CODES) and len({s["id"] for s in elp}) == 30
+      and all(len(s["name"]) <= kinds.MAX_NAME for s in elp) and len(kinds.ELEF_SHAPES) <= kinds.MAX_SHAPES,
+      "Enhanced Level Editor Features: a player-only shape per alias code (39 shapes in all)")
+
 print("%d passed, %d failed" % (ok, fails))
 sys.exit(1 if fails else 0)

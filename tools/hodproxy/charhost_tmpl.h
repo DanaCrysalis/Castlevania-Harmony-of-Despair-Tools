@@ -77,7 +77,12 @@ struct Template {
   Sig slot_accept;             // what the slot vtable copy's accept word (entry 3) points at: an answer 0 ("refuse
                                // native attack requests"), for a donor whose own answers 1 (Shanoa's state 38); rva 0:
                                // the donor's own word
+  int base_id;                 // the module's own character id (module.character_id)
+  int nid_sites;               // base_id_sites: the exe call sites of the id (vt+576) that ask "is this the
+  uint32_t id_sites[16];       // template's own character"; a host answers base_id there, its seat elsewhere (the
+                               // char_id thunk, by the call's return address). 0 sites: the id word stays stock
 };
+static const int kIdEntry = 144;   // (the ctrl vtable entry of the character id, vt+576)
 static const uint32_t kEndedAt = 4;   // (ctrl: u8 "motion ended", entry 97 `stb r4,4(r3)`; entry 98 calls vt[2] while set)
 static const uint32_t kMotionsAt = 0x74, kMotionAt = 584;   // (entity: the motion table copy; ctrl: the motion request)
 static const uint32_t kRateAt = 12;   // (ctrl: the motion's rate float, ctrl entry 226: every native enter writes 1.0

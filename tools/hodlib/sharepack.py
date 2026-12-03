@@ -89,7 +89,9 @@ def _level_format(project):
     with custom enemies of the newer kinds (version.LEVEL_FORMAT) saved before that number was written for them."""
     f = project.get("format") if isinstance(project, dict) else None
     f = f if isinstance(f, int) and not isinstance(f, bool) and f > 0 else 1
-    from . import ownwalls
+    from . import ownwalls, enemypaths
+    if enemypaths.project_data(project):   # (patrol paths: format 10)
+        return max(f, 10)
     if _shape_table(project):   # (a shape table: format 9)
         return max(f, 9)
     if _ext_collision(project):   # (half and quarter blocks: format 8)
@@ -102,7 +104,9 @@ def _level_format(project):
 def pack_version_of(project):
     """The share pack version for this level (version.SHARE_PACK_VERSION's notes): 3 with custom enemies of the newer
     kinds, 2 with plain variants only, else 1; 4 with the kinds 0.1.1-ALPHA would strip; 5 with own wall pictures."""
-    from . import ownwalls
+    from . import ownwalls, enemypaths
+    if enemypaths.project_data(project):   # (patrol paths: older editors would drop them)
+        return 8
     if _shape_table(project):   # (a shape table: older editors would read its codes as other shapes or codes)
         return 7
     if _ext_collision(project):   # (half and quarter blocks: older editors would install them without the game mod)

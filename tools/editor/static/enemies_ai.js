@@ -19,7 +19,8 @@ const ACTS = [
   ['shoot', 'shoot'], ['wait', 'wait (s)'],
 ];   // (no spawn: enemies can't call enemies in the game; minions are shots, e.g. "fly swarm")
 const MOVES_UI = [['stop', 'stop'], ['toward', 'walk toward player'], ['away', 'walk away from player'], ['forward', 'walk forward'],
-  ['patrol', 'patrol (turns at walls)'], ['home', 'go back to its start'], ['fly', 'fly toward player'], ['hover', 'hover in place']];
+  ['patrol', 'patrol (turns at walls)'], ['home', 'go back to its start'], ['fly', 'fly toward player'], ['hover', 'hover in place'],
+  ['path', 'follow its patrol path (speed 0: its own)']];   // (the Level Editor's Paths layer; base-game copies only)
 const OPS_UI = ['<', '<=', '>', '>=', '==', '!='];
 
 const cur = () => S.cur;
@@ -110,7 +111,7 @@ function actHTML(a, path, states) {
   const k = a.do;
   let p = '';
   if (k === 'move') {
-    p = sel(MOVES_UI, a.mode || 'stop', `data-path="${path}.mode"`) + (a.mode && a.mode !== 'stop' && a.mode !== 'hover' ? ' speed ' + numIn(a.speed ?? 1, `data-path="${path}.speed"`, 0.1) : '');
+    p = sel(MOVES_UI, a.mode || 'stop', `data-path="${path}.mode"`) + (a.mode && a.mode !== 'stop' && a.mode !== 'hover' ? ' speed ' + numIn(a.speed ?? (a.mode === 'path' ? 0 : 1), `data-path="${path}.speed"`, 0.1) : '');
   } else if (k === 'face') p = sel([['player', 'the player'], ['left', 'left'], ['right', 'right'], ['away', 'away from the player']], a.to || 'player', `data-path="${path}.to"`);
   else if (k === 'gravity' || k === 'walls') p = sel([['1', 'on'], ['0', 'off']], a.on === false ? '0' : '1', `data-path="${path}.on" data-bool="1"`);
   else if (['jump', 'leash', 'attack', 'anim', 'wait'].includes(k)) p = numIn(a.value ?? 0, `data-path="${path}.value"`, k === 'wait' ? 0.1 : 1);

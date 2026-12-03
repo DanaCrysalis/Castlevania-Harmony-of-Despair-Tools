@@ -42,7 +42,10 @@ SPEC_READ = ("state", "next_state", "motion", "frame", "grounded", "crouching", 
 SPEC_MOVE = ("walk_speed", "jump_velocity", "gravity_scale", "air_jumps_max")
 TOP = ("schema", "template", "base", "title", "sources", "module", "def", "objects", "fields", "absent", "move",
        "states", "native_off", "patches", "hooks", "events", "checks")
-OPTIONAL = ("equipment",)          # (top-level keys a template may give: its equipment rows, design 12g)
+OPTIONAL = ("equipment", "base_id_sites")   # (top-level keys a template may give: its equipment rows, design 12g;
+#                                         the exe call sites where a host answers the module's character id)
+EXE_CODE = (0x82000000, 0x82800000)   # (the game exe's code addresses: base_id_sites' return addresses lie in it)
+MAX_ID_SITES = 16                     # (charhost_tmpl.h Template::id_sites)
 WEAPON_ITEM_BASE = 0x33            # (a weapon's item id = 0x33 + its global weapon index: itemslots' weapon kind)
 WEAPON_ROW = ("WEPN", 3, 150, 0x38, 0x54)   # (weaponset rows: magic, version, size, mask +0x38, sprite ids +0x54 +
 #                                            4 x (character id - 1), one u32 per id 1-16)
@@ -65,6 +68,9 @@ ART_GAME_RE = re.compile(r"^([pc]_[a-z]{2,3}[0-9a-f]{2}\.(opd|col)|f_[a-z]{2,3}[
 IMM16_OPS = {10: "cmplwi", 11: "cmpwi", 14: "li/addi"}   # (imm16 patches: D-form words whose low half is the value)
 IMM16_VALUES = ("seat", "package_weapon_index")   # (an imm16 patch's value: the seat, or the host character's own
 #                                                 weapon row index, read from its installed package at each build)
+WORD_NO_OPS = {16: "bc", 18: "b", 19: "bclr/bcctr"}   # (a word patch never writes or replaces a branch: the recompiler
+#                                                      splits the code at branch targets, so it stays one instruction
+#                                                      for another with the same control flow)
 MAX_ART_FILES = 16
 MAX_FREE_MOTIONS = 64              # (a motions table's "free": the ids named motions take, spec v0.23 H5-13)
 FNV_BASIS = 0xCBF29CE484222325
@@ -132,6 +138,35 @@ class _V:
         if extra:
             self.err(where, "unknown keys %s" % ", ".join(sorted(extra)))
         return not miss
+
+
+def _check_id_sites(v, sites):
+    """base_id_sites: the exe call sites of the ctrl's character id (vt+576) that ask "is this the template's own
+    character" (an exe branch for that id alone: Axe Armor's body-frame attack). A host's id there answers the
+    module's character_id, its seat everywhere else (the HoD proxy's char_id thunk, by the call's return address).
+    Each: {"lr": the return address after the bctrl, "function": the exe function holding it, "what": why}."""
+    if not isinstance(sites, list) or not 1 <= len(sites) <= MAX_ID_SITES:
+        v.err("base_id_sites", "a list of 1-%d call sites" % MAX_ID_SITES)
+        return
+    seen = set()
+    for i, s in enumerate(sites):
+        w = "base_id_sites[%d]" % i
+        if not v.keys(w, s, ("lr", "function", "what")):
+            continue
+        lr = v.int_in(w + " lr", s["lr"], *EXE_CODE)
+        fn = v.int_in(w + " function", s["function"], *EXE_CODE)
+        for k in ("lr", "function"):
+            if not isinstance(s[k], str) or not re.match(r"^0x[0-9A-F]{8}\Z", s[k]):
+                v.err(w + " " + k, "an exe address, 0x + 8 upper-case hex digits")
+        if lr is not None and lr % 4:
+            v.err(w + " lr", "not word-aligned")
+        if None not in (lr, fn) and not fn < lr:
+            v.err(w, "the return address must lie after its function's start")
+        if lr in seen:
+            v.err(w + " lr", "named twice")
+        seen.add(lr)
+        if not isinstance(s["what"], str) or not s["what"]:
+            v.err(w + " what", "what the exe does there for the template's own id")
 
 
 def _func(v, where, d, code):
@@ -255,6 +290,8 @@ def validate(t):
 
     if "equipment" in t:
         _check_equipment(v, t)
+    if "base_id_sites" in t:
+        _check_id_sites(v, t["base_id_sites"])
 
     # objects
     objs = t["objects"]
@@ -514,7 +551,7 @@ def validate(t):
             spans += [(num(r), len(p["stock"]), False) for r in p["rvas"]]
         if kind == "vtable_word" and isinstance(p.get("entry"), int) and num(m.get("vtable_rva")) is not None:
             spans.append((num(m["vtable_rva"]) + 4 * p["entry"], 4, False))
-        if kind == "imm16" and isinstance(p.get("rvas"), list):
+        if kind in ("imm16", "word") and isinstance(p.get("rvas"), list):
             spans += [(num(r), 4, True) for r in p["rvas"]]
         for r, size, want_code in spans:
             if r is None:
@@ -522,10 +559,10 @@ def validate(t):
             for a, b, n, _imm in pspans:
                 if r < b and a < r + size:
                     v.err(w, "overlaps patch %s" % n)
-            pspans.append((r, r + size, p.get("name"), kind == "imm16"))
+            pspans.append((r, r + size, p.get("name"), kind in ("imm16", "word")))
             in_code = bool(code) and r < code[1] and code[0] < r + size
             if want_code != in_code and code:
-                v.err(w + " rva", "0x%X: an id function, stub or imm16 word lies in the code, a string or vtable word "
+                v.err(w + " rva", "0x%X: an id function, stub, imm16 or word patch lies in the code, a string or vtable word "
                                  "outside it" % r)
 
         def id_words(where, hx, want_id=None):
@@ -650,8 +687,31 @@ def validate(t):
                     v.err(w + " value", "one of %s" % ", ".join(IMM16_VALUES))
                 if not isinstance(p["used_by"], str) or not p["used_by"]:
                     v.err(w + " used_by", "what reads the immediate")
+        elif kind == "word":
+            # (instructions replaced whole by one fixed instruction, the same for every seat: Getsu's three shot
+            # requests load the weapon index from ctrl+312, and his wave's shot DLL is found by (10, 144), so the host's
+            # request names 144 itself, li r4,0x90; fingerprints are taken over the stock word, check_image)
+            if v.keys(w, p, ("name", "kind", "rvas", "stock", "new", "used_by", "tag"), ("note", "check")):
+                rs = p["rvas"]
+                if not isinstance(rs, list) or not rs or any(num(r) is None for r in rs) or \
+                        len({num(r) for r in rs}) != len(rs) or len(rs) > 32:
+                    v.err(w + " rvas", "a list of 1 to 32 instruction rvas, each once")
+                else:
+                    for r in rs:
+                        if num(r) % 4:
+                            v.err(w + " rvas", "0x%X is not word-aligned" % num(r))
+                for k in ("stock", "new"):
+                    x = p[k]
+                    if not isinstance(x, str) or not re.match(r"^[0-9a-f]{8}\Z", x):
+                        v.err(w + " " + k, "the instruction word as 8 hex digits")
+                    elif int(x, 16) >> 26 in WORD_NO_OPS:
+                        v.err(w + " " + k, "a branch (%s) is never replaced or written" % WORD_NO_OPS[int(x, 16) >> 26])
+                if p["stock"] == p["new"]:
+                    v.err(w + " new", "the same as stock")
+                if not isinstance(p["used_by"], str) or not p["used_by"]:
+                    v.err(w + " used_by", "what runs the instruction")
         else:
-            v.err(w, "kind id_function, id_stub, string, string_prefix, vtable_word or imm16")
+            v.err(w, "kind id_function, id_stub, string, string_prefix, vtable_word, imm16 or word")
     if sum(1 for p in (t["patches"] if isinstance(t["patches"], list) else [])
            if isinstance(p, dict) and p.get("kind") in ("id_function", "id_stub")) != 1:
         v.err("patches", "exactly one id_function or id_stub (the seat's id)")
@@ -895,6 +955,11 @@ def seat_patches(t, seat, image_base=None, values=None):
                 out.append({"name": "%s_0x%X" % (p["name"], num(r)), "rva": num(r), "stock": bytes.fromhex(p["stock"]),
                             "new": struct.pack(">I", _imm16(p, v))})
             continue
+        if p["kind"] == "word":
+            for r in p["rvas"]:
+                out.append({"name": "%s_0x%X" % (p["name"], num(r)), "rva": num(r), "stock": bytes.fromhex(p["stock"]),
+                            "new": bytes.fromhex(p["new"])})
+            continue
         if p["kind"] == "id_function":
             out.append({"name": p["name"], "rva": rva, "stock": bytes.fromhex(p["stock"]),
                         "new": struct.pack(">II", 0x38600000 | seat, 0x4E800020)})
@@ -999,8 +1064,10 @@ def check_image(t, image, image_base=None, seat=None, values=None):
 
     vt = num(m["vtable_rva"])
     fimage = image
-    imm = [(num(r), bytes.fromhex(p["stock"])) for p in t["patches"] if p["kind"] == "imm16" for r in p["rvas"]]
-    if imm:   # (an imm16 word changes only an immediate the template names: the functions around it are as stock)
+    imm = [(num(r), bytes.fromhex(p["stock"])) for p in t["patches"] if p["kind"] in ("imm16", "word")
+           for r in p["rvas"]]
+    if imm:   # (an imm16 or word patch changes only the words the template names: the functions around them are as
+        #       stock)
         fimage = bytearray(image)
         for r, st in imm:
             fimage[r:r + 4] = st
@@ -1081,7 +1148,7 @@ def _check_equipment(v, t):
         return
     w = e["weapon"]
     if v.keys("equipment weapon", w, ("from", "sha256", "row", "index", "item", "mask", "sprites", "def_fields",
-                                      "text"), ("art",)):
+                                      "text"), ("art", "seat_sprites")):
         m = EQUIP_TABLE_RE.match(w["from"]) if isinstance(w["from"], str) else None
         if not m or "weaponset" not in w["from"]:
             v.err("equipment weapon from", "data/player/weaponset.dat or dlc:NN/data/item/weaponset_dlcNN.dat")
@@ -1094,6 +1161,9 @@ def _check_equipment(v, t):
             v.err("equipment weapon item", "is 0x%X + its index" % WEAPON_ITEM_BASE)
         v.int_in("equipment weapon mask", w["mask"], 1, 0xFFFFFFFF)
         v.int_in("equipment weapon sprites", w["sprites"], 0, 0xFFFFFFFF)
+        if "seat_sprites" in w:   # (the ids the seat's row gets when the template character's own would name a game
+            #                         file: Alucard's sword is sprite 0 of his ar/ art, and wp/p_wp00.opd is the game's)
+            v.int_in("equipment weapon seat_sprites", w["seat_sprites"], 0, 0xFFFFFFFF)
         fields = (t.get("def") or {}).get("fields") if isinstance(t.get("def"), dict) else None
         df = w["def_fields"]
         if not isinstance(df, list) or not 1 <= len(df) <= 4:
@@ -1113,7 +1183,7 @@ def _check_equipment(v, t):
             v.err("equipment weapon text", "null (the mod names it) or [[0, index], [1, index]]: the weapon's name and "
                                            "description in the base game's text")
         if "art" in w:
-            _check_art(v, w["art"], w["sprites"])
+            _check_art(v, w["art"], w.get("seat_sprites", w["sprites"]))
     v.int_in("equipment text_groups", e["text_groups"], 2, 64)
     bits = e["bits"]
     if not isinstance(bits, list) or len(bits) > MAX_EQUIP_BITS:
@@ -1225,13 +1295,16 @@ def weapon_art(t):
 
 def equipment(t):
     """The template's equipment block with its numbers as ints, or None when it has none (design 12g):
-    {"weapon": {from, sha256, row, index, item, mask, sprites, slot, def_fields, text}, "text_groups", "bits": [...]};
+    {"weapon": {from, sha256, row, index, item, mask, sprites, seat_sprites, slot, def_fields, text}, "text_groups",
+    "bits": [...]}; "seat_sprites" is the sprite ids the seat's copy of the row gets (the template's "seat_sprites", else
+    "sprites");
     "slot" is the template character's own sprite slot (module character_id); a bits entry with "sprites" is a weapon
     table whose opened rows also get that slot's sprite ids in the seat's slot."""
     e = t.get("equipment")
     if e is None:
         return None
     w = dict(e["weapon"], **{k: num(e["weapon"][k]) for k in ("row", "index", "item", "mask", "sprites")})
+    w["seat_sprites"] = num(e["weapon"].get("seat_sprites", e["weapon"]["sprites"]))
     w["slot"] = num(t["module"]["character_id"])
     bits = [dict(b, **{k: num(b[k]) for k in ("version", "size", "offset", "test", "rows")}) for b in e["bits"]]
     return {"weapon": w, "text_groups": num(e["text_groups"]), "bits": bits}

@@ -1536,7 +1536,7 @@ static void api_open_lua(lua_State* L) {
                                   {"strike", api_strike}, {"strike_touched", api_strike_touched},
                                   {"guard_box", api_guard_box}, {"nearest_enemy", api_nearest_enemy},
                                   {"body_history", api_body_history}, {"menu_text", api_menu_text}, {"weapon_clip", api_weapon_clip}, {"anchor", api_anchor}, {"item_text", api_item_text}, {"menu_footer", api_menu_footer},
-                                  {"enemy_boxes", api_enemy_boxes}, {"owned", api_owned}, {"enemy_move", api_enemy_move}, {"enemy_kill", api_enemy_kill},
+                                  {"enemy_boxes", api_enemy_boxes}, {"owned", api_owned}, {"enemy_move", api_enemy_move}, {"enemy_kill", api_enemy_kill}, {"enemy_path", api_enemy_path},
                                   {"enemy_shot", api_enemy_shot}, {"shot_move", api_shot_move}, {"shot_end", api_shot_end},
                                   {"shot_place", api_shot_place}, {"shot_keep", api_shot_keep}, {"spawn_shot", api_spawn_shot},
                                   {"enemy_sprite", api_enemy_sprite}, {"shot_sprite", api_shot_sprite},
@@ -1546,12 +1546,13 @@ static void api_open_lua(lua_State* L) {
                                   {"key", api_key}, {"collision_boxes", api_collision_boxes}, {"cells", api_cells},
                                   {"cell_runs", api_cell_runs}, {"cell_mask", api_cell_mask},
                                   {"has_status", api_has_status}, {"cure_status", api_cure_status},
+                                  {"add_status", api_add_status},
                                   {"cast_skill", api_cast_skill}, {"soul_orb", api_soul_orb}, {"exists", api_exists},
                                   {"state", api_state}, {"set_state", api_set_state},   // (host characters, v0.23)
                                   {"character", api_character}, {"grounded", api_grounded},
                                   {"native_off", api_native_off}, {"set", api_set},
                                   {"play_motion", api_play_motion}, {"mute_native_voice", api_mute_native_voice}, {"motion_map", api_motion_map},
-                                  {"facing", api_facing}, {"is_replay", api_is_replay},
+                                  {"facing", api_facing}, {"is_replay", api_is_replay}, {"is_host", api_is_host},
                                   {nullptr, nullptr}};
   g_handle_get = handle_field_get;   // (p.hp and the other player fields, bh_game_api.h)
   dv_open(L);
@@ -2140,6 +2141,7 @@ static bool api_link_wasm(WasmMod* wm, void*) {
                               {"mute_native_voice", "i(ii)", &wapi_mute_native_voice},
                               // (parity stage 3: the mod's own enemies and shots)
                               {"enemy_move", "i(iFF)", &wapi_enemy_move}, {"enemy_kill", "i(i)", &wapi_enemy_kill},
+                              {"enemy_path", "i(iFi*)", &wapi_enemy_path},
                               {"enemy_boss_start", "i(i)", &wapi_enemy_boss_start},
                               {"enemy_shot", "i(iiiFFFii)", &wapi_enemy_shot},
                               {"enemy_sprite", "i(iiiiii)", &wapi_enemy_sprite},
@@ -2148,9 +2150,10 @@ static bool api_link_wasm(WasmMod* wm, void*) {
                               {"shot_keep", "i(ii)", &wapi_shot_keep},
                               {"shot_sprite", "i(iiiiiFFF)", &wapi_shot_sprite},
                               {"spawn_shot", "i(iiiFFii)", &wapi_spawn_shot}, {"shot_owner", "i(i)", &wapi_shot_owner},
-                              {"decl_id", "i(i*i)", &wapi_decl_id}, {"kind", "i(i)", &wapi_kind}, {"net_on", "i(*iii)", &wapi_net_on}, {"answer", "i(*iF)", &wapi_answer},
+                              {"is_host", "i()", &wapi_is_host}, {"decl_id", "i(i*i)", &wapi_decl_id}, {"kind", "i(i)", &wapi_kind}, {"net_on", "i(*iii)", &wapi_net_on}, {"answer", "i(*iF)", &wapi_answer},
                               {"enemy_boxes", "i(FFFFi*i)", &wapi_enemy_boxes}, {"owned", "i(iii)", &wapi_owned},
                               {"has_status", "i(ii)", &wapi_has_status}, {"cure_status", "i(ii)", &wapi_cure_status},
+                              {"add_status", "i(iiF)", &wapi_add_status},
                               {"cast_skill", "i(iiiiFFi)", &wapi_cast_skill}, {"soul_orb", "i(iiFF)", &wapi_soul_orb},
                               {"exists", "i(i)", &wapi_exists},
                               {"store_ready", "i()", &wapi_store_ready}, {"store_get", "i(*i*i)", &wapi_store_get},

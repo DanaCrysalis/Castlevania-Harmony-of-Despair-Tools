@@ -60,8 +60,32 @@ src = open(os.path.join(TOOLS, "hodproxy", "bossrules.h"), encoding="utf-8").rea
 ok("the proxy reads the same row format", '"%7s %39s %u %u %23s %n"' in src and '":h"' in src and 'strcmp(r.name, "*")' in src and '"kinds 1"' in src and
    "boss_rules.txt" in src and bossrules.FILE == "boss_rules.txt")
 fsrc = open(os.path.join(TOOLS, "hodproxy", "features.h"), encoding="utf-8").read()
-ok("its hub rows are named boss-rules", fsrc.count('{"boss-rules", ') == 3 and bossrules.HUB_ID == "boss-rules" and
+ok("its hub rows are named boss-rules", fsrc.count('{"boss-rules", ') == 5 and bossrules.HUB_ID == "boss-rules" and
    hodmod.FEATURES.get("boss-rules") == hodmod.HUB_VAR and "boss-rules" in hodmod.ENGINE_FEATURES)
+
+
+# enemy-switch groups (ENEMY_GATES.md): a placement's "gates" become gate rows, the file starts "kinds 2", a switch's
+# word 1 names its group, a level with them needs the mod, the proxy parses the same gate row and has the mark
+gp = {"normal": {"enemies": [{"name": "zombie", "x": 400, "y": 300, "gates": [3, 3, 7]},
+                             {"name": "@my.enemy", "x": 500, "y": 300, "gates": [0, 256, "x"]}],
+                 "gimmicks": [{"name": "enemySwitch", "x": 10, "y": 10, "params": "0000000145470003"},
+                              {"name": "+bossDoor", "x": 10, "y": 10, "params": "0000000000000001"}]}}
+gr = bossrules.project_rows(gp)
+ok("gate rows from placements (bad ids left out, one row per group)",
+   gr == [{"kind": "gate", "x": 400, "y": 300, "name": "zombie", "gate": 3},
+          {"kind": "gate", "x": 400, "y": 300, "name": "zombie", "gate": 7}], gr)
+gt = bossrules.text({"stage31_99": gr})
+ok("a file with gate rows starts kinds 2", gt == "kinds 2\ngate stage31_99 400 300 zombie 3\ngate stage31_99 400 300 zombie 7\n", gt)
+ok("a file without them stays kinds 1", bossrules.text({"s": [{"kind": "need", "x": 1, "y": 2, "name": "a"}]}).startswith("kinds 1\n"))
+ok("a switch's group from word 1", bossrules.switch_group(gp["normal"]["gimmicks"][0]) == 3 and
+   bossrules.switch_group({"params": "00000001"}) == 0 and bossrules.switch_group({"params": "0000000145480003"}) == 0)
+ok("a level with groups uses them", bossrules.uses_gates(gp) and not bossrules.uses_gates({"normal": {"enemies": [{"name": "a"}]}}))
+ok("hard-only gate rows carry their layer",
+   bossrules.project_rows({"normal": {"enemies": []}, "hard": {"enemies": [{"name": "a", "x": 2, "y": 4, "gates": [1]}]}}) ==
+   [{"kind": "gate", "x": 2, "y": 4, "name": "a", "gate": 1, "layer": "hard"}])
+ok("the proxy parses gate rows and logs the gates mark", '"%7s %39s %u %u %23s %u %n"' in src and '"kinds 2"' in src and
+   'kGatesMark[] = "hodgates 1"' in src and bossrules.GATES_MARK == b"hodgates 1" and "kGateMagic = 0x4547" in src and
+   bossrules.GATE_MAGIC == 0x45470000)
 
 
 # the proxy's spawn_y (bossrules.h) in Python: the stage placer's y (low 14 bits, bit 0x2000 the sign)

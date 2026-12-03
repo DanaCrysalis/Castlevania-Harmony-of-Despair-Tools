@@ -427,7 +427,7 @@ def main():
         zf = __import__("zipfile").ZipFile(built)
         fs = json.loads(zf.read("files/behaviour/settings.json").decode("ascii"))   # (the scripts' data file, K7 C1)
         check(g.id == "glyphs" and set(g.m["needs"]) == {"file-overlay", "table-edit", "resources", "ooe-convert",
-                                                         "item-slots", "behaviour"} and
+                                                         "item-slots", "behaviour", "code-patch"} and
               g.m["item_slots"] and [x["id"] for x in g.m["item_slots"]] == ["refectio", "arma-custos"] and
               [s["id"] for s in g.m["behaviour"]["scripts"]] == ["refectio", "arma-custos"] and
               "glyph_index" not in fs and
@@ -440,7 +440,7 @@ def main():
               fs["mastery_every_seconds"] == 1.5 and fs["head0"] == 12 and
               fs["head_opacity"] == 0.75 and fs["head_offset_y"] == -42 and
               [fs["head_loop_%d" % i] for i in range(12)] == [0, 1, 0, 1, 0, 1, 2, 1, 0, 1, 0, 1],
-              "glyphs.hodmod (version 7, behaviour form): its needs, scripts and Dana's settings as the scripts' data "
+              "glyphs.hodmod (version 9, behaviour form, the weapon gate's code-patch): its needs, scripts and Dana's settings as the scripts' data "
               "(with the art's layout and drawing keys)")
         blk = g.m["resources"]
         check(len(blk["sources"]) == 1 and blk["sources"][0]["required"] is False and blk["sources"][0]["kind"] == "nds-rom"

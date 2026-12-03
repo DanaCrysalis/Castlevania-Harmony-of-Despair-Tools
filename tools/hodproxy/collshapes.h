@@ -81,13 +81,56 @@ inline bool ext_code(uint32_t c) { return c >= 0x11 && c <= 0x16; }
 // does (both are checked against tools/hodlib/tests/collision_shape_vectors.json): index (y & 15) * 16 + (x & 15).
 // mode 1 on a body pixel; top / bottom the vertical run through it (first row, exclusive end); left / right the
 // horizontal run; all four 0 on open pixels; standin the stock code the cell read gives every other caller there.
-enum Kind : uint8_t { kSolid, kPlatform, kHazard, kHazardPlatform, kKinds };
-inline const char* const kKindNames[kKinds] = {"solid", "platform", "hazard", "hazard-platform"};
+// The one-way kinds (kinds 4, docs/research/ONE_WAY_COLLISION.md §2; kinds.py KINDS_ONEWAY): only the right wall
+// probe 2720 (bodies moving right: kWallRight), only the left one 2468 (moving left: kWallLeft) or only the ceiling
+// probe (kCeilingOnly) sees the body; no floor, and every other caller's cell read gives air (0x00), so the walk and
+// ground checks let a body in and the probes push it back out on the blocking side only. A whole cell is allowed.
+// The player-only kind (kinds 4, ONE_WAY_COLLISION.md §5; kinds.py KIND_PLAYER): no body of its own but a stock
+// one-way floor code (alias: a jump-through ledge 0x01 / 0x09 or a floor slope piece, alias_code_ok) that the cell read
+// and every probe use in its place, except for callers in the game's enemy code (enemy_caller), which read air (0x00):
+// stairs the player walks and enemies ignore.
+// The one-way floor (kinds 4, ONE_WAY_COLLISION.md §7; kinds.py "oneway-floor"): only the floor probe sees the body,
+// as a platform's does but never dropped through (`pass` ignored); stand-ins as a platform's (0x01 / 0x21 / 0x31:
+// the walk check lets bodies pass sideways), except the ground-class read 82454AA8 (lr kGroundClassCell), which gets
+// 0x03 on the body's top row: class 1 (solid ground) where a platform gives class 2, so the player never starts a
+// drop-through there. A whole cell is allowed; no water.
+enum Kind : uint8_t { kSolid, kPlatform, kHazard, kHazardPlatform, kWallRight, kWallLeft, kCeilingOnly, kPlayerOnly,
+                      kFloorOnly, kKinds };
+inline const char* const kKindNames[kKinds] = {"solid", "platform", "hazard", "hazard-platform", "oneway-wall-right",
+                                               "oneway-wall-left", "oneway-ceiling", "player-only", "oneway-floor"};
+inline bool oneway_kind(int k) { return k == kWallRight || k == kWallLeft || k == kCeilingOnly || k == kFloorOnly; }
+// The ground class under a point (sub_82454AA8) reads the cell here (its cell read's return address): the one caller
+// whose code decides between solid ground (class 1, no drop-through) and one-way ground (class 2, 7, 8: the player may
+// drop; sub_82455120 sorts the classes) [code, 2026-12-04]
+constexpr uint32_t kGroundClassCell = 0x82454B24;
 struct Shape {
   uint8_t mode[256], top[256], bottom[256], left[256], right[256], standin[256];
-  bool floor, ceil, walls, drop;   // which probes see the body; drop: `pass` (dropping down) passes its floor
+  bool floor, ceil, wall_l, wall_r, drop;   // which probes see the body (wall_l: 2468, wall_r: 2720); drop: `pass`
+                                            // (dropping down) passes its floor
   uint8_t kind, water;
+  uint8_t alias;                            // (kPlayerOnly: the stock code it stands for; 0 for every other kind)
 };
+// The stock codes a player-only shape may stand for (kinds.py ALIAS_CODES): the one-way floors 0x01 / 0x09 and every
+// floor slope piece without the wall bit (45°: offset 0; over 2 cells: offsets 0 and 8 px; over 4 cells: 0, 4, 8, 12;
+// mirrored or not, water or not): the codes the floor probe treats as one-way floors.
+inline bool alias_code_ok(uint32_t c) {
+  if (c == 0x01 || c == 0x09) return true;
+  if ((c & 0x03) != 0x01 || !(c & 0xC0)) return false;
+  uint32_t n = c >> 6, off = (c >> 4) & 3;   // (1: 45°, 2: over 2 cells, 3: over 4 cells)
+  return n == 3 || (n == 2 && !(off & 1)) || (n == 1 && off == 0);
+}
+// Callers in the game's enemy code [inferred, ONE_WAY_COLLISION.md §5]: the enemy framework, its services for the
+// enemy DLLs (8225B080 ... 8225B150) and the enemy classes the exe carries (zombie 8236E790, axe armor 822F..., the
+// harpy 822D..., ...) lie in [0x8223E000, 0x823C0000); the player's physics (82454AA8 ... 82458D18), the stage code
+// (823C...) and everything above it do not. lr: the guest return address the port was called with.
+constexpr uint32_t kEnemyCodeLo = 0x8223E000, kEnemyCodeHi = 0x823C0000;
+inline bool enemy_caller(uint64_t lr) { return (uint32_t)lr >= kEnemyCodeLo && (uint32_t)lr < kEnemyCodeHi; }
+// A player-only shape becomes its stock code (or air for an enemy caller) in *code, and null: the stock path answers
+inline const Shape* resolve(const Shape* sh, uint32_t* code, uint64_t lr) {
+  if (!sh || !sh->alias) return sh;
+  *code = enemy_caller(lr) ? 0x00 : sh->alias;
+  return nullptr;
+}
 // A stage's code table (immutable once published): room -> row -> code -> the stage's shape (0: stock). Row 0 is all
 // zero (a stock-only room), shapes[0] is null, so a lookup is three loads with no branch.
 struct Table {
@@ -143,6 +186,11 @@ inline const uint8_t kStandins[kKinds][2][4][2] = {
     {{{0x00, 0x00}, {0x01, 0x01}, {0x21, 0x21}, {0x00, 0x31}}, {{0x08, 0x08}, {0x09, 0x09}, {0x29, 0x29}, {0x08, 0x39}}},
     {{{0x00, 0x00}, {0x04, 0x04}, {0x04, 0x00}, {0x00, 0x04}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
     {{{0x00, 0x00}, {0x05, 0x05}, {0x05, 0x00}, {0xFF, 0xFF}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
+    {{{0x00, 0x00}, {0x00, 0x00}, {0x00, 0x00}, {0x00, 0x00}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
+    {{{0x00, 0x00}, {0x00, 0x00}, {0x00, 0x00}, {0x00, 0x00}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
+    {{{0x00, 0x00}, {0x00, 0x00}, {0x00, 0x00}, {0x00, 0x00}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},
+    {{{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},   // (player-only: no body)
+    {{{0x00, 0x00}, {0x01, 0x01}, {0x21, 0x21}, {0x00, 0x31}}, {{0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}, {0xFF, 0xFF}}},   // (one-way floor: a platform's, dry)
 };
 // Builds a shape from its mask (16 rows, row 0 first, bit 15 = x 0) under the v1 and v2 body rules (spec v0.28 E;
 // COLLISION_SHAPES.md §7.2, kinds.py check_body). False with the reason on a body the engine can't answer for (the
@@ -153,9 +201,9 @@ inline bool build_shape(Shape& s, const uint16_t rows[16], int kind, bool water,
   int prof[16], body = 0;
   for (int y = 0; y < 16; y++)
     for (int x = 0; x < 16; x++) body += (rows[y] >> x) & 1;
-  if (kind < 0 || kind >= kKinds) return snprintf(why, whyn, "an unknown kind"), false;
+  if (kind < 0 || kind >= kKinds || kind == kPlayerOnly) return snprintf(why, whyn, "an unknown kind"), false;
   if (!body) return snprintf(why, whyn, "the body is empty"), false;
-  if (body == 256) return snprintf(why, whyn, "the body is the whole cell"), false;
+  if (body == 256 && !oneway_kind(kind)) return snprintf(why, whyn, "the body is the whole cell"), false;
   if (water && kind != kSolid && kind != kPlatform) return snprintf(why, whyn, "water only with solid or platform"), false;
   for (int x = 0; x < 16; x++)
     if (column_offset(rows, x, prof[x] = column_profile(rows, x)) > kV2Tolerance)
@@ -196,7 +244,17 @@ inline bool build_shape(Shape& s, const uint16_t rows[16], int kind, bool water,
   s.kind = (uint8_t)kind, s.water = water;
   s.floor = kind != kHazard;
   s.drop = kind == kPlatform || kind == kHazardPlatform;
-  s.ceil = s.walls = kind == kSolid;
+  s.floor = s.floor && (!oneway_kind(kind) || kind == kFloorOnly);   // (the one-way floor: never dropped through)
+  s.ceil = kind == kSolid || kind == kCeilingOnly;
+  s.wall_l = kind == kSolid || kind == kWallLeft;
+  s.wall_r = kind == kSolid || kind == kWallRight;
+  return true;
+}
+// A player-only shape standing for stock code `code` (no tables: resolve() hands every caller the code or air)
+inline bool build_alias(Shape& s, uint32_t code, char* why, size_t whyn) {
+  memset(&s, 0, sizeof s);
+  if (!alias_code_ok(code)) return snprintf(why, whyn, "0x%02X is no one-way floor code (0x01, 0x09 or a floor slope piece)", code), false;
+  s.kind = kPlayerOnly, s.alias = (uint8_t)code;
   return true;
 }
 // Enhanced Level Editor Features' six blocks (kinds.ELEF_SHAPES: solid, default codes 0x11-0x16), as masks: the
@@ -290,16 +348,91 @@ inline const Shape* shape_cell(const Table* t, uint8_t* b, uint32_t s, uint64_t 
 // walk asks the cell read at its feet rows, rows 8 and 15 of the floor-row cell (seen in the trace, 2026-11-22), so a
 // solid top-half column answers 0x03 in all rows: it blocks the walk, and standing on it is unchanged.) Never the raw
 // code (0x14-0x16 carry the hazard bit 0x04).
+// One-way stairs (ONE_WAY_COLLISION.md §6-§7, the 2026-12-03 game checks): the game keeps a body on a floor slope only
+// while its feet are in the slope's own cell; between two pieces, and in the player's 16-px look-down (824579B4), the
+// points fall in the cell under the next piece, and the stock stages always fill that cell with 0x03 (all 2,077
+// one-way floor slopes of the ten base stages), whose probe step carries the climb on into the slope. A stair drawn
+// with nothing under it (Slope line "Stairs (one-way)", the player-only kind) loses the body there. So, with Extended
+// collision on, a support point (stair_support) answers as that fill does:
+//   - a point of a cell with neither 0x01 nor 0x02, under a one-way floor slope as the caller reads it (an enemy reads
+//     a player-only piece as air, so enemies still fall through those);
+//   - anywhere in the cell except its last row when the cell under it is a floor: a body standing on that floor has
+//     its feet there (the walk check's Ybot), and must walk on under the stair.
+// The floor probe steps there as on 0x03 (first cell of its walk, not dropping: Down + jump still drops through); the
+// ground-class read (82454AA8: what the player stands on) reads 0x01 there, one-way ground, where it read air (class 0:
+// the player fell or jittered between pieces). Every other cell reader (the walk check's column, the head checks) keeps
+// air, so bodies walk and jump under and through the stair. Stock stages (never such a cell) are unchanged.
+// Only in a stage with a code table (t: Extended collision on and the stage published one): a level drawn with the
+// Stairs option needs Enhanced Level Editor Features, whose default codes give its stages a table. A stage without one
+// (a stock stage, or a 0.7.0 level that needs no collision mod) keeps the stock answer even when another chapter of
+// the start turned the ports on, so its slopes never depend on which chapters are installed (release review
+// 2026-12-04, MAJOR 3). Any stage with a table gets it, also a level that needs the mod only for its other options
+// (hidden warps, boss rules, gates, paths): fixed per level, the same on every machine.
+inline bool stair_above(const Table* t, uint8_t* b, uint32_t stage, uint64_t x, uint64_t y, uint32_t lr) {
+  uint64_t y2 = y - 1 - ((uint32_t)y & 15);   // (the last row of the cell above)
+  uint32_t ca;
+  if (resolve(shape_cell(t, b, stage, x, y2, &ca), &ca, lr)) return false;   // (a shape with a body: not a stair)
+  return (ca & 0xC0) && (ca & 1) && !(ca & 2);
+}
+// a floor at (x, y) as the caller reads it: a stock code with 0x01, or a body pixel of a shape with a floor
+inline bool floor_at(const Table* t, uint8_t* b, uint32_t stage, uint64_t x, uint64_t y, uint32_t lr) {
+  uint32_t c;
+  if (const Shape* s = resolve(shape_cell(t, b, stage, x, y, &c), &c, lr)) return s->floor && s->mode[at(x, y)];
+  return (c & 1) != 0;
+}
+// cc: the code the caller reads at (x, y) (a stock code: no shape there)
+inline bool stair_support(const Table* t, uint8_t* b, uint32_t stage, uint64_t x, uint64_t y, uint32_t cc, uint32_t lr) {
+  if (cc & 3) return false;
+  if (((uint32_t)y & 15) == 15 && floor_at(t, b, stage, x, y + 1, lr)) return false;   // (feet on the floor below)
+  return stair_above(t, b, stage, x, y, lr);
+}
+
+// One-way walls on the player's walk check (features.h oneway_walk_check, ONE_WAY_COLLISION.md §7): the edge columns
+// X0 = floor(x + edge) .. X = the column the game samples (one column when its lookahead f3 is 0, as in the player's
+// 1-px walk), rows y0 by 16 to y1 (the game's own rows). Blocked when one of those columns, on one of those rows, is an
+// entry column: a body pixel of a wall that stops this direction (kWallRight going right) whose neighbour behind it
+// (px - 1 going right, px + 1 going left) is not one. An edge already past the entry column (a body that came in from
+// the open side) is not stopped. *bx, *by: the pixel found.
+inline bool walk_wall_blocks(const Table* t, uint8_t* b, uint32_t stage, int64_t X0, int64_t X, int64_t y0, int64_t y1,
+                             bool right, int64_t* bx, int64_t* by) {
+  const int64_t lo = X < X0 ? X : X0, hi = X < X0 ? X0 : X;
+  if (!t || !stage || y1 < y0 || y1 - y0 > 512 || hi - lo > 64) return false;   // (a sane box and lookahead)
+  const uint8_t want = right ? kWallRight : kWallLeft;
+  auto wall_px = [&](int64_t px, int64_t py) {
+    uint32_t cc;
+    const Shape* sh = shape_cell(t, b, stage, (uint64_t)px, (uint64_t)py, &cc);
+    return sh && sh->kind == want && sh->mode[at((uint64_t)px, (uint64_t)py)];
+  };
+  for (int64_t y = y0;; y = y + 16 < y1 ? y + 16 : y1) {
+    for (int64_t px = lo; px <= hi; px++)
+      if (wall_px(px, y) && !wall_px(right ? px - 1 : px + 1, y)) {
+        *bx = px, *by = y;
+        return true;
+      }
+    if (y >= y1) break;
+  }
+  return false;
+}
+
 inline void cell(void* c, uint8_t* b, bool ext) {
   const Table* t = ext ? g_table : nullptr;
   uint32_t room = 0;
-  uint32_t v = cell_raw(b, (uint32_t)R(c, 3), R(c, 4), R(c, 5), &room);
+  const uint32_t stage = (uint32_t)R(c, 3), lr = (uint32_t)LR(c);
+  uint32_t v = cell_raw(b, stage, R(c, 4), R(c, 5), &room);
   if (t)
     if (const Shape* sh = shape_at(t, v, room)) {   // (everyone but the probes: a stock stand-in for the point asked)
-      uint32_t s = sh->standin[at(R(c, 4), R(c, 5))];
-      if (g_trace) g_trace("cell read", v, R(c, 4), R(c, 5), s, LR(c));
-      v = s;
+      const int i = at(R(c, 4), R(c, 5));
+      uint32_t s = sh->alias ? (enemy_caller(lr) ? 0x00 : sh->alias) : sh->standin[i];
+      if (sh->kind == kFloorOnly && lr == kGroundClassCell && sh->mode[i] && sh->top[i] == ((uint32_t)R(c, 5) & 15))
+        s = 0x03;   // (the one-way floor's top row: solid ground for the ground class, so no drop-through starts)
+      if (g_trace) g_trace("cell read", v, R(c, 4), R(c, 5), s, lr);
+      R(c, 3) = s;
+      return;
     }
+  if (t && stage && lr == kGroundClassCell && stair_support(t, b, stage, R(c, 4), R(c, 5), v, lr)) {
+    if (g_trace) g_trace("cell read (stair support)", v, R(c, 4), R(c, 5), 0x01, lr);
+    v = 0x01;
+  }
   R(c, 3) = v;
 }
 
@@ -467,12 +600,16 @@ inline void floor_probe(void* c, uint8_t* b, bool ext) {
       step = ~0ull - (uint64_t)vert_obj(c, b, f.fr, o, x, y, true);   // (subfic r11,r11,-1)
     } else {
       uint32_t cc;
-      if (const Shape* sh = shape_cell(t, b, stage, x, y, &cc)) {   // a shape: a floor on its body only
+      if (const Shape* sh = resolve(shape_cell(t, b, stage, x, y, &cc), &cc, f.lr)) {   // a shape: a floor on its body only
         int i = at(x, y), yy = (int)((uint32_t)y & 15);
         bool out_ = !sh->floor || !sh->mode[i] || (sh->drop && (pass & 0xFF));   // (platforms: dropping down passes)
         if (g_trace) g_trace("floor", cc, x, y, out_ ? (int64_t)acc : (int64_t)(acc + (sh->top[i] - 1 - yy)), f.lr);
         if (out_) return f.done(acc);
         step = (uint64_t)(int64_t)(sh->top[i] - 1 - yy);   // (to the row above the run's top; the climb goes on)
+      } else if (t && acc == 0 && !(pass & 0xFF) && stage && stair_support(t, b, stage, x, y, cc, (uint32_t)f.lr)) {
+        step = ~0ull - ((uint32_t)y & 15);   // (one-way stairs: as the solid every stock stage puts under them; the climb
+                                             //  goes on into the slope above)
+        if (g_trace) g_trace("floor (stair support)", cc, x, y, (int64_t)step, f.lr);
       } else {
         if (!(cc & 1)) return f.done(acc);
         if ((pass & 0xFF) && !(cc & 2)) return f.done(acc);
@@ -526,7 +663,7 @@ inline void ceil_probe(void* c, uint8_t* b, bool ext) {
       step = (uint64_t)vert_obj(c, b, f.fr, o, x, y, false) + 1;
     } else {
       uint32_t cc;
-      if (const Shape* sh = shape_cell(t, b, stage, x, y, &cc)) {   // a shape: a ceiling on a solid body only
+      if (const Shape* sh = resolve(shape_cell(t, b, stage, x, y, &cc), &cc, f.lr)) {   // a shape: a ceiling on a solid body only
         int i = at(x, y), yy = (int)((uint32_t)y & 15);
         bool out_ = !sh->ceil || !sh->mode[i];
         if (g_trace) g_trace("ceiling", cc, x, y, out_ ? (int64_t)acc : (int64_t)(acc + (sh->bottom[i] - yy)), f.lr);
@@ -582,10 +719,10 @@ inline void wall_probe(void* c, uint8_t* b, bool ext, bool left) {
     r27 = left ? (uint64_t)w : ~0ull - (uint64_t)w;
   } else {
     uint32_t cc;
-    if (const Shape* sh = shape_cell(t, b, stage, x, y, &cc)) {   // the point's own row on a body with walls (the rows 4
+    if (const Shape* sh = resolve(shape_cell(t, b, stage, x, y, &cc), &cc, f.lr)) {   // the point's own row on a body with walls (the rows 4
                                                                   // and 8 px above: the check below)
       int i = at(x, y), ix = (int)xx;
-      bool in = sh->walls && sh->mode[i];
+      bool in = (left ? sh->wall_l : sh->wall_r) && sh->mode[i];   // (one-way walls: one side's probe only)
       r27 = !in ? 0 : left ? (uint64_t)(int64_t)(sh->right[i] - ix) : (uint64_t)(int64_t)(sh->left[i] - 1 - ix);
       if (g_trace) g_trace(left ? "left wall" : "right wall", cc, x, y, (int64_t)r27, f.lr);
     } else if (cc & 2) {
@@ -624,7 +761,7 @@ inline void wall_probe(void* c, uint8_t* b, bool ext, bool left) {
         uint64_t y2 = y + (uint64_t)dy;
         uint32_t c2;
         const Shape* s2 = shape_cell(t, b, stage, x, y2, &c2);
-        if (!s2 || !s2->walls) continue;
+        if (!s2 || !(left ? s2->wall_l : s2->wall_r)) continue;
         int i2 = at(x, y2), ix = (int)xx;
         if (!s2->mode[i2]) {   // (traced too: a call next to a block)
           if (g_trace)
@@ -1089,8 +1226,8 @@ inline bool parse_kinds(const char* text, size_t n, Set& out, char* why, size_t 
     if (!ln.empty() && ln.back() == '\r') ln.remove_suffix(1);
     std::vector<std::string_view> w = split(ln);
     if (line_no == 1) {
-      if (w.size() != 2 || w[0] != "kinds" || (w[1] != "1" && w[1] != "2" && w[1] != "3"))   // (2: v2 bodies; 3: pure:)
-        return fail("the file does not start with \"kinds 1\", \"kinds 2\" or \"kinds 3\"");
+      if (w.size() != 2 || w[0] != "kinds" || (w[1] != "1" && w[1] != "2" && w[1] != "3" && w[1] != "4"))
+        return fail("the file does not start with \"kinds 1\" ... \"kinds 4\"");   // (2: v2 bodies; 3: pure:; 4: one-way)
       version = w[1][0] - '0';
       continue;
     }
@@ -1107,7 +1244,25 @@ inline bool parse_kinds(const char* text, size_t n, Set& out, char* why, size_t 
         if (w[4] == kKindNames[k]) kind = k;
       if (w[4] == "walls") return fail("kind walls opens with v1b");
       if (kind < 0) return fail("an unknown kind");
+      if (oneway_kind(kind) && version < 4) return fail("a one-way kind needs \"kinds 4\"");
+      if (oneway_kind(kind) && w[6].substr(0, 5) == "pure:") return fail("a one-way kind takes a mask, not pure:");
       if (w[5] != "0" && w[5] != "1") return fail("water is 0 or 1");
+      if ((kind == kPlayerOnly) != (w[6].substr(0, 6) == "alias:")) return fail("alias:<code> goes with kind player-only only");
+      if (kind == kPlayerOnly) {   // (kinds 4: shape <n> <mod> <id> player-only 0 alias:<2 hex digits>)
+        if (version < 4) return fail("kind player-only needs \"kinds 4\"");
+        if (w[5] != "0") return fail("a player-only shape takes its water from its code (water 0)");
+        int h1 = w[6].size() == 8 ? hexd(w[6][6]) : -1, h2 = w[6].size() == 8 ? hexd(w[6][7]) : -1;
+        if (h1 < 0 || h2 < 0) return fail("alias:<code> is 2 hex digits");
+        Shape s;
+        char bw[120];
+        if (!build_alias(s, (uint32_t)(h1 << 4 | h2), bw, sizeof bw)) {
+          snprintf(sub, sizeof sub, "shape %s: %s", std::string(w[3]).c_str(), bw);
+          return fail(sub);
+        }
+        out.shapes.push_back(s);
+        out.mods.emplace_back(w[2]);
+        continue;
+      }
       if (w[6].substr(0, 5) == "pure:") {   // (kinds 3: the body comes from the mod's cell_height function, fill_pure)
         if (version < 3) return fail("a pure: shape needs \"kinds 3\"");
         if (!word_ok(w[6].substr(5), 40, kShapeId)) return fail("a bad pure function id");

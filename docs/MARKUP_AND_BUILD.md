@@ -146,7 +146,7 @@ Groups and write values that name `res.` or `dlc.` are refused (`_group_conds`, 
 | `sprite-edit` | the `opd-append` recipe (and `card-icon-art`) | **yes** |
 | `table-edit` | the table-edit recipes (section 8) | **yes** |
 | `resources` | the `resources` block | **yes** |
-| `sotn-convert`, `ooe-convert`, `cotm-convert` | resource recipes reading a SotN disc, an OoE ROM or a CotM ROM | yes, but every kind's outputs are fixed (section 10) |
+| `sotn-convert`, `ooe-convert`, `dos-convert`, `por-convert`, `cotm-convert` | resource recipes reading a SotN disc, an OoE, Dawn of Sorrow or Portrait of Ruin ROM or a CotM ROM | yes, but every kind's outputs are fixed (section 10) |
 | `packages` | the `packages` block | **yes**, standalone content only (section 11) |
 | `code-patch` | writes to program code (`host-*` targets) | **no**: built-in only |
 | `collision-shapes`, `nathan-dss`, `card-icon` | HoD proxy features (the Glyphs, Shield Rod and Familiars features are retired: those mods run as behaviour scripts) | **no**: built-in only |
@@ -635,7 +635,7 @@ Where the files go: `<loader data>/hodmods/<mod id>-RESOURCES-<12 hex of the blo
 
 ---
 
-## 10. Resource recipes (capabilities sotn-convert, ooe-convert, cotm-convert, sprite-edit, packages)
+## 10. Resource recipes (capabilities sotn-convert, ooe-convert, dos-convert, por-convert, cotm-convert, sprite-edit, packages)
 
 These are in `resrecipes.py`: kinds in `KINDS` at line 136, params in `parse` at 277, outputs in `output` at 309. A
 resource recipe is `{"kind", "params", "output"}`, with all three keys (`params: {}` for a kind that takes none). It

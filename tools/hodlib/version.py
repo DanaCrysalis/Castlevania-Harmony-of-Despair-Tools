@@ -1,7 +1,7 @@
 """The tools' version: the release package's name, the program's file properties, both pages and start-up messages,
 and the "made with" stamp every file the tools write carries (levels, share packs, .hodchapter, .hodmod)."""
-VERSION = "0.7.0-SUPERALPHA"
-NUMERIC = "0.7.0.0"   # (the Windows file version: four numbers)
+VERSION = "0.7.1-SUPERALPHA"
+NUMERIC = "0.7.1.0"   # (the Windows file version: four numbers)
 NAME = "HoD Level Editor and Mod Loader"
 
 EDITOR = "HoD Level Editor"
@@ -35,6 +35,9 @@ LOADER = "HoD Mod Loader"
 #      0x10-0x1F given per room (spec v0.28 C); an older editor would read the codes as the six blocks or as unknown
 #      codes. Only levels with a shape other than the six at their default codes are saved as 9 (editor.js
 #      levelFormatOf); a level with only those keeps no table and stays 8
+#  10  patrol paths (a layer's paths [{id, points, mode, speed, pause, resume}] and enemy placements' path: the engine
+#      kind enemy_paths, hodlib/enemypaths.py); an older editor drops them on save. Only levels with an enemy linked
+#      to a path are saved as 10 (editor.js levelFormatOf)
 # Each number includes what the lower ones mean: a level is saved as the highest number whose rule it meets.
 # Identity keys (docs/research/UUID_IDENTITY_DESIGN.md 11, checked against 0.5.5-SUPERALPHA's editor) need no number:
 # uuid, forked_from and same_level_as are top-level keys, which every editor since 0.0.3-ALPHA keeps when it saves;
@@ -45,7 +48,7 @@ LOADER = "HoD Mod Loader"
 # The Survival layer (survival, survival_hard: hodlib/survivalarena.py) needs no number either: top-level keys an older
 # editor keeps; it only builds the level without the layer's two set files (no arena), and its share pack check skips
 # them.
-LEVEL_FORMAT = 9
+LEVEL_FORMAT = 10
 
 # Share packs (.hodlevel.zip, "version" in their manifest; hodlib/sharepack.py): an importer refuses a higher version
 # than it knows as "made with a newer version of the tools".
@@ -59,7 +62,8 @@ LEVEL_FORMAT = 9
 #   6  half and quarter blocks (Extended collision; the level is format 8): an older editor would install the level
 #      without saying it needs the Extended collision game mod
 #   7  a shape table (custom collision shapes; the level is format 9): an older editor would misread the codes
-SHARE_PACK_VERSION = 7
+#   8  patrol paths (the level is format 10): an older editor would drop them
+SHARE_PACK_VERSION = 8
 
 
 def made_with(tool, **extra):

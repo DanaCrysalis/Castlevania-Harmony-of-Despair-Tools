@@ -820,6 +820,10 @@ class Mods:
                     if gen else " (when you give it)"))
             if "pc98-convert" in caps:
                 srcs.append("your own Rusty (PC-98) hard-disk image")
+            if "dos-convert" in caps:
+                srcs.append("your own Dawn of Sorrow ROM")
+            if "por-convert" in caps:
+                srcs.append("your own Portrait of Ruin ROM")
             if plan and gen:   # (the optional ROM was not given: the converter's own art)
                 # (sprites made only from the ROM, with no stand-in without it: Glyphs' Arma Custos, p_acx00.opd. The
                 # HoD proxy then draws nothing for them, "no art (... is not there)": PLAYER_LOG_2026-12-02.md)
@@ -1536,6 +1540,8 @@ class Mods:
             ({"kinds"} if kinds.PROXY_MARK in b else set()) | \
             ({"kinds2"} if kinds.PROXY_MARK2 in b else set()) | \
             ({"kinds3"} if kinds.PROXY_MARK3 in b else set()) | \
+            ({"kinds4"} if kinds.PROXY_MARK4 in b else set()) | \
+            ({"gates"} if kinds.GATES_MARK in b else set()) | \
             ({"fields"} if behaviourmod.FIELDS_MARK in b else set())   # (engine kinds: it reads HOD_FEATURE_DATA\kinds\;
         #   field lines: it reads behaviour.txt's "field" lines, spec v0.30)
         cls._hub_key = key

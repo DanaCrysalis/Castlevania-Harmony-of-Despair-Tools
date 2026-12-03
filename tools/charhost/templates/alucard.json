@@ -216,7 +216,7 @@
     }
   },
   "equipment": {
-    "note": "Alucard's starting weapon (base weapon 47, item 0x62, a sword) and the rows his bit 0x2 opens: the guard rows and the 5 dark magic spells; read in the game's files 2026-12-02. His weapon rows (bit 0x2, 76 base and 5 DLC) are NOT opened: the exe's weapon art path 8246CA28 draws a seat's weapon from wp/p_wp<id>.opd, and the base rows' Alucard sprite ids name his ar/ files (another numbering), so a seat would draw other weapons' art. The package's own weapon row carries his sword under the wp/ name (art publish)",
+    "note": "Alucard's starting weapon (base weapon 47, item 0x62, a sword) and the rows his bit 0x2 opens: the guard rows and the 5 dark magic spells; read in the game's files 2026-12-02. His weapon rows (bit 0x2, 76 base and 5 DLC) are NOT opened: the exe's weapon art path 8246CA28 draws a seat's weapon from wp/p_wp<id>.opd, and the base rows' Alucard sprite ids name his ar/ files (another numbering), so a seat would draw other weapons' art. The package's own weapon row carries his sword under a free wp/ name: seat_sprites 0x0C, p_wp0c.opd (art publish; his own id 0 would name the game's wp/p_wp00.opd, which a package may not carry)",
     "weapon": {
       "from": "data/player/weaponset.dat",
       "sha256": "5e16c45739fee354e9c3e11eae4508a58faf8769da0a84ff1814c8b01a0a2c1b",
@@ -225,6 +225,7 @@
       "item": "0x62",
       "mask": "0x2",
       "sprites": "0xFFFFFF00",
+      "seat_sprites": "0xFFFFFF0C",
       "def_fields": [
         "weapon"
       ],
@@ -246,7 +247,7 @@
           "C_ARSW01.COL": "c7e54c3a82e9c3c50237b1290a0bf9f5ea28bf2a161e7bd13f65e84eaf7374e4"
         },
         "publish": {
-          "p_wp00.opd": "P_ARSW00.OPD"
+          "p_wp0c.opd": "P_ARSW00.OPD"
         }
       }
     },
@@ -1784,7 +1785,7 @@
     "A6": {
       "needs": "a seat-13 Alucard host clone and its library + a seat-13 def-clone from host alucard (charhost-alucard13)",
       "do": "boot with the seat-13 host; read ctrl vtable words 143/144/147; look at the body and swing the sword",
-      "expect": "the game boots, entries 143/144 point at image base + 0x11220 (li r3,13; blr), 147 at + 0x11228; the body is the package's chost13/p_ch13.opd, the sword draws from the package's wp/p_wp00.opd (his P_ARSW00 art)"
+      "expect": "the game boots, entries 143/144 point at image base + 0x11220 (li r3,13; blr), 147 at + 0x11228; the body is the package's chost13/p_ch13.opd, the sword draws from the package's wp/p_wp0c.opd (his P_ARSW00 art; p_wp00.opd is a game file)"
     },
     "A7": {
       "needs": "the seat-13 host + H5 (state_replace, slot objects)",

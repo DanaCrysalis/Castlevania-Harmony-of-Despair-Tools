@@ -503,6 +503,7 @@ struct Pair {
 };
 static void p_cell_on(void* c, uint8_t* b) { cell(c, b, true); }
 static void p_floor_on(void* c, uint8_t* b) { floor_probe(c, b, true); }
+static void p_floor_off(void* c, uint8_t* b) { floor_probe(c, b, false); }
 static void p_ceil_on(void* c, uint8_t* b) { ceil_probe(c, b, true); }
 static void p_wl_on(void* c, uint8_t* b) { wall_probe(c, b, true, true); }
 static void p_wr_on(void* c, uint8_t* b) { wall_probe(c, b, true, false); }
@@ -666,6 +667,398 @@ static void kinds_model(Mem& m) {
   check("each kind (platform, hazard, hazard-platform, solid) answers as the spec's table says", bad == 0 && n > 0, d);
 }
 
+// The one-way kinds (kinds 4, ONE_WAY_COLLISION.md §2): each of the six bodies and the whole cell at code 0x11 in room
+// 9. The cell read gives air (0); the floor probe never answers; the ceiling probe answers as the solid block does only
+// for oneway-ceiling, the left wall probe (2468) only for oneway-wall-left, the right one (2720) only for
+// oneway-wall-right. The solid block: the six-block port at 0x11 + body, or the stock 0x03 for the whole cell.
+static const uint16_t kFull[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+                                   0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+static void oneway_model(Mem& m) {
+  uint8_t* b = m.b;
+  int bad = 0, n = 0;
+  char first[300] = "";
+  for (int kind : {kWallRight, kWallLeft, kCeilingOnly})
+    for (int body = 0; body < 7; body++) {
+      const uint16_t* mk = body < 6 ? legacy_mask(body) : kFull;
+      std::string t = "kinds 4\nshape 1 m s " + std::string(kKindNames[kind]) + " 0 " + mask_hex(mk) +
+                      "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+      Set s;
+      char why[200] = "";
+      if (!parse_kinds(t.data(), t.size(), s, why, sizeof why)) {
+        if (!bad++) snprintf(first, sizeof first, "parse: %s", why);
+        continue;
+      }
+      uint32_t ref_code = body < 6 ? 0x11 + body : 0x03;
+      Pair p(m);
+      for (uint32_t nb : {0u, 3u}) {
+        p.map(ref_code, 9, 0, nb);
+        uint8_t* c = m.ctx;
+        for (int yy = 0; yy < 16; yy++)
+          for (int xx = 0; xx < 16; xx++) {
+            uint64_t x = sc::sx(48 + xx), y = sc::sx(32 + yy);
+            auto run = [&](Fn f, uint64_t r3, uint64_t r4, uint64_t r5, uint64_t r6) {
+              sc::prime(p.k, c, r3, r4, r5, r6);
+              f(c, b);
+              return (int64_t)R(c, 3);
+            };
+            for (int fn = 0; fn < 6; fn++) {
+              uint64_t pass = fn == 2;
+              Fn ref = fn == 0 ? ref_cell : fn <= 2 ? ref_floor : fn == 3 ? ref_ceil : fn == 4 ? ref_wall_l : ref_wall_r;
+              Fn mine = fn == 0 ? p_cell_on : fn <= 2 ? p_floor_on : fn == 3 ? p_ceil_on : fn == 4 ? p_wl_on : p_wr_on;
+              uint64_t r3 = fn == 0 ? sc::kStage : x, r4 = fn == 0 ? x : y, r5 = fn == 0 ? y : 0;
+              g_table = nullptr;
+              sc::set_cell(p.k, 3, 2, ref_code | 9 << 8);
+              int64_t solid = run(ref, r3, r4, r5, pass);
+              sc::set_cell(p.k, 3, 2, 0x11 | 9 << 8);   // (the shape at code 0x11 in room 9)
+              g_table = s.find("stage01_00");
+              int64_t got = run(mine, r3, r4, r5, pass);
+              bool sees = (fn == 3 && kind == kCeilingOnly) || (fn == 4 && kind == kWallLeft) || (fn == 5 && kind == kWallRight);
+              int64_t want = sees ? solid : 0;
+              n++;
+              if (got != want && !bad++)
+                snprintf(first, sizeof first, "%s body %d nb %u fn %d at (%d,%d): got %lld, want %lld", kKindNames[kind], body,
+                         nb, fn, xx, yy, (long long)got, (long long)want);
+            }
+          }
+      }
+    }
+  g_table = nullptr;
+  char d[400];
+  snprintf(d, sizeof d, "%d checks%s%s", n, bad ? "; first: " : "", first);
+  check("each one-way kind (wall right, wall left, ceiling; six bodies and the whole cell) answers on its one probe only",
+        bad == 0 && n > 0, d);
+  // the file rules: a one-way kind needs kinds 4; no pure: body; no water; a whole cell only for the one-way kinds
+  struct { const char* head; const char* kind; const char* water; const char* body; bool good; const char* what; } cases[] = {
+      {"kinds 1", "oneway-wall-right", "0", nullptr, false, "a one-way kind under kinds 1 is refused"},
+      {"kinds 3", "oneway-ceiling", "0", nullptr, false, "... and under kinds 3"},
+      {"kinds 4", "oneway-wall-left", "1", nullptr, false, "a one-way kind with water is refused"},
+      {"kinds 4", "oneway-wall-left", "0", "pure:f", false, "a one-way kind made by a pure: function is refused"},
+      {"kinds 4", "solid", "0", nullptr, false, "a whole-cell solid body is still refused"},
+      {"kinds 4", "oneway-ceiling", "0", nullptr, true, "a whole-cell one-way ceiling under kinds 4 parses"},
+      {"kinds 3", "oneway-floor", "0", nullptr, false, "a one-way floor under kinds 3 is refused"},
+      {"kinds 4", "oneway-floor", "1", nullptr, false, "a one-way floor with water is refused"},
+      {"kinds 4", "oneway-floor", "0", "pure:f", false, "a one-way floor made by a pure: function is refused"},
+      {"kinds 4", "oneway-floor", "0", nullptr, true, "a whole-cell one-way floor under kinds 4 parses"},
+  };
+  for (auto& k : cases) {
+    std::string t = std::string(k.head) + "\nshape 1 m s " + k.kind + " " + k.water + " " + (k.body ? k.body : mask_hex(kFull)) +
+                    "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+    Set s;
+    char why[200] = "";
+    bool ok = parse_kinds(t.data(), t.size(), s, why, sizeof why);
+    check(k.what, ok == k.good, why);
+  }
+}
+
+// The one-way floor (kinds 4, ONE_WAY_COLLISION.md §7): each of the six bodies and the whole cell at code 0x11 in room
+// 9, called from the player (lr 0x82456400) and from the ground class (lr 0x82454B24). Every call answers as the same
+// body does as a platform (the whole cell: as the stock 0x01), except that dropping (pass 1) answers as not dropping,
+// and the ground class reads 0x03 on the body's top rows (solid ground: no drop-through starts there).
+static void floor_model(Mem& m) {
+  uint8_t* b = m.b;
+  int bad = 0, n = 0, solid_tops = 0;
+  char first[300] = "";
+  for (int body = 0; body < 7; body++) {
+    const uint16_t* mk = body < 6 ? legacy_mask(body) : kFull;
+    auto shapes = [&](const char* head, const char* kind, Set& s) {
+      std::string t = std::string(head) + "\nshape 1 m s " + kind + " 0 " + mask_hex(mk) +
+                      "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+      char why[200] = "";
+      bool ok = parse_kinds(t.data(), t.size(), s, why, sizeof why);
+      if (!ok && !bad++) snprintf(first, sizeof first, "parse %s body %d: %s", kind, body, why);
+      return ok;
+    };
+    Set s, sp;
+    if (!shapes("kinds 4", "oneway-floor", s) || (body < 6 && !shapes("kinds 1", "platform", sp))) continue;
+    auto px = [&](int x, int y) { return y >= 0 && ((mk[y] >> (15 - x)) & 1); };
+    Pair p(m);
+    for (uint32_t nb : {0u, 3u}) {
+      p.map(0x11, 9, 0, nb);
+      uint8_t* c = m.ctx;
+      for (int yy = 0; yy < 16; yy++)
+        for (int xx = 0; xx < 16; xx++) {
+          uint64_t x = sc::sx(48 + xx), y = sc::sx(32 + yy);
+          auto run = [&](Fn f, uint64_t r3, uint64_t r4, uint64_t r5, uint64_t r6, uint32_t lr) {
+            sc::prime(p.k, c, r3, r4, r5, r6);
+            LR(c) = lr;
+            f(c, b);
+            return (int64_t)R(c, 3);
+          };
+          for (int fn = 0; fn < 6; fn++)
+            for (uint32_t lr : {0x82456400u, kGroundClassCell}) {
+              uint64_t pass = fn == 2;
+              Fn mine = fn == 0 ? p_cell_on : fn <= 2 ? p_floor_on : fn == 3 ? p_ceil_on : fn == 4 ? p_wl_on : p_wr_on;
+              Fn ref = body == 6 ? (fn == 0 ? ref_cell : fn <= 2 ? ref_floor : fn == 3 ? ref_ceil : fn == 4 ? ref_wall_l : ref_wall_r)
+                                 : mine;
+              uint64_t r3 = fn == 0 ? sc::kStage : x, r4 = fn == 0 ? x : y, r5 = fn == 0 ? y : 0;
+              g_table = body == 6 ? nullptr : sp.find("stage01_00");
+              sc::set_cell(p.k, 3, 2, (body == 6 ? 0x01 : 0x11) | 9 << 8);
+              int64_t want = run(ref, r3, r4, r5, 0, lr);   // (the platform, never dropping)
+              const bool top = px(xx, yy) && !px(xx, yy - 1);
+              if (fn == 0 && lr == kGroundClassCell && top) want = 0x03, solid_tops++;
+              sc::set_cell(p.k, 3, 2, 0x11 | 9 << 8);
+              g_table = s.find("stage01_00");
+              int64_t got = run(mine, r3, r4, r5, pass, lr);
+              n++;
+              if (got != want && !bad++)
+                snprintf(first, sizeof first, "body %d nb %u fn %d lr %08X at (%d,%d): got %lld, want %lld", body, nb, fn,
+                         lr, xx, yy, (long long)got, (long long)want);
+            }
+        }
+    }
+  }
+  g_table = nullptr;
+  char d[400];
+  snprintf(d, sizeof d, "%d checks, %d top-row ground reads%s%s", n, solid_tops, bad ? "; first: " : "", first);
+  check("the one-way floor (six bodies and the whole cell) answers as a platform that is never dropped through; the "
+        "ground class reads 0x03 on its top rows",
+        bad == 0 && n > 0 && solid_tops > 0, d);
+}
+
+// One-way walls on the player's walk (collshapes.h walk_wall_blocks, features.h oneway_walk_check; the 2026-12-03
+// re-run): a 3-cell wall at column 4 (x 64-79, rows 1-3), a body 16 px wide (edges -8 / +8) and 41 rows tall (rows
+// 23 .. 63) walked 1 px a step with the game's lookahead 0 (sub_824571B0: f1 = the next x, f3 = 0.0), as the walk
+// asks the check. The wall stops the edge at its entry face one way, lets it through the other way, and lets a body
+// that came in from the open side turn and leave the way it came.
+static void wall_walk_model(Mem& m) {
+  uint8_t* b = m.b;
+  int bad = 0, n = 0;
+  char first[300] = "";
+  for (int kind : {kWallRight, kWallLeft}) {
+    std::string t = "kinds 4\nshape 1 m s " + std::string(kKindNames[kind]) + " 0 " + mask_hex(kFull) +
+                    "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+    Set s;
+    char why[200] = "";
+    if (!parse_kinds(t.data(), t.size(), s, why, sizeof why)) {
+      if (!bad++) snprintf(first, sizeof first, "parse: %s", why);
+      continue;
+    }
+    Pair p(m);
+    p.map(0x00, 9, 0, 0);
+    for (uint32_t cy = 1; cy <= 3; cy++) sc::set_cell(p.k, 4, cy, 0x11 | 9 << 8);
+    const Table* tb = s.find("stage01_00");
+    auto walk = [&](double x, double to) {
+      const bool right = to > x;
+      while (right ? x < to : x > to) {
+        const double nx = x + (right ? 1.0 : -1.0);
+        const int64_t X = (int64_t)std::floor(nx + (right ? 8.0 : -8.0));
+        int64_t bx = 0, by = 0;
+        if (walk_wall_blocks(tb, b, sc::kStage, X, X, 23, 63, right, &bx, &by)) break;
+        x = nx;
+      }
+      return x;
+    };
+    struct Case { double a, b, c, want; const char* what; };
+    const Case right_cases[] = {{10, 120, 120, 55, "going right: the edge stops at the wall's left face (x 55, edge 63)"},
+                                {120, 10, 10, 10, "going left: walks through"},
+                                {120, 70, 120, 120, "came in going left, turns: leaves to the right"},
+                                {120, 50, 120, 55, "passed through going left, turns: stopped at the face again"}};
+    const Case left_cases[] = {{120, 10, 10, 88, "going left: the edge stops at the wall's right face (x 88, edge 80)"},
+                               {10, 120, 120, 120, "going right: walks through"},
+                               {10, 85, 10, 10, "came in going right, turns: leaves to the left"},
+                               {10, 100, 10, 88, "passed through going right, turns: stopped at the face again"}};
+    for (const Case& k : kind == kWallRight ? right_cases : left_cases) {
+      double got = walk(walk(k.a, k.b), k.c);
+      n++;
+      if (got != k.want && !bad++)
+        snprintf(first, sizeof first, "%s: %s: stopped at %.0f, want %.0f", kKindNames[kind], k.what, got, k.want);
+    }
+    int64_t bx, by;   // (a lookahead caller: f3 = 6 from x 50 going right reaches the face; rows outside the wall don't)
+    n += 3;
+    if ((!walk_wall_blocks(tb, b, sc::kStage, 50 + 8, 50 + 8 + 6, 23, 63, true, &bx, &by)) != (kind != kWallRight) ||
+        walk_wall_blocks(tb, b, sc::kStage, 58, 64, 70, 90, true, &bx, &by) ||
+        walk_wall_blocks(nullptr, b, sc::kStage, 63, 64, 23, 63, true, &bx, &by))
+      if (!bad++) snprintf(first, sizeof first, "%s: the lookahead / rows / no-table cases", kKindNames[kind]);
+  }
+  char d[400];
+  snprintf(d, sizeof d, "%d checks%s%s", n, bad ? "; first: " : "", first);
+  check("one-way walls on the 1-px walk: stopped at the entry face one way only; a body inside leaves the way it came",
+        bad == 0 && n == 14, d);
+}
+
+// The player-only kind (kinds 4, ONE_WAY_COLLISION.md §5): every one-way floor code it may stand for x every in-cell
+// point x the six calls, called from the player's code (lr 0x82456400) the answers equal the game's for that stock code,
+// from the enemy code (lr 0x82244090) the game's for air; then the file rules.
+static void player_model(Mem& m) {
+  uint8_t* b = m.b;
+  int bad = 0, n = 0, codes = 0;
+  char first[300] = "";
+  for (uint32_t code = 1; code < 256; code++) {
+    if (!alias_code_ok(code)) continue;
+    codes++;
+    char hx[8];
+    snprintf(hx, sizeof hx, "%02x", code);
+    std::string t = "kinds 4\nshape 1 m s player-only 0 alias:" + std::string(hx) +
+                    "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+    Set s;
+    char why[200] = "";
+    if (!parse_kinds(t.data(), t.size(), s, why, sizeof why)) {
+      if (!bad++) snprintf(first, sizeof first, "parse 0x%02X: %s", code, why);
+      continue;
+    }
+    Pair p(m);
+    for (uint32_t nb : {0u, 3u}) {
+      p.map(code, 9, 0, nb);
+      uint8_t* c = m.ctx;
+      for (int yy = 0; yy < 16; yy++)
+        for (int xx = 0; xx < 16; xx++) {
+          uint64_t x = sc::sx(48 + xx), y = sc::sx(32 + yy);
+          auto run = [&](Fn f, uint64_t r3, uint64_t r4, uint64_t r5, uint64_t r6, uint32_t lr) {
+            sc::prime(p.k, c, r3, r4, r5, r6);
+            LR(c) = lr;
+            f(c, b);
+            return (int64_t)R(c, 3);
+          };
+          for (int fn = 0; fn < 7; fn++) {
+            uint64_t pass = fn == 2, slopes = fn == 6;
+            Fn ref = fn == 0 ? ref_cell : fn <= 2 ? ref_floor : fn == 3 ? ref_ceil : fn == 4 ? ref_wall_l : ref_wall_r;
+            Fn mine = fn == 0 ? p_cell_on : fn <= 2 ? p_floor_on : fn == 3 ? p_ceil_on : fn == 4 ? p_wl_on : p_wr_on;
+            uint64_t r3 = fn == 0 ? sc::kStage : x, r4 = fn == 0 ? x : y, r5 = fn == 0 ? y : 0;
+            for (uint32_t lr : {0x82456400u, 0x82244090u}) {
+              bool enemy = lr == 0x82244090u;
+              g_table = nullptr;
+              sc::set_cell(p.k, 3, 2, (enemy ? 0x00 : code) | 9 << 8);
+              int64_t want = run(ref, r3, r4, r5, pass | slopes, lr);
+              sc::set_cell(p.k, 3, 2, 0x11 | 9 << 8);   // (the shape at code 0x11 in room 9)
+              g_table = s.find("stage01_00");
+              int64_t got = run(mine, r3, r4, r5, pass | slopes, lr);
+              n++;
+              if (got != want && !bad++)
+                snprintf(first, sizeof first, "0x%02X nb %u fn %d %s at (%d,%d): got %lld, want %lld", code, nb, fn,
+                         enemy ? "enemy" : "player", xx, yy, (long long)got, (long long)want);
+            }
+          }
+        }
+    }
+  }
+  g_table = nullptr;
+  char d[400];
+  snprintf(d, sizeof d, "%d codes, %d checks%s%s", codes, n, bad ? "; first: " : "", first);
+  check("player-only (each one-way floor code): the player's calls answer as that code, the enemy code's as air",
+        bad == 0 && codes == 30 && n > 0, d);
+  check("the enemy code range: the enemy collide 82244090 and the zombie 8236ED24 in, the player 82456400 and the stage "
+        "code 823C2DE4 out", enemy_caller(0x82244090) && enemy_caller(0x8236ED24) && enemy_caller(0x8225B178) &&
+        !enemy_caller(0x82456400) && !enemy_caller(0x823C2DE4) && !enemy_caller(0x88412345), "");
+  struct { const char* head; const char* water; const char* body; bool good; const char* what; } cases[] = {
+      {"kinds 3", "0", "alias:41", false, "player-only under kinds 3 is refused"},
+      {"kinds 4", "1", "alias:49", false, "player-only with water 1 is refused (the code carries it)"},
+      {"kinds 4", "0", "alias:03", false, "player-only standing for a solid code is refused"},
+      {"kinds 4", "0", "alias:43", false, "... and for a slope with the wall bit"},
+      {"kinds 4", "0", "alias:51", false, "... and for a 45° piece with an offset"},
+      {"kinds 4", "0", "alias:91", false, "... and for an odd 2-cell offset"},
+      {"kinds 4", "0", "alias:4", false, "alias: takes 2 hex digits"},
+      {"kinds 4", "0", nullptr, false, "player-only with a mask is refused"},
+      {"kinds 4", "0", "alias:f5", true, "player-only standing for a 4-cell piece parses"},
+  };
+  for (auto& k : cases) {
+    std::string t = std::string(k.head) + "\nshape 1 m s player-only " + k.water + " " + (k.body ? k.body : mask_hex(kFull)) +
+                    "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+    Set s;
+    char why[200] = "";
+    bool ok = parse_kinds(t.data(), t.size(), s, why, sizeof why);
+    check(k.what, ok == k.good, why);
+  }
+  {
+    std::string t = "kinds 4\nshape 1 m s solid 0 alias:41\n";
+    Set s;
+    char why[200] = "";
+    check("alias: on another kind is refused", !parse_kinds(t.data(), t.size(), s, why, sizeof why), why);
+  }
+}
+
+// One-way stairs with nothing under them (collshapes.h stair_support, ONE_WAY_COLLISION.md §6-§7): every one-way floor
+// slope at (3,2) over an empty (3,3), with a floor (0x03) or air at (3,4) under that; the floor probe at every point of
+// (3,3), pass 0/1. With Extended collision on, the call (pass 0) anywhere in (3,3) but its last row over a floor
+// answers as the game does with 0x03 under the slope (the stock stages' fill); every other point answers as the game
+// does over the empty cell. As a player-only shape: the player the same, the enemy code always as over air (it reads
+// the piece as air). Ext off: unchanged. A stock slope in a stage of the same start that published no table (a stock
+// stage, or a level that never opted in: release review 2026-12-04, MAJOR 3): every point as over air, the stock answer. The cell read gives the ground class (lr 82454B24) 0x01 at those same points
+// (one-way ground) and every other caller (the walk check's column 82455F74, the enemy collide) the cell's own 0x00.
+static void stair_model(Mem& m) {
+  uint8_t* b = m.b;
+  int bad = 0, n = 0, codes = 0, held = 0, ground = 0, unopted = 0;
+  char first[300] = "";
+  for (uint32_t code = 1; code < 256; code++) {
+    if (!alias_code_ok(code) || !(code & 0xC0)) continue;
+    codes++;
+    char hx[8];
+    snprintf(hx, sizeof hx, "%02x", code);
+    std::string t = "kinds 4\nshape 1 m s player-only 0 alias:" + std::string(hx) +
+                    "\nstage stage01_00\nrow 1 11=1\nroom 9 1\ndefault_row 0\nend\n";
+    Set s;
+    char why[200] = "";
+    if (!parse_kinds(t.data(), t.size(), s, why, sizeof why)) {
+      if (!bad++) snprintf(first, sizeof first, "parse 0x%02X: %s", code, why);
+      continue;
+    }
+    Pair p(m);
+    p.map(code, 9, 0, 0);
+    uint8_t* c = m.ctx;
+    auto run = [&](Fn f, uint64_t x, uint64_t y, uint64_t pass, uint32_t lr) {
+      sc::prime(p.k, c, x, y, 0, pass);
+      LR(c) = lr;
+      f(c, b);
+      return (int64_t)R(c, 3);
+    };
+    for (uint32_t below : {0x03u, 0x00u}) {
+      sc::set_cell(p.k, 3, 4, below | 9 << 8);
+      for (int yy = 0; yy < 16; yy++)
+        for (int xx = 0; xx < 16; xx++) {
+          const bool spot = yy < 15 || !below;   // (a support point, pass aside: not the feet row over a floor)
+          uint64_t x = sc::sx(48 + xx), y = sc::sx(48 + yy);
+          for (uint64_t pass : {0ull, 1ull})
+            for (int shape = 0; shape < 3; shape++)   // (0 stock, opted-in stage; 1 player-only; 2 stock, no table)
+              for (uint32_t lr : {0x82456400u, 0x82244090u}) {
+                const bool enemy = lr == 0x82244090u, lifts = !pass && spot && !(shape == 1 && enemy) && shape != 2;
+                g_table = nullptr;
+                sc::set_cell(p.k, 3, 2, (shape == 1 && enemy ? 0 : code) | 9 << 8);
+                sc::set_cell(p.k, 3, 3, (lifts ? 0x03 : 0x00) | 9 << 8);
+                int64_t want = run(sub_823C2D80, x, y, pass, lr);
+                sc::set_cell(p.k, 3, 3, 0x00 | 9 << 8);
+                int64_t off = run(sub_823C2D80, x, y, pass, lr);
+                int64_t got_off = run(p_floor_off, x, y, pass, lr);
+                sc::set_cell(p.k, 3, 2, (shape == 1 ? 0x11 : code) | 9 << 8);
+                g_table = shape == 2 ? s.find("stage02_00") : s.find("stage01_00");   // (stage02_00: none published)
+                if (shape == 2 && g_table) bad++;
+                int64_t got = run(p_floor_on, x, y, pass, lr);
+                n++;
+                held += lifts && got < 0;
+                unopted += shape == 2;
+                if ((got != want || (shape != 1 && got_off != off)) && !bad++)
+                  snprintf(first, sizeof first, "0x%02X %s %s pass %d below %02X at (%d,%d): got %lld (ext off %lld), want %lld (%lld)",
+                           code, shape == 1 ? "shape" : shape ? "stock no table" : "stock", enemy ? "enemy" : "player",
+                           (int)pass, below, xx, yy,
+                           (long long)got, (long long)got_off, (long long)want, (long long)off);
+              }
+          // the cell read of (3,3): 0x01 for the ground class at a support point, else the cell's own 0x00
+          for (int shape = 0; shape < 3; shape++)
+            for (uint32_t lr : {kGroundClassCell, 0x82455F74u, 0x82244090u}) {
+              sc::set_cell(p.k, 3, 2, (shape == 1 ? 0x11 : code) | 9 << 8);
+              g_table = shape == 2 ? s.find("stage02_00") : s.find("stage01_00");
+              sc::prime(p.k, c, sc::kStage, x, y, 0);
+              LR(c) = lr;
+              p_cell_on(c, b);
+              const int64_t got = (int64_t)R(c, 3);
+              const int64_t want = lr == kGroundClassCell && spot && shape != 2 ? 0x01 : 0x00;
+              n++;
+              ground += want == 0x01 && got == 0x01;
+              if (got != want && !bad++)
+                snprintf(first, sizeof first, "0x%02X %s cell read lr %08X below %02X at (%d,%d): got %lld, want %lld", code,
+                         shape == 1 ? "shape" : shape ? "stock no table" : "stock", lr, below, xx, yy, (long long)got, (long long)want);
+            }
+        }
+    }
+  }
+  g_table = nullptr;
+  char d[400];
+  snprintf(d, sizeof d, "%d codes, %d checks, %d lifted, %d ground reads, %d in a stage without a table%s%s", codes, n,
+           held, ground, unopted, bad ? "; first: " : "", first);
+  check("one-way stairs over an empty cell: every row but the feet row over a floor answers as over the stock 0x03 "
+        "fill (the ground class reads 0x01 there), the rest as over air; the enemy code over a player-only piece as air; "
+        "a stage of the same start without a table (never opted in) as stock",
+        bad == 0 && codes == 28 && n > 0 && held > 0 && ground > 0 && unopted > 0, d);
+}
+
 // The shared vector file (kinds.py's tables; test_collshapes.py writes it as lines "<kind> <water> <mask> mode=.. top=..
 // bottom=.. left=.. right=.. standin=..", 512 hex digits each)
 // (v2: collision_shape_vectors_v2.json, sample free-height bodies, COLLISION_SHAPES.md §7)
@@ -735,7 +1128,7 @@ static void parser(const char* loader_file) {
   std::string crlf;
   for (char ch : good) crlf += ch == '\n' ? std::string("\r\n") : std::string(1, ch);
   check("CRLF lines parse too", parse_kinds(crlf.data(), crlf.size(), s, why, sizeof why), why);
-  refuses("kinds 4\n", "kinds 3", "refused: another version");
+  refuses("kinds 5\n", "kinds 4","refused: another version");   // (4: the one-way kinds)
   refuses("kinds 2\nshape 1 m a solid 0 pure:fn\n", "needs \"kinds 3\"", "refused: a pure: shape in a kinds 2 file");
   {   // kinds 3 (cell_height, WASM_LOADTIME_COMPILE.md §17): a pure: shape stays unbuilt until fill_pure
     const char* k3 = "kinds 3\nshape 1 m a solid 0 pure:fn\nstage S\nrow 1 11=1\ndefault_row 1\nend\n";
@@ -914,6 +1307,11 @@ int main(int argc, char** argv) {
     golden(m);
     rooms_and_codes(m);
     kinds_model(m);
+    oneway_model(m);
+    floor_model(m);
+    wall_walk_model(m);
+    player_model(m);
+    stair_model(m);
   }
   g_table = nullptr;
   vectors(argc > 2 ? argv[2] : nullptr);

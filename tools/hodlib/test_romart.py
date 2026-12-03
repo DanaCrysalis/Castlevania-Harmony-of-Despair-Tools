@@ -100,7 +100,7 @@ def synthetic():
         m = minimal()
         change(m)
         refused(lambda: romart.parse(m), part, what)
-    bad(lambda m: m.update(rom="ACVE"), "rom is", "an unknown game code")
+    bad(lambda m: m.update(rom="ACVZ"), "rom is", "an unknown game code")
     bad(lambda m: m["sources"]["e"].update(format="ooe-sprite"), "format is", "a format of another ROM")
     bad(lambda m: m["sources"].update(x={"format": "cotm-sheet", "parts": "0x7FFFFF", "script": "0x900000",
                                           "tiles": 0, "tiles_size": 64, "palette": 0}), "offset in the ROM",
@@ -112,6 +112,10 @@ def synthetic():
     bad(lambda m: m["sprites"][0]["frames"][1].update(ops=[["scale", 100]]), "scale", "a scale past 8")
     bad(lambda m: m["sprites"][0].update(frame_count=3), "frame_count", "frame_count that doesn't match")
     bad(lambda m: m["sprites"][0].update(col="p_Mine.opd"), "col", "a col that isn't a .col")
+    bad(lambda m: m["sprites"][0].update(col="c_rusty_bird.col"), "11-character slot",
+        "a col name longer than the sprite's 11-character palette slot (it failed only at the run before)")
+    check(romart.parse(dict(minimal(), sprites=[dict(minimal()["sprites"][0], col="c_Mine1.col")]))["sprites"][0]["col"]
+          == "c_Mine1.col", "a col name of 11 characters parses")
     bad(lambda m: m["sprites"].append(dict(m["sprites"][0])), "twice", "the same output twice")
     bad(lambda m: m["sprites"][0]["frames"].append({"src": "e", "anim": 0, "step": 0}), "anim/step only",
         "anim/step on a CotM source")

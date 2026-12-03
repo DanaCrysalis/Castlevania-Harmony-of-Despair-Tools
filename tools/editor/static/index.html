@@ -134,6 +134,10 @@
         <span class="cnt" id="cnt-music"></span>
         <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="music"><svg class="ic"><use href="#i-lock"/></svg></label>
         <label class="tog" title="Show"><input type="checkbox" id="show-music" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
+      <li data-layer="paths" title="Patrol paths: routes that enemies walk or fly until they notice a player (key 0)"><svg class="ic" style="color:#9be564"><use href="#i-link"/></svg><span class="nm">Paths</span>
+        <span class="cnt" id="cnt-paths"></span>
+        <label class="tog" title="Lock"><input type="checkbox" class="lock" data-lock="paths"><svg class="ic"><use href="#i-lock"/></svg></label>
+        <label class="tog" title="Show"><input type="checkbox" id="show-paths" checked><svg class="ic"><use href="#i-eye"/></svg></label></li>
     </ul>
 
     <div id="toolbar" class="toolbar">
@@ -151,8 +155,9 @@
       <button data-tool="link" data-layers="gimmicks" title="Link a trigger to its target (L)"><svg class="ic"><use href="#i-link"/></svg></button>
       <button data-tool="zone" data-layers="music" title="Music zone (B): drag on the map to draw a zone; drag a zone to move it, or its corner to resize it">
         <svg class="ic"><use href="#i-rect"/></svg></button>
+      <button data-tool="path" data-layers="paths" title="Patrol path: click empty space to start a path and each further click to add a point (Enter, double-click or Esc ends it); drag a point to move it; Delete removes the point, Shift+Delete the path"><svg class="ic"><use href="#i-link"/></svg></button>
       <button data-tool="player" data-layers="players" title="Move player starts"><svg class="ic"><use href="#i-select"/></svg></button>
-      <button data-tool="pan" data-layers="far bg fg hit rooms enemies gimmicks players music" title="Pan (Space-drag or right-drag)"><svg class="ic"><use href="#i-pan"/></svg></button>
+      <button data-tool="pan" data-layers="far bg fg hit rooms enemies gimmicks players music paths" title="Pan (Space-drag or right-drag)"><svg class="ic"><use href="#i-pan"/></svg></button>
       <span class="grow"></span>
       <span id="tool-name" class="muted"></span>
     </div>
@@ -220,6 +225,8 @@
         <div class="slope-opts">
           <label class="chk" title="Solid below the line: ground to walk on"><input type="radio" name="sl-kind" id="sl-floor" value="floor" checked> Floor</label>
           <label class="chk" title="Solid above the line: a sloping ceiling"><input type="radio" name="sl-kind" id="sl-ceil" value="ceil"> Ceiling</label>
+          <label class="chk hidden" id="sl-oneway-row" title="Enhanced Level Editor Features (Level settings: Extended collision on; the level then needs that game mod). Stairs as in classic Castlevania: a floor slope with nothing solid under it. You walk up and down it, jump up through it from below and walk under it; down + jump drops through it like a platform. The cells under it stay as they are (fill is ignored). Where its lowest cell sits on a floor, walking into that cell from its back is still a 16 px step (blocked): end stairs at a wall or leave the floor there free"><input type="radio" name="sl-kind" id="sl-oneway" value="oneway"> Stairs (one-way, enemies use)</label>
+          <label class="chk hidden" id="sl-player-row" title="Enhanced Level Editor Features (Extended collision on; needs its version with player-only stairs). The same stairs, but only the player uses them: enemies treat them as air (they neither climb nor walk down them, and fall through them). Each piece takes one of the room's 16 custom shape codes, as a shape does; the cells are drawn with a pink corner"><input type="radio" name="sl-kind" id="sl-player" value="player"> Stairs (one-way, player only)</label>
           <label class="chk" title="The open side of the slope is water. A water floor uses pieces over 1, 2 or 4 cells, like a dry one; a water ceiling only pieces over 1 or 2 cells (the 4-cell water ceilings are untried in game), so gentler ceiling lines get flat parts"><input type="checkbox" id="sl-water"> in water</label>
           <label class="chk" title="Also make the cells under a floor slope (over a ceiling slope) solid, down to its low end (up to its high end), so the slope is a solid wedge"><input type="checkbox" id="sl-fill"> fill the solid side</label>
         </div>
@@ -297,6 +304,27 @@
           Needs the game mod Music zones (Play turns it on for its run).</p>
       </section>
 
+      <!-- Patrol paths -->
+      <section class="pal" data-pal="paths">
+        <div class="pal-head"><span class="label">Patrol paths</span></div>
+        <ul id="pt-list" class="list"></ul>
+        <div id="pt-edit" class="fields wide hidden">
+          <label class="fl">Name</label><input type="text" id="pt-name" maxlength="24" placeholder="optional">
+          <label class="fl">Movement</label><select id="pt-mode"><option value="pingpong">There and back</option><option value="loop">Loop</option><option value="once">Once</option></select>
+          <label class="fl">Speed (px/s)</label><input type="number" id="pt-speed" min="1" max="480" step="1">
+          <label class="fl">Pause (s)</label><input type="number" id="pt-pause" min="0" max="10" step="0.1" title="How long an enemy waits at each point">
+          <label class="fl">After a fight</label><label class="chk"><input type="checkbox" id="pt-resume"> Back on the path after a fight</label>
+          <label class="fl">Enemies</label><div id="pt-enemies" class="muted small"></div>
+          <span></span><button type="button" id="pt-del" class="ghost danger">Delete path</button>
+        </div>
+        <p class="muted small">Click on empty space to start a path, then click to add points; Enter, a double-click or Esc ends it.
+          Drag a point to move it; Delete removes it, Shift+Delete the whole path. Then pick the path in the settings of a
+          stock walker (Skeleton, Axe Knight, Yorick, Minotaur), flyer (Ghost, Peeping Eye, Harpy, Ectoplasm, Imp, Witch,
+          and the DLC bats, Crow, Gaibon, Ketsugan) or an Enemy Maker copy of one (walkers follow the path's
+          x only). Each
+          difficulty has its own paths. Needs the game mod Enhanced Level Editor Features.</p>
+      </section>
+
       <!-- Parallax -->
       <section class="pal" data-pal="far">
         <p class="muted small">The far background is set in Level settings (click the level name): borrow any stage's, or upload a picture.</p>
@@ -356,6 +384,12 @@
       <div id="p-bossrules" class="fields hidden" title="Boss rules (need Enhanced Level Editor Features): the stage-start camera visits every enemy with a Target tag, in list order; the stage clears only once every enemy marked Must be beaten is beaten, in any order. A tag without Must be beaten is a decoy.">
         <label class="fl">Target tag</label><label class="chk"><input type="checkbox" id="br-tag"> shown at the stage start</label>
         <label class="fl">Must be beaten</label><label class="chk"><input type="checkbox" id="br-need"> to clear the stage</label>
+        <label class="fl" title="Enemy switch groups (Enhanced Level Editor Features): an enemySwitch whose Waits for is group N fires once every enemy in group N is beaten, in any order; link a door or a switched mirror under that switch. One or more numbers, 1-255, e.g. 1, 3">Opens switch groups</label><input type="text" id="br-gates" placeholder="e.g. 1" title="Group numbers 1-255, separated by commas">
+      </div>
+
+      <div id="p-patrol" class="fields hidden" title="Patrol path (Enhanced Level Editor Features): until it notices a player, the enemy walks or flies this path. An Enemy Maker copy whose AI says &quot;move path&quot; follows it from its AI, a game mod&#39;s enemy from its script (hod.enemy_path). Draw paths on the Paths layer (key 0).">
+        <label class="fl">Patrol path</label><select id="pt-link"></select>
+        <p id="pt-note" class="muted small hidden" style="grid-column:1/-1;margin:0"></p>
       </div>
 
       <div id="p-flags-wrap">

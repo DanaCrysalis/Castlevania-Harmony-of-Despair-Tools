@@ -1,5 +1,5 @@
-"""Generic ROM sound: HoD XACT voice/effect banks made from sounds of the player's own Circle of the Moon (GBA) or Order
-of Ecclesia (NDS) ROM, as a mod's data says (resource recipe kind "rom-sound", docs/research/ROM_ART_RECIPES.md 7).
+"""Generic ROM sound: HoD XACT voice/effect banks made from sounds of the player's own Circle of the Moon (GBA), Order
+of Ecclesia, Dawn of Sorrow or Portrait of Ruin (NDS) ROM, as a mod's data says (resource recipe kind "rom-sound", docs/research/ROM_ART_RECIPES.md 7).
 No mod's sounds are listed here: a .hodmod names the ROM, the sounds, the conversion and the banks with their cue
 names; the built-in mods' banks are data too (hodlib/rom_art/nathan_bank.json, cotm_voices.json).
 
@@ -16,6 +16,8 @@ faded as cotm_nathan_audio does, then cut, gained and written):
   sdat-strm  (YR9E)  {"sdat": ROM path, "strm": its name in the SDAT's symbol table, "seconds"}: a stream (OoE's voices
                      and many effects), PCM8 / PCM16 / IMA-ADPCM, mono or stereo
   sdat-wave  (YR9E)  {"sdat", "swar": wave archive name, "wave": index, "seconds"}: one wave of a wave archive
+             (sdat-strm and sdat-wave read Dawn of Sorrow's (ACVE) and Portrait of Ruin's (ACBE) SDAT the same way:
+             the Nitro sound archive all three DS games use)
   pc98-voice (PC98-RUSTY: Rusty's PC-98 hard disk)  {"ppl": "VOICES.PPL", "ppt": "VOICES.PPT", "index": voice}:
                      a voice, 4-bit linear PCM at 16 kHz (hodlib/pc98.py)
   pc98-pps   (PC98-RUSTY)  {"pps": a .PPS file, "index": 0-13}: an effect of a PPS table (the same 4-bit PCM)
@@ -60,6 +62,10 @@ ROMS = {
     "AAME": {"source": "gba-rom", "name": "Castlevania: Circle of the Moon (USA)", "capability": "cotm-convert",
              "formats": ("m4a-song",), "whole": COTM_SIZE},
     "YR9E": {"source": "nds-rom", "name": "Castlevania: Order of Ecclesia (USA)", "capability": "ooe-convert",
+             "formats": ("sdat-strm", "sdat-wave"), "whole": None},
+    "ACVE": {"source": "nds-rom", "name": "Castlevania: Dawn of Sorrow (USA)", "capability": "dos-convert",
+             "formats": ("sdat-strm", "sdat-wave"), "whole": None},
+    "ACBE": {"source": "nds-rom", "name": "Castlevania: Portrait of Ruin (USA)", "capability": "por-convert",
              "formats": ("sdat-strm", "sdat-wave"), "whole": None},
     # (a PS1 disc: its "game code" is the disc's volume id, as a resources block's ps1-disc accept names it)
     "SLUS_00067": {"source": "ps1-disc", "name": "Castlevania: Symphony of the Night (USA)",

@@ -51,6 +51,11 @@ __all__ = ["SotnSpriteError", "folder_reader", "check_disc", "rod_sprite", "shie
            "DANA_INPUT_SHA256", "DISC_SHA1"]
 
 
+# (a sprite's palette name, its .col file's name: the slot holds 11 characters, or the template's own name if longer;
+# romart refuses a longer .col name when a recipe is parsed)
+PALETTE_NAME_MAX = 11
+
+
 class SotnSpriteError(ValueError):
     pass
 
@@ -356,7 +361,7 @@ class OpdDoc:
         """As Dana's setter: the new length, the name, zeros over the rest of the old name."""
         raw = name.encode("ascii")
         old = self.palette_block[5]
-        _need(len(raw) <= max(old, 11), "palette name longer than the slot")
+        _need(len(raw) <= max(old, PALETTE_NAME_MAX), "palette name longer than the slot")
         b = bytearray(self.palette_block)
         b[5] = len(raw)
         b[6:6 + max(old, len(raw))] = raw.ljust(max(old, len(raw)), b"\0")

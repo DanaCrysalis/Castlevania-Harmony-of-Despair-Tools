@@ -17,6 +17,8 @@ working manifest. Rules for every key: `docs/HODMOD_REFERENCE_FOR_AI.md`; every 
 | [`camera_view/`](camera_view/main.lua) | `hod.camera()`: this machine's view in stage pixels | 75082ee |
 | [`solid_cells/`](solid_cells/main.lua) | `hod.solid_box`, `hod.solid_clear`, `hod.cell`: script-made terrain | 6714b5a |
 | [`equip_moves/`](equip_moves/main.lua) | `hod.modifier` stats `jump`, `air_jumps`, `backdash`, `kick`, kept across stages with an `after_update` sync | dce38b8 |
+| [`fused_ring/`](fused_ring/main.lua) | `hod.modifier` stat `ability.<name>`: one ring with the game's Thief Ring and Master Ring abilities, stacking with worn rings (spec "Equipment abilities"; proxy after 0.7.0) | 2026-12-04 |
+| [`venom_ring/`](venom_ring/main.lua) | `hod.attack_rule` `add_elements = {"poison"}` (enemies poisoned by the game's own rules) and `hod.add_status` (the wearer cursed now and then; spec "Statuses inflicted"; proxy after 0.7.0) | 2026-12-04 |
 | [`../lua/thrown_subweapon/`](../lua/thrown_subweapon/README.md) | `cast_fire` event and `hod.claim_skill{kind = "subweapon"}`: a thrown sub-weapon as a Lua actor, the worked example from before | 30b0664 |
 | [`hodtools_check/`](hodtools_check/README.md) | `hodtools check` / `build-hashes` and a script that checks every example here (request 6) | 5ffe649 |
 | [`held_spin/`](held_spin/hodmod.json) | `held` rules and looping `motions` on a host character: hold-to-spin whip, kept on remote copies (request 7c) | 3f80a47 |

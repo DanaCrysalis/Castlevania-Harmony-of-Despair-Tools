@@ -132,6 +132,8 @@ def kind_files(out):
     mod = "0f5e2c1a-1b2c-4d3e-8f9a-0123456789ab"
     shapes = {}
     for e in kinds.ELEF_SHAPES:
+        if e["kind"] != "solid":   # (the six blocks only: one-way and player-only entries are tested in the harness)
+            continue
         shapes[("collision-shapes", e["id"])] = {"mod_id": "collision-shapes", "id": e["id"], "kind": "solid", "water": False,
                                                  "mask": kinds.rects_mask(e["rects"])}
     shapes[(mod, "ledge")] = {"mod_id": mod, "id": "ledge", "kind": "platform", "water": False,

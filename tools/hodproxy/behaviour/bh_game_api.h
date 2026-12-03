@@ -3,8 +3,10 @@
 // Lua:
 //   hod.get(p, field) and the sugar p.<field> -> a player's field, nil when the handle is stale or the field can't be
 //     read now: "hp", "hp_max", "mp" (numbers), "is_local", "alive" (booleans), "index" (the player number),
-//     "x", "y" (the world position the game draws it at), "facing" (1 right, -1 left), "scale_x", "scale_y" (its
-//     body sprite's scale: the cast art draws at it, bh_draw_api.h),
+//     "x", "y" (the world position the game draws it at: its box's centre), "feet_x", "feet_y" (the middle of its
+//     box's bottom edge, the point it stands on, the Level Editor's frame; y is above it by about half its
+//     height), "facing" (1 right, -1 left), "scale_x", "scale_y" (its body sprite's scale: the cast art draws at
+//     it, bh_draw_api.h),
 //     "equip.0".."equip.14" (hod.get only: the item id in that equipment slot, 0 = empty), "guard" (the hand
 //     guarding: 0, 1, or -1), "held" (this machine's player: its held game buttons, the input event's bits; 0 for
 //     others), "int" (the INT total by the game's getter, int modifiers included: a game call, nil outside a scope),
@@ -57,7 +59,8 @@ static const PlayerFieldName kPlayerFields[] = {{"hp", PF_HP, 0},       {"hp_max
                                                 {"guard", PF_GUARD, 2},  {"held", PF_HELD, 2},     {"int", kFieldInt, 0},
                                                 {"atk", kFieldAtk, 0},   {"weapon_atk", kFieldWeaponAtk, 0},
                                                 {"character", PF_CHARACTER, 2},
-                                                {"body.frame", PF_BODY_FRAME, 2}, {"playtime", PF_PLAYTIME, 2}};
+                                                {"body.frame", PF_BODY_FRAME, 2}, {"playtime", PF_PLAYTIME, 2},
+                                                {"feet_x", PF_FEET_X, 0}, {"feet_y", PF_FEET_Y, 0}};
 
 // The field id of name (n bytes), or -1. equip: "equip.<0-14>" accepted
 static int player_field_of(const char* name, size_t n, bool equip, uint8_t* type) {
@@ -176,6 +179,49 @@ static int api_enemy_move(lua_State* L) {
   bh_engine_leave(L);
   lua_pushboolean(L, ok);
   return 1;
+}
+// The patrol path step (the HoD proxy's enemy paths, enemypaths.h path_step, set by hodproxy.cpp; a harness without
+// the proxy has none, so hod.enemy_path answers nil): 1 moving (vx, vy px/s), 0 waiting, 2 a "once" path ended, -1 none
+#ifdef BH_ENEMY_PATH_STEP
+#define bh_path_step BH_ENEMY_PATH_STEP
+#else
+static int (*bh_path_step)(uint8_t* b, uint32_t obj, double speed, bool fly, double* vx, double* vy) = nullptr;
+#endif
+// one frame along the patrol path of one of the mod's own live enemies g (-1: none; the step's own codes otherwise)
+static int enemy_path_step(uint32_t g, double speed, bool fly, double* vx, double* vy) {
+  *vx = *vy = 0;
+  double alive = 0;
+  if (!g || !bh_path_step || !game_enemy_field(g, EF_ALIVE, &alive) || alive != 1) return -1;
+  uint8_t* base = game_read_base();
+  int k = base ? bh_path_step(base, g, speed, fly, vx, vy) : -1;
+  if (k != 1 || !std::isfinite(*vx) || !std::isfinite(*vy)) *vx = *vy = 0;
+  return k;
+}
+// hod.enemy_path(e [, speed [, flying]]) -> vx, vy, "walk"|"wait"|"end", or nil: one frame along the patrol path the
+// level links to one of the mod's own live enemies (the Level Editor's Paths layer): the velocity (px/s) toward its
+// next point, for hod.enemy_move. Call it once a frame (its think): each call is one frame of the path (its pauses
+// count calls). speed px/s (0 or left out: the path's own); flying: toward the point in y too (else vy is 0). "wait":
+// pausing at a point (vx, vy 0); "end": a "once" path is over. nil: no path, not its own or not alive
+static int api_enemy_path(lua_State* L) {
+  uint64_t h = lm_to_handle(L, 1, K_ENEMY);
+  if (!h) return luaL_error(L, "hod.enemy_path: the first argument must be an enemy");
+  double sp = luaL_optnumber(L, 2, 0);
+  bool fly = lua_toboolean(L, 3);
+  if (!std::isfinite(sp) || sp < 0 || sp > 4800)
+    return luaL_error(L, "hod.enemy_path: the speed must be a number from 0 to 4800 (px/s; 0: the path's own)");
+  lm_charge(L, kGetCost);
+  bh_engine_enter(L);
+  double vx = 0, vy = 0;
+  int k = enemy_path_step(own_enemy_guest(L, h), sp, fly, &vx, &vy);
+  bh_engine_leave(L);
+  if (k < 0) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushnumber(L, vx);
+  lua_pushnumber(L, vy);
+  lua_pushstring(L, k == 1 ? "walk" : k == 2 ? "end" : "wait");
+  return 3;
 }
 // hod.enemy_kill(e) -> bool: one of the mod's own live enemies dies by the game's own path (drops, kill count)
 static int api_enemy_kill(lua_State* L) {
@@ -599,6 +645,24 @@ m3ApiRawFunction(wapi_enemy_move) {
   uint32_t g = h ? own_enemy_guest_m(*BH_WMOD, h) : 0;
   m3ApiReturn(g && enemy_live_or_dying(g) && game_enemy_op(g, EO_MOVE, vx, vy) ? 1 : 0);
 }
+// enemy_path(e, speed, flying, dst) -> 1 walk, 0 wait, 2 end, -1 none: Lua's hod.enemy_path; vx, vy (f64 px/s) at dst
+m3ApiRawFunction(wapi_enemy_path) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, we);
+  m3ApiGetArg(double, sp);
+  m3ApiGetArg(int32_t, fly);
+  m3ApiGetArgMem(double*, dst);
+  if (!we) m3ApiTrap("hod.enemy_path: the first argument must be an enemy");
+  if (!std::isfinite(sp) || sp < 0 || sp > 4800)
+    m3ApiTrap("hod.enemy_path: the speed must be a number from 0 to 4800 (px/s; 0: the path's own)");
+  m3ApiCheckMem(dst, 2 * sizeof(double));
+  BH_WPAY(kGetCost);
+  uint64_t h = wg_kind_handle(we, K_ENEMY);
+  double v[2] = {0, 0};
+  int k = enemy_path_step(h ? own_enemy_guest_m(*BH_WMOD, h) : 0, sp, fly != 0, &v[0], &v[1]);
+  memcpy(dst, v, sizeof v);
+  m3ApiReturn(k);
+}
 m3ApiRawFunction(wapi_enemy_kill) {
   m3ApiReturnType(int32_t);
   m3ApiGetArg(int32_t, we);
@@ -902,7 +966,35 @@ static int handle_field_get(lua_State* L, uint64_t h, const char* key, size_t n,
 // --- the deferred character actions (run at the player's drain, no mod lock held) -----------------------------------
 // (CO_CURE: Familiars G6, index the status; CO_EQUIP: DSS G2, index the slot, points the item id)
 // (CO_DRAIN: hod.drain_hp, amount the HP; CO_CLEAR: hod.clear_enemy_shots, amount the radius, index / points dx / dy)
-enum CharOp : uint8_t { CO_HEAL = 0, CO_MASTERY, CO_MP, CO_CURE, CO_EQUIP, CO_DRAIN, CO_CLEAR };
+// (CO_STATUS: hod.add_status, index the status, amount the seconds (0: the game's own time))
+enum CharOp : uint8_t { CO_HEAL = 0, CO_MASTERY, CO_MP, CO_CURE, CO_EQUIP, CO_DRAIN, CO_CLEAR, CO_STATUS };
+// hod.add_status: 8244DCA0's add path (flag 1) is the one the game's incoming damage (8244BF10) calls for a hit's status
+// bits; f1 there is the hit's amount, read only by stone's sign test, so a positive 1 as a hit. Inside, the game's own
+// checks: the component's vt+168 / vt+156 refusals, the armour ability 38 + status (immunity), stone's ground and state
+// checks; then the timers (player +2812 poison 30 s, +2816 curse 10 s, TU2 constants 821BFA84 / 82103B00; counted down
+// by 8244DF80 in seconds, the status cured at 0; stone has no timer), the effect, the voice and the component's set.
+// Stone's slot +2820 is counted down too (below 0 while stone: game-tested 2026-12-04) but the game never cures stone
+// there: the player mashes out. So stone with seconds (hod.add_status(p, "stone", n)) writes +2820 = n and arms the
+// player's stone end below, which cures it by the Remedy call (flag 0) once +2820 reaches 0: the game's own clock and
+// cure path. Withdrawn when the stone ends first (mashing, a cure), and at stage start / end or when the mod goes off.
+static const uint32_t kStatusTimerAt = 2812;   // (+ 4 x status, a float in seconds: poison 0, curse 1, stone 2)
+struct StoneEnd { uint32_t guest, stage; Mod* mod; };   // (per player number: armed while guest != 0)
+static StoneEnd g_stone_end[kOwnerGlobal];   // (only its own player's update touches a slot: the drain and the tick)
+// At the end of player `owner`'s update (after its drain; bh_events.h ev_player_update): ends an armed stone at 0
+static void stone_end_tick(int owner, uint32_t guest) {
+  if (owner < 0 || owner >= kOwnerGlobal || !g_stone_end[owner].guest) return;
+  StoneEnd& s = g_stone_end[owner];
+  if (s.guest != guest || s.stage != g_stage_gen.load() || !s.mod || s.mod->off.load()) return (void)(s = {});
+  uint64_t q[2] = {guest, 2}, r3 = 0;
+  if (!game_call(GF_HAS_STATUS, q, 2, nullptr, &r3)) return;   // (no game call now: the next update tries again)
+  double left = 0;
+  if (!(r3 & 0xFF) || !game_host_rd(guest, ::charhost::FO_ENTITY, kStatusTimerAt + 8, ::charhost::FT_F32, &left))
+    return (void)(s = {});   // (stone already ended: withdrawn)
+  if (left > 0) return;
+  uint64_t args[3] = {guest, 2, 0};
+  double zero = 0;
+  if (game_call(GF_CURE_STATUS, args, 3, &zero)) s = {};   // (no call now: the next update tries again)
+}
 struct CharAction {
   uint64_t player;
   double amount;   // heal, drain: HP; clear: the radius
@@ -911,7 +1003,7 @@ struct CharAction {
 };
 static_assert(sizeof(CharAction) <= kDeferPayload, "CharAction fits a deferred payload");
 
-static void char_action_run(Mod& m, int, void* payload, bool run) {
+static void char_action_run(Mod& m, int owner, void* payload, bool run) {
   if (!run) return;   // (nothing held)
   CharAction a;
   memcpy(&a, payload, sizeof a);
@@ -927,6 +1019,16 @@ static void char_action_run(Mod& m, int, void* payload, bool run) {
     uint64_t args[3] = {g, (uint64_t)(uint32_t)a.index, 0};
     double zero = 0;
     game_call(GF_CURE_STATUS, args, 3, &zero);
+  } else if (a.op == CO_STATUS) {   // (the game's add path; then, if asked and the status took, its timer)
+    uint64_t args[3] = {g, (uint64_t)(uint32_t)a.index, 1};
+    double hit = 1;
+    if (!game_call(GF_CURE_STATUS, args, 3, &hit) || !(a.amount > 0) || a.index < 0 || a.index > 2) return;
+    uint64_t q[2] = {g, (uint64_t)(uint32_t)a.index}, r3 = 0;
+    if (!game_call(GF_HAS_STATUS, q, 2, nullptr, &r3) || !(r3 & 0xFF) ||
+        !game_host_wr(g, ::charhost::FO_ENTITY, kStatusTimerAt + 4u * (uint32_t)a.index, ::charhost::FT_F32, a.amount))
+      return;
+    if (a.index == 2 && owner >= 0 && owner < kOwnerGlobal)   // (stone: armed; a later timed add re-arms it)
+      g_stone_end[owner] = {g, g_stage_gen.load(), &m};
   } else if (a.op == CO_DRAIN) {
     uint64_t args[1] = {g};
     game_call(GF_DRAIN_HP, args, 1, &a.amount);

@@ -12,7 +12,7 @@
   const same = (a, b) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-6);
   const open = async (name) => {
     S.dirty = false; S.edits = 0;
-    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = name; await openNamed(name);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
     await sleep(300);
   };

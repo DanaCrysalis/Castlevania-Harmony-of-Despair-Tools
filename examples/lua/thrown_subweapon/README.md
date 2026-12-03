@@ -13,18 +13,19 @@ It needs a HoD proxy after 0.6.1 (the `cast_fire` event). Everything else it cal
    `items` data file gives the script this start's item id.
 2. **The cast.** `hod.claim_skill{kind = "subweapon", index = ..., result = "handled"}` answers every cast of that row
    "handled": the game plays the throw pose and spends the row's MP, but makes no native object.
-3. **The throw frame.** When the throw reaches the frame where the game would have made its object, the engine sends
+3. **The throw frame.** At the moment the game would have made its object, the engine sends
    `cast_fire(p, kind, index, level, x, y, dir)`: the place (the point the game's launcher took, stage pixels) and
-   facing (1 or -1). A cast that is cut short before that frame (a hit) sends nothing, as the game makes nothing.
+   facing (1 or -1). The game makes a sub-weapon's object inside the cast itself, so `cast_fire` comes in the cast's
+   own frame (game-tested 2026-12-04: standing, crouching and in a jump) and a hit can't cut it short.
 4. **The actor.** The script keeps a Lua table per blade and moves it in `after_update` (each player's update, on every
    machine). `hod.wall` and `hod.floor_push` stop it. `hod.strike` makes the hit each frame on the thrower's machine
-   (`key = 0` with `repeat` = the blade's life: each enemy is hit once per throw); `hod.strike_touched` on the next
-   update says it hit. `hod.skill_power` gives the row's own power at the cast's level. `hod.draw` draws it (`angle`
-   spins it, `flip` turns it).
+   (`key = 0` with `repeat` = the blade's life: each enemy is hit once per throw); the `hit` event, whose 5th argument
+   is the strike, says it hit. `hod.skill_power` gives the row's own power at the cast's level. `hod.draw` draws it
+   (`angle` spins it, `flip` turns it).
 5. **Mastery.** `hod.add_mastery(p, "subweapon", index, 1)` on a hit, as the game gives its own sub-weapons.
 6. **Online.** Every machine runs the cast (a remote player's copy too) and gets `cast_fire`, so every screen draws the
    blade; only the thrower's machine makes hits (`p.is_local`), as with the game's own shots. A hit is seen only there
-   (`hod.strike_touched`), so on other screens the blade flies on to a wall, the floor or the end of its life;
+   (the `hit` event), so on other screens the blade flies on to a wall, the floor or the end of its life;
    send a `hod.net` message from the thrower if the other screens must burst it too.
 
 ## The manifest pieces
@@ -41,7 +42,7 @@ take `PAGE2.TBL` and `PAGE2.DAT` from it too.
   "rom": "PC98-RUSTY",
   "sources": {"p2": {"format": "pc98-tbl", "tbl": "PAGE2.TBL", "rgb": "BG1.RGB", "origin": "center"}},
   "template": {"opd": "opd/skill/rbc/p_rbc08.opd", "csr": "opd/skill/rbc/f_rbc08.csr", "col": "opd/skill/rbc/c_rbc08.col"},
-  "sprites": [{"opd": "p_rusty_sw.opd", "pages": "f_rusty_sw", "col": "c_rusty_sw00.col", "to": "package:data/rusty/",
+  "sprites": [{"opd": "p_rusty_sw.opd", "pages": "f_rusty_sw", "col": "c_rsw00.col", "to": "package:data/rusty/",
                "pack": "rows", "palettes": [{"src": "p2"}],
                "frames": [{"src": "p2", "frame": 51}, {"src": "p2", "frame": 40}, {"src": "p2", "frame": 41},
                           {"src": "p2", "frame": 42}, {"src": "p2", "frame": 43}]}]}}],
@@ -64,8 +65,7 @@ which pieces a sub-weapon needs, `hodtools check` says whether they are written 
 | Shadow Dance (`Shld`) | No actor: a `hurt` handler that answers `{cancel = true}` for her while it lasts (4 s + 0.3 s a level), the afterimages from `hod.body_history` drawn with `hod.draw(hod.body_sprite(p), ...)`, mastery as Time Slow |
 
 Each of the four is the mod's own row, so each needs a claim (or a `cast` handler answering "handled"); the buffs can
-start in the `cast` event itself (they have no throw frame to wait for) or in `cast_fire` if they should start with
-the pose's frame.
+start in the `cast` event itself or in `cast_fire` (both come in the same frame).
 
 ## Checked
 

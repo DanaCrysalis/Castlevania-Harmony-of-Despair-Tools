@@ -833,6 +833,31 @@ static bool ev_modifiers(uint8_t stat, uint64_t player, int32_t source, double* 
   return true;
 }
 
+// Player h's granted equipment abilities (modifier stat "ability", bh_ability.h): v[id] the chain of that id's live
+// modifiers from 0, for each id set in the returned mask (0: none). One scan finds the ids, then each id's chain.
+static uint64_t ev_ability_grants(uint64_t player, double v[kAbilities]) {
+  if (!player || g_rules_live[RT_MODIFIER].load(std::memory_order_relaxed) <= 0) return 0;
+  uint64_t ids = 0, now = now_ms();
+  for (int i = 0; i < g_nmods; i++) {
+    if (g_mods[i]->mod.off.load()) continue;
+    rules_read(g_mods[i]->mod.rules.t_mods, [&](const ModifierSnap* s) {
+      for (int k = 0; k < s->n; k++) {
+        const Modifier& x = s->r[k];
+        if (x.stat == MS_ABILITY && x.source > 0 && x.source < kAbilities && (!x.player || x.player == player) &&
+            rule_live(x.expires_ms, now))
+          ids |= 1ull << x.source;
+      }
+    });
+  }
+  uint64_t mask = 0;
+  for (int id = 1; id < kAbilities; id++) {
+    if (!(ids >> id & 1)) continue;
+    double x = 0;
+    if (ev_modifiers(MS_ABILITY, player, id, &x) && std::isfinite(x) && x != 0) v[id] = x, mask |= 1ull << id;
+  }
+  return mask;
+}
+
 // Player h's body override: the first live mod in load order that has one (v0.7 A). *pal_of (when given): its
 // palette_of when frame_map names this frame (its palette then row 0 unless it sets one), else 0. *tint (when given):
 // its tint at the PC's clock now (body_tint_at), 0xFFFFFF none
@@ -2190,6 +2215,7 @@ static void ev_player_update(double dt, uint32_t guest = 0, int32_t index = -1, 
     if (index >= 0 && index < kMaxPlayers) {   // (its drain point: the end of its update, v0.7 E)
       OwnerScope scope(index, 1, true);
       ev_drain(index, WAIT_OWNER_UPDATE);
+      stone_end_tick(index, guest);   // (hod.add_status(p, "stone", n): the stone's end, bh_game_api.h)
       ev_draws_publish(index);
     }
   }

@@ -89,6 +89,7 @@ EXT = {
     "room": (6, 1),          # the room number at its position (0), its target player's (1) or its home (2); 0: outside
     "field": (7, 2),         # (offset, kind) of its own object: only made by the compiler, for placement()
     "sees_player": (8, 0),   # 1 when no wall cell lies between it and its target player (the game's own test)
+    "has_path": (9, 0),      # 1 when its placement has a patrol path (the level's Paths layer; the HoD proxy's)
     # actions (a statement: its answer is dropped)
     "velocity": (32, 2),     # a movement setting: that velocity (px a frame) every frame, without turning it
     "offset": (33, 2),       # its picture drawn DX, DY px from its body (the body, its hit box, does not move)
@@ -102,13 +103,14 @@ EXT = {
     "harmless": (41, 1),     # 1: its touch does not hurt; 0: it does again
     "heal": (42, 0),         # its HP back to full
     "own_sound": (43, 1),    # its own sound N (its Sounds list, 0 first): written `sound "NAME"`, made by the compiler
+    "path_move": (44, 1),    # `move path [SPEED]`: along its placement's patrol path (move mode 9; 0: the path's speed)
 }
 # An enemy's own sounds (the Enemy Maker's Sounds list, hodlib/enemysounds.py): `sound "NAME"` plays one, by its name in
 # that list; the compiler turns the name into its place (own_sound N)
 MAX_SOUNDS = 16
 SOUND_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ \-]{0,23}\Z")
 EXT_RATE = (2, 8)
-EXT_VALUES = ("vx", "vy", "frame_time", "hard_mode", "hit", "in_water", "sees_player")   # (bare words)
+EXT_VALUES = ("vx", "vy", "frame_time", "hard_mode", "hit", "in_water", "sees_player", "has_path")   # (bare words)
 EXT_ACTIONS = ("velocity", "offset", "opacity", "rotate", "scale", "show", "hide", "sound", "effect", "teleport",
                "harmless", "heal")
 # A base's own values, by name (read only, the engine's field read): {base: {name: (offset, kind, what)}}; each a flag,
@@ -171,7 +173,7 @@ def placement_table():
 # Actions: name -> list of (word or "*" for an argument). Units as above.
 ACTIONS = {
     # movement settings (kept every frame until changed)
-    "move": "stop | toward player SPEED | away player SPEED | forward SPEED | home SPEED | patrol SPEED | fly toward player SPEED | hover SPEED",
+    "move": "stop | toward player SPEED | away player SPEED | forward SPEED | home SPEED | patrol SPEED | fly toward player SPEED | hover SPEED | path [SPEED]",
     "gravity": "on | off",               # off: it floats (flies) instead of falling
     "walls": "on | off",                 # off: it passes through walls; on: walls, floors and ceilings stop it (flyers get a body box)
     "leash": "RANGE",                    # it never goes farther than RANGE px from its start (0: no limit)
@@ -202,6 +204,13 @@ ACTIONS = {
 }
 MOVES = {"stop": 0, "toward": 1, "away": 2, "forward": 3, "home": 4, "patrol": 5, "fly": 6, "hover": 7}
 VELOCITY_MODE = 8   # (the movement setting `velocity VX, VY` makes: the engines' move mode 8, never a `move` word)
+# `move path [SPEED]`: along the patrol path its placement is linked to (the level's Paths layer), pausing at each
+# point as the path says; SPEED px a frame (left out: the path's own speed). Format 2 (EXT path_move, the exe engine's
+# move mode 9, which asks the HoD proxy's enemy paths each frame); with no path it stands. Only enemies made from
+# base-game enemies (a DLC base's AI runs in its own module, which has no paths): path_errors
+PATH_MODE = 9
+PATH_DLC = ("line %d: move path: only enemies made from base-game enemies can follow a patrol path from their AI (a "
+            "DLC base's AI runs in its own module, which has no paths)")
 # Projectiles a cloned enemy can fire: name -> (shot class type, id, the DLC whose shot DLL it is). The game finds a
 # shot DLL by this pair (registered at boot from every installed package's dllshot*.dll; docs/research/ENEMY_AI.md).
 SHOTS = {
@@ -539,8 +548,15 @@ def _action(name, a, ln):
     words = [v for k, v in a if k == "word"]
     if name == "move":
         if not a:
-            raise ScriptError("move what? (stop, toward player SPEED, away player SPEED, forward SPEED, home SPEED, patrol SPEED, fly toward player SPEED, hover SPEED)", ln)
+            raise ScriptError("move what? (stop, toward player SPEED, away player SPEED, forward SPEED, home SPEED, patrol SPEED, fly toward player SPEED, hover SPEED, path [SPEED])", ln)
         mode = a[0][1]
+        if mode == "path":   # (its patrol path: format 2's EXT path_move; SPEED left out = the path's own speed)
+            if len(a) == 1:
+                return ("ext", {"id": "path_move", "args": [("num", 0.0)]})
+            speed, j = _num_arg(a, 1, ln, "the speed")
+            if j != len(a):
+                raise ScriptError("unexpected %r after the speed" % (a[j][1],), ln)
+            return ("ext", {"id": "path_move", "args": [speed]})
         if mode not in MOVES:
             raise ScriptError("unknown move %r" % mode, ln)
         i = 1
@@ -709,6 +725,7 @@ def _compile_script(src, shots, enemies, base=None, sounds=None, own_shots=None)
     strings, variables, everys = [], [], [0]
     fixups = []   # (code offset of a u16 state index, state name, line)
     own = []      # (the `attack own` lines: (N, line))
+    path_lines = []   # (the `move path` lines)
     fmt2 = [False]   # (EXT or a format-2 function used: the blob says format 2)
 
     def u8(v):
@@ -891,6 +908,8 @@ def _compile_script(src, shots, enemies, base=None, sounds=None, own_shots=None)
                         raise ScriptError(OWN_SOUND_UNKNOWN % (args["sound"], ", ".join('"%s"' % n for n in sounds))
                                           if sounds else OWN_SOUND_NONE % args["sound"], ln)
                     ext_args = [("num", float(known.index(str(args["sound"]).lower())))]
+                if args["id"] == "path_move":
+                    path_lines.append(ln)
                 expr(("ext", args["id"], ext_args), ln); u8(OP["POP"])
         else:
             raise ScriptError("unknown statement", ln)
@@ -918,7 +937,7 @@ def _compile_script(src, shots, enemies, base=None, sounds=None, own_shots=None)
         raise ScriptError("the script is too long for the AI area (%d bytes with its texts, at most %d)"
                           % (len(head) + len(code), MAX_BLOB))
     return bytes(head + code), {"states": names, "variables": variables, "strings": strings, "code_bytes": len(code),
-                                "attack_own": own, "format": FORMAT2 if fmt2[0] else FORMAT}
+                                "attack_own": own, "path": path_lines, "format": FORMAT2 if fmt2[0] else FORMAT}
 
 
 # ------------------------------------------------------------------------------------------------ rule list, graph
@@ -1031,6 +1050,9 @@ def action_text(a):
         m = a.get("mode", "stop")
         if m == "stop":
             return "move stop"
+        if m == "path":   # (its patrol path; no speed or 0: the path's own)
+            sp = a.get("speed", 0)
+            return "move path" + (" %s" % _num(sp) if sp else "")
         prefix = {"toward": "toward player", "away": "away player", "fly": "fly toward player"}.get(m, m)
         if m not in MOVES:
             raise ScriptError("unknown move %r" % m)
@@ -1698,6 +1720,13 @@ ATTACK_OWN_ALWAYS = (" The engine refuses it (nothing happens, the AI goes on) w
                      "even when it is refused).")
 
 
+def path_errors(lines, base):
+    """The AI check's refusals of `move path` lines (compile_script's meta "path") on base `base`: every one on a base
+    that isn't a base-game enemy (PATH_DLC)."""
+    from .customenemies import BASE_GAME
+    return [PATH_DLC % ln for ln in lines] if lines and base not in BASE_GAME else []
+
+
 def attack_own_errors(own, base, mode=None):
     """The AI check's refusals of `attack own` lines ([(N, line)], compile_script's meta "attack_own") on base `base`
     in AI mode `mode`: a list of "line N: ..." texts (empty: all fine). A DLC base or a base-game class without an
@@ -1884,8 +1913,8 @@ def check(ai, base=None, sounds=None, own_shots=None):
     script). sounds: the names of its own sounds, in order (its Sounds list: `sound "NAME"`)."""
     r = _check(ai, base, sounds, own_shots)
     if base and r[2]:
-        errs = attack_own_errors(compile_script(r[1], base=str(base), sounds=sounds, own_shots=own_shots)[1]["attack_own"], str(base),
-                                 r[0].get("mode"))
+        meta = compile_script(r[1], base=str(base), sounds=sounds, own_shots=own_shots)[1]
+        errs = attack_own_errors(meta["attack_own"], str(base), r[0].get("mode")) + path_errors(meta["path"], str(base))
         if errs:
             m = re.match(r"line (\d+): (.*)", errs[0], re.S)
             raise ScriptError(m.group(2), int(m.group(1)))
@@ -3053,6 +3082,11 @@ class SimHost:
             return 1.0
         if name == "sees_player":
             return 1.0
+        if name == "has_path":   # (the preview has no level: no path)
+            return 0.0
+        if name == "path_move":   # (`move path`: the preview has no path, so it stands as the game does without one)
+            self.mode, self.speed = PATH_MODE, 0.0
+            return 0.0
         if name == "velocity":   # (a movement setting, kept as `move` is; it does not turn it)
             self.mode, self.vel = VELOCITY_MODE, (_fin(a[0]), _fin(a[1]))
         elif name == "offset":
@@ -3123,6 +3157,10 @@ class SimHost:
             toward(px, py, fly)
         elif m == MOVES["hover"]:
             self.vx = self.vy = 0.0
+        elif m == PATH_MODE:   # (no path in the preview: it stands)
+            self.vx = 0.0
+            if fly:
+                self.vy = 0.0
         elif m == VELOCITY_MODE:   # (velocity VX, VY: written every frame; the game's gravity still adds to vy)
             self.vx, self.vy = self.vel
         if self._holds():   # (an attack own: the move waits; it stands with only its AI or when its own attack does)

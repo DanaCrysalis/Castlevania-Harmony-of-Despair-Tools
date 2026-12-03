@@ -194,3 +194,48 @@ other constant addresses (ctor 0x1C6F8, TryHurt 0x1C760, no-floor 0x1C8B0 word f
 = vt[5] of 23-25 at 0x2B40/0x2B58/0x2B70, Simon's 0x1BEF8 rescheduled: 31 words as Charlotte's and Shanoa's). Tried
 offline 2026-12-02 by monkeypatching the generator in the scratchpad: 7 templates, axearmor with 19 fields, 4 native_off
 groups, 56 free motions, 16 slots (15 listed as made), slot vtable 0x2B88 size 20.
+
+## 12. A host does no damage: the exe's id-16 branches (2026-12-04, Opus) [code + game]
+
+**Seen in game (batch 2, ece2df3, then this session):** batch 2's own-rows `charhost-axeown13` plays motion 73 (and 239
+with its sub-weapon), but a penned enemy loses 1-2 HP a hit at the player's height and none 25 px up (batch 2's runs).
+The plain `charhost-axearmor13` has no equipped weapon, never starts an attack, and so deals none either.
+
+**Cause [code]:** the exe asks the ctrl's character id (vt+576, entry 144) and branches on **16** at six call sites. A
+host answers its seat (12-15), so it takes the other path at each:
+| return address | function | id 16 does |
+|---|---|---|
+| 0x8244A8B4 | `8244A450` (the player's attack boxes) | `8244EE18(motion)`: the attack comes from the body's motion (motion 73: power 50 …), no weapon needed. Any other id: the equipped weapon's (`82451758`): with none, **no attack box, no hit** |
+| 0x8244A024 | `82449F80` | the motion table copy's word-1 bit 0 (entity+0x74) read inverted |
+| 0x8246295C, 0x82463748 | `824626F0` | entity+2264 moved by +2848 − +2800 (his body offset) |
+| 0x82462F98 | `824626F0` | the ctrl's vt+460 (r5 = −1) |
+| 0x8246FBB0 | `8246FB18` | the weapon shot's start point moved (the axe throw [inferred]) |
+Two other id reads are left alone: `8245A400` (0x8245A468) skips the item-kind handlers (kinds 3-13) for 16, so a host
+keeps items and a mod's equipment; `82459E30` (0x82459EE8) indexes the save's 16 × 15 per-character table (the seat's).
+The player spawn (`82479998` at 0x8247A300, `8247B9D0` at 0x8247BB1C) sets entity+88 to 0 for 16, else the game-state
+byte 4034 (copied into attack records +96, `824476B8`; scaled in `8246FC70`); left alone too: a host keeps that byte
+as every host does (round-2 review; not traced further).
+His def (weapon 0, stats 0) and the weapon ATK getter (`824519C8`: −1 → a constant) are not the cause.
+
+**Fix:** template key `base_id_sites` (the six return addresses; `template.py` validates them, `test_axearmor.py` checks
+them against the generated exe code). The HoD proxy's `char_id` thunk (charhost.h) takes the seat clone's entry 144 at
+set-up and answers `module.character_id` (16) when `ctx.lr` (set by the recompiled `bctrl` before the call) is a listed
+site, the seat everywhere else; `character_id()` and scripts' `p.character` map the thunk back to the seat.
+
+**Game run 2026-12-04 (copy game_fw, proxy from e63b9e2 + this fix, md5 0ee18fca…; the zombie run and one Axe Armor
+repeat on a logging-only debug build of it, md5 a78e39d4…):** the proxy logs "seat 13: the id
+word answers 16 at 6 exe sites". With batch 2's `charhost-axeown13` (an equipped weapon row), X plays motion 73 and
+its frames now give two boxes (entity+2448 = 2; before: 1); a penned Axe Armor goes 5000 → 4991 → 4981 → 4972 (the
+game shows 9-10 a hit; batch 2 saw 1-2 before) and a penned zombie loses 10 on each swing that lands (two of four). Penned 40 px ahead and 25 px up it
+isn't reached (the axe is short). The plain `charhost-axearmor13` never swings: X needs an equipped weapon (`82450860`,
+§5), and that test character has none, so its "no damage" was no attack at all. A debug build logged the thunk's
+return addresses: 8244A024 and 8244A8B4 answered 16; 82447E48, 823AA64C, 823A9D14 and 82248F08 the seat. Getsu's host
+(no sites) hits as before (4-5 a swing).
+
+**The sub-weapon limit (type 1, id > 11):** the exe's sub-weapon button (`82450C88`) maps the item to its index
+(`823C8BE8`) and hands it to the module's attack request (vt+448), which queues the shot record; the launch
+(`82487EF8(1, index)`) knows built-in sub-weapon shots for index ≤ 11 only and else asks the DLC shot registry (type 1,
+index). A template patch can rewrite the index the module queues (as Getsu's `wave_request`), but only to one fixed
+value: every sub-weapon of the character would fire that one shot. So it is not a template fix. It is liftable
+without exe changes by a loader table (a mod's sub-weapon row → an existing shot id) applied by a proxy hook on
+`82487EF8`'s type-1 lookup; nothing built yet.

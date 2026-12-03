@@ -53,6 +53,9 @@ struct SeatClone {         // a seat's clone, checked once (under g_lk)
   uint32_t vt_copy;        // the slots' state vtable (guest block), 0 until made
   uint32_t input_off;      // ctrl entry 271's `lwz r3,N(r3)`: the input object's offset (0: unknown)
   bool command_said;       // the martial query word's refusal logged (each set-up checks the word again)
+  volatile uint32_t id_vt; // base_id_sites: the ctrl vtable whose id word (entry 144) points at the char_id thunk (0:
+                           // none); the id of a ctrl with this vtable is the seat (character_id, the thunk)
+  bool id_said;            // the id word's install line logged (once per set-up that changed it)
   bool voice_ok;           // the voice cue word holds the stock function and the silent answer checks out
   bool start_ok;           // the template's start-motion function checks out in this clone (held rules call it)
   uint32_t setstate_stock; // the setState word's stock function, once checked (the word is re-checked each set-up:
@@ -121,9 +124,18 @@ static bool sig_ok(uint8_t* b, uint32_t base, const Sig& s) {
   return hubcore::block_ok(b, base + s.rva, (uint32_t)s.words * 4) && code_sig(b, base + s.rva, s.words) == s.sig;
 }
 
-// The character id: ctrl vtable entry 144's stub, `li r3,N; blr` (-1: not that shape)
+// The seat whose id word was pointed at the char_id thunk, by its ctrl vtable (-1: none)
+static int seat_of_id_vt(uint32_t vt) {
+  for (int i = 0; vt && i < 4; i++)
+    if (g_seat[i].id_vt == vt) return 12 + i;
+  return -1;
+}
+
+// The character id: ctrl vtable entry 144's stub, `li r3,N; blr`, or the char_id thunk of a seat's clone (base_id_sites:
+// the seat) (-1: neither)
 static int character_id(uint8_t* b, uint32_t ctrl) {
   uint32_t vt = ctrl ? hubcore::rd(b, ctrl) : 0, fn = vt ? hubcore::rd(b, vt + 144 * 4) : 0;
+  if (fn && fn == hub::thunk("behaviour", "char_id")) return seat_of_id_vt(vt);
   uint32_t w0 = fn ? hubcore::rd(b, fn) : 0, w1 = fn ? hubcore::rd(b, fn + 4) : 0;
   if ((w0 & 0xFFFF0000u) != 0x38600000u || w1 != 0x4E800020u) return -1;
   int id = (int16_t)(w0 & 0xFFFF);
@@ -541,6 +553,28 @@ static int charhost_before(void* c, uint8_t* b, uint32_t p) {
         logf("behaviour: seat %d: the martial query word is %08X, not host %s's: native answers", seat, (unsigned)cur, t->name);
       }
     }
+    if (!failed && t->nid_sites > 0) {   // (base_id_sites: the id word answers the template's own id at its exe sites)
+      uint32_t word = sc.base + t->vtable_rva + 4u * (uint32_t)::charhost::kIdEntry, th = hub::thunk("behaviour", "char_id"),
+               cur = gc::rd(b, word), w0 = cur && cur != th ? gc::rd(b, cur) : 0, w1 = w0 ? gc::rd(b, cur + 4) : 0;
+      if (th && cur == th) {
+        sc.id_vt = sc.base + t->vtable_rva;   // (still installed: a set-up on the same image)
+      } else if (th && w0 == (0x38600000u | (uint32_t)seat) && w1 == 0x4E800020u) {
+        sc.id_vt = sc.base + t->vtable_rva;   // (before the word: character_id reads the seat through it at once)
+        if (hubcore::wr_image(b, word, th)) {
+          if (!sc.id_said) logf("behaviour: seat %d: the id word answers %d at %d exe sites (host %s), %d elsewhere", seat,
+                                t->base_id, t->nid_sites, t->name, seat);
+          sc.id_said = true;
+        } else {
+          sc.id_vt = 0;
+          logf("behaviour: seat %d: the id word %08X could not be written (page protection): host %s keeps id %d at its "
+               "exe sites", seat, (unsigned)word, t->name, seat);
+        }
+      } else if (!sc.id_said) {
+        sc.id_said = true;
+        logf("behaviour: seat %d: the id word is %08X, not li r3,%d: host %s keeps id %d at its exe sites", seat,
+             (unsigned)cur, seat, t->name, seat);
+      }
+    }
     if (!failed) chg::held_install(b, seat, *t, sc);   // (`held` rules: the clone's setState word)
     if (!failed) {
       uint32_t off = bh::char_off_groups(seat);   // (clear_bits groups: once, after init)
@@ -701,6 +735,7 @@ static void charhost_display(void* c, uint8_t* b, const chg::HostPlayer& hp, uin
                              bool have);
 // After the game's update: script-state exits the game skipped, the air-jump counter, the state events, a remote
 // copy's display that waited for its state record
+static bool behaviour_air_jumps_owned(uint32_t ctrl);   // (features.h: an air_jumps modifier counts for ctrl)
 static void charhost_after(void* c, uint8_t* b, uint32_t p, int seat) {
   const ::charhost::Template* t = bh::char_seat_template(seat);
   if (!t) return;
@@ -717,7 +752,9 @@ static void charhost_after(void* c, uint8_t* b, uint32_t p, int seat) {
       hp->in_slot = 0, hp->exit_done = true;
     }
     int aj = bh::char_air_jumps(seat);
-    if (aj >= 0 && charhost_local(b, ctrl)) {   // (move.air_jumps_max: the engine counts the air-jump state's enters)
+    // (move.air_jumps_max: the engine counts the air-jump state's enters; while an air_jumps modifier is live for this
+    //  player, features.h counts from this value instead and writes the byte, so this one stays out)
+    if (aj >= 0 && charhost_local(b, ctrl) && !behaviour_air_jumps_owned(ctrl)) {
       if (cur == t->aj_reset[0] || cur == t->aj_reset[1]) hp->aj_count = 0;
       if (cur == t->aj_state && ++hp->aj_count < aj) hubcore::wr8(b, ctrl + 598, 0);
       if (aj == 0 && (cur == t->aj_takeoff[0] || cur == t->aj_takeoff[1])) hubcore::wr8(b, ctrl + 598, 1);
@@ -988,6 +1025,17 @@ static void charhost_thunk_setstate(void* c, uint8_t* b) {
   }
   uint64_t args[3] = {ctrl, (uint64_t)(uint32_t)st, (uint32_t)reg(c, 5)};
   hub::call(c, b, stock, args, 3);
+}
+// The id word of a seat with base_id_sites (r3 ctrl; ctrl vtable entry 144, vt+576): the template's own character id
+// when the call returns to one of its exe sites (gc::lr: the recompiled bctrl sets ctx.lr first), the seat elsewhere
+static int charhost_seat_of_id_vt(uint32_t vt) { return chg::seat_of_id_vt(vt); }   // (features.h's p.character)
+static void charhost_thunk_id(void* c, uint8_t* b) {
+  uint32_t ctrl = (uint32_t)reg(c, 3), vt = ctrl ? gc::rd(b, ctrl) : 0, lr = (uint32_t)gc::lr(c);
+  int seat = chg::seat_of_id_vt(vt), id = seat;
+  const ::charhost::Template* t = seat >= 12 ? bh::char_seat_template(seat) : nullptr;
+  for (int i = 0; t && i < t->nid_sites && i < 16; i++)
+    if (t->id_sites[i] == lr) id = t->base_id;
+  reg(c, 3) = (uint64_t)(int64_t)(id >= 0 ? id : 0);
 }
 // The martial query (r3 ctrl, r4 command, r5 &type, r6 &art): the mod's answer, else the stock function
 static void charhost_thunk_command(void* c, uint8_t* b) {

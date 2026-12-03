@@ -56,10 +56,11 @@ Kinds (one run makes every output of the kind; an overlay or a feature's data fi
   the canned params hodlib/rom_art/refectio.json, arma_custos.json; Refectio's generated art is still Dana's code.)
   rom-sprite             {rom, sources, template, sprites, pictures, settings, fallback}   the generic ROM art kind
                          (hodlib/romart.py, docs/research/ROM_ART_RECIPES.md): sprites (and pictures) made from frames
-                         of the player's Order of Ecclesia (YR9E) or Circle of the Moon (AAME) ROM as the params say,
+                         of the player's Order of Ecclesia (YR9E), Dawn of Sorrow (ACVE), Portrait of Ruin (ACBE) or
+                         Circle of the Moon (AAME) ROM as the params say,
                          written into a game sprite used as the container; new game files ("file:data/opd|enemy/...")
                          or files of the mod's package ("package:data/..."). Its inputs, capability (the ROM's:
-                         ooe-convert / cotm-convert), fallback and carried files come from its params (rom_of,
+                         ooe-convert / dos-convert / por-convert / cotm-convert), fallback and carried files come from its params (rom_of,
                          capability, carried); the static KINDS entry has none of them.
   rom-sound              {rom, sounds, banks, rate, channels, trim, fade}   the generic ROM sound kind
                          (hodlib/romsound.py, ROM_ART_RECIPES.md 7): XACT banks (VX_... .xsb/.xwb, an optional VXJ_

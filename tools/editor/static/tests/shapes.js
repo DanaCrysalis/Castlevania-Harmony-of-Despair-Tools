@@ -11,7 +11,7 @@
   const sleep = async (ms) => { await new Promise((r) => setTimeout(r, ms)); if (S.project) drawNow(); };
   const open = async (name) => {
     S.dirty = false; S.edits = 0;
-    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = name; await openNamed(name);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
     await sleep(300);
   };
@@ -19,7 +19,7 @@
   const realConfirm = window.confirm;
   const realIndex = S.index;
   const MINE = '5b0e9a52-3c1d-4e8f-9a7b-2d6c4e1f0a93', GONE = '11111111-2222-4333-8444-555555555555';
-  const PURE_U = '6c1f0b63-4d2e-4f90-8b8c-3e7d5f2a1b04';
+  const PURE_U = '6c1f0b63-4d2e-4f90-8b8c-3e7d5f2a1b04', ONEWAY_U = '7d2a1c74-5e3f-4a01-9c9d-4f8e6a3b2c15';
   const quarter = (k) => [[(k % 2) * 8, (k >> 1 & 1) * 8, (k % 2) * 8 + 8, (k >> 1 & 1) * 8 + 8]];
   try {
     document.querySelectorAll('dialog[open]').forEach((d) => d.close());
@@ -37,7 +37,13 @@
       ] },
       // (a shape made by a cell_height function at the start, WASM_LOADTIME_COMPILE.md §17: a placeholder here)
       { uuid: PURE_U, id: 'made-shapes', title: 'Made shapes', on: true, builtin: false, shapes: [
-        { id: 'made', name: 'Ramp', kind: 'solid', pure: 'ramp' }] }] });
+        { id: 'made', name: 'Ramp', kind: 'solid', pure: 'ramp' }] },
+      // (the one-way kinds, as Enhanced Level Editor Features v9 lists them: docs/research/ONE_WAY_COLLISION.md)
+      { uuid: ONEWAY_U, id: 'one-way', title: 'One-way', on: true, builtin: false, shapes: [
+        { id: 'wr', name: 'One-way wall, stops going right', kind: 'oneway-wall-right', rects: [[0, 0, 16, 16]] },
+        { id: 'wl', name: 'One-way wall, stops going left', kind: 'oneway-wall-left', rects: [[0, 0, 16, 16]] },
+        { id: 'ce', name: 'One-way ceiling', kind: 'oneway-ceiling', rects: [[0, 0, 16, 16]] },
+        { id: 'fl', name: 'One-way floor', kind: 'oneway-floor', rects: [[0, 0, 16, 16]] }] }] });
     renderCollisionList();
     const rows = (u) => document.querySelectorAll(`#coll-list li[data-shape^="${u}/"]`).length;
     const made = shapeDef(`${PURE_U}/made`);
@@ -46,6 +52,16 @@
     ok('a cell_height shape: a placeholder named after its function, listed, drawn, swatched',
        made && made.pure === 'ramp' && made.name === 'Ramp (made by ramp)' && made.body.every((v) => v) && rows(PURE_U) === 1 &&
        drew === true && /<path/.test(shapeSwatch(`${PURE_U}/made`)), [made && made.name, rows(PURE_U), drew]);
+    const bars = (id) => (shapeSwatch(`${ONEWAY_U}/${id}`).match(/<rect [^>]*\/>/g) || []).filter((r) => !/opacity/.test(r)).map((r) => r.match(/x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/).slice(1).join(','));
+    let drewOne = true;
+    try { for (const id of ['wr', 'wl', 'ce', 'fl']) drawShapeCell(document.createElement('canvas').getContext('2d'), `${ONEWAY_U}/${id}`, 0, 0, 1); } catch (e) { drewOne = String(e); }
+    ok('the one-way kinds: listed, drawn, the blocking face as a bar (left, right, bottom, top)', rows(ONEWAY_U) === 4 && drewOne === true &&
+       bars('wr').join() === '0,0,3,16' && bars('wl').join() === '13,0,3,16' && bars('ce').join() === '0,13,16,3' && bars('fl').join() === '0,0,16,3',
+       [rows(ONEWAY_U), drewOne, bars('wr'), bars('wl'), bars('ce'), bars('fl')]);
+    ok('… and the level check reads them as air', ['wr', 'wl', 'ce'].every((id) => { const d = shapeDef(`${ONEWAY_U}/${id}`); d.check = undefined;
+      const p0 = { collision_shapes: [{ room: 1, code: 0x11, mod: ONEWAY_U, shape: id }] }; return shapeCheckCode(p0, 0x111) === 0; }));
+    ok('… and the one-way floor as a jump-through ledge (0x01)', (() => { const d = shapeDef(`${ONEWAY_U}/fl`); d.check = undefined;
+      return shapeCheckCode({ collision_shapes: [{ room: 1, code: 0x11, mod: ONEWAY_U, shape: 'fl' }] }, 0x111) === 0x01; })());
     ok('the Collision list: Shapes groups for both mods', rows(SHAPE_ELEF) === 6 && rows(MINE) === 17, [rows(SHAPE_ELEF), rows(MINE)]);
     ok('… no plain-code rows for 0x11-0x16 any more', !document.querySelector('#coll-list li[data-v="17"]'));
     ok('the mask shape is drawn from its body', shapeDef(`${MINE}/corner-l`).rects.length === 2, shapeDef(`${MINE}/corner-l`).rects);

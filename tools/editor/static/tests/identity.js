@@ -13,7 +13,7 @@
   const open = async (name) => {
     S.dirty = false; S.edits = 0;
     await refreshProjects();
-    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = name; await openNamed(name);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
     await sleep(300);
   };
@@ -43,7 +43,7 @@
     ok('saved: uuid and the enemies\' uuids on disk', d.uuid === A && d.custom_enemies.every((c) => c.uuid === uuidV5(A, 'enemy/' + c.id)), [d.uuid, d.custom_enemies]);
     ok('saved: no D3 ask for a level alone with its uuid', !d._uuid_shared);
     const bare = JSON.parse(JSON.stringify(d)); delete bare.uuid; bare.custom_enemies.forEach((x) => delete x.uuid);
-    ok('saved: the format the level has without identity keys (5: a library link; they need no number)', d.format === 5 && levelFormatOf(bare) === 5 && S.index.level_format === 9, d.format);
+    ok('saved: the format the level has without identity keys (5: a library link; they need no number)', d.format === 5 && levelFormatOf(bare) === 5 && S.index.level_format === 10, d.format);
     const idA = d.id;
 
     // library links: the library enemy's uuid, matched by it

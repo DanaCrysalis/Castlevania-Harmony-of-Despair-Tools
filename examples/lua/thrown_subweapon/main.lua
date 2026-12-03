@@ -34,6 +34,16 @@ local POWER_MIN = 1
 hod.claim_skill{kind = "subweapon", index = BLADE, result = "handled"}
 
 local live = {}   -- [player handle] = {actor, ...}
+local by_strike = {}   -- [strike] = the blade that made it (the hit event names the strike)
+
+-- A hit by one of the blades (the thrower's machine only, where strikes are made): mastery, and the blade bursts.
+-- (The hit event's 5th argument is the strike. Game-tested 2026-12-04; hod.strike_touched stayed false there.)
+hod.on("hit", function(attacker, target, hp, elements, strike)
+  local a = strike and by_strike[strike]
+  if not a then return end
+  if attacker and attacker.is_local then hod.add_mastery(attacker, "subweapon", BLADE, 1) end
+  a.hit = true
+end)
 
 local function list_of(p)
   local l = live[p]
@@ -52,6 +62,8 @@ end, {filter = {kind = "subweapon", index = BLADE}})
 local function burst(a)
   a.burst = 0
   a.strike = nil
+  for _, s in ipairs(a.strikes or {}) do by_strike[s] = nil end   -- (a later hit of an old strike is ignored)
+  a.strikes = nil
 end
 
 -- 2. Each update of the thrower (on every machine): move, test terrain, hit, draw.
@@ -65,9 +77,8 @@ hod.on("after_update", function(p, dt)
     if a.sound and SNAP then hod.sound(SNAP, a.x, a.y) end
     a.sound = false
     if not a.burst then
-      -- the last frame's hit: one touch ends the blade (a pierce would leave this out)
-      if a.strike and hod.strike_touched(a.strike) then
-        if mine then hod.add_mastery(p, "subweapon", BLADE, 1) end
+      -- a hit since the last update (the hit event above): one hit ends the blade (a pierce would leave this out)
+      if a.hit then
         burst(a)
       else
         a.x = a.x + a.dir * SPEED * dt
@@ -80,6 +91,11 @@ hod.on("after_update", function(p, dt)
           a.strike = hod.strike{owner = p, x = a.x, y = a.y, hw = HALF, hh = HALF,
                                 power = math.max(POWER_MIN, math.floor(math.abs(a.power or POWER_MIN))),
                                 life = .05, key = 0, ["repeat"] = LIFE}
+          if a.strike then
+            by_strike[a.strike] = a
+            a.strikes = a.strikes or {}
+            a.strikes[#a.strikes + 1] = a.strike
+          end
         end
       end
     end
@@ -99,4 +115,4 @@ hod.on("after_update", function(p, dt)
 end)
 
 -- 3. A new stage (or a reload) starts empty.
-hod.on("stage_start", function() live = {} end)
+hod.on("stage_start", function() live = {} by_strike = {} end)

@@ -14,7 +14,8 @@
 //     the machine that owns that player; the owner's own query skips it (heal the caster with hod.heal). An ally strike
 //     may be made for a remote owner too (the replay: the ally's machine holds the collider that heals it); no
 //     elements, no target; strike_touched stays false.
-//   hod.strike_touched(s) -> bool: its attack resolve met an enemy's hurt record (shieldrod.h's knight.touched).
+//   hod.strike_touched(s) -> bool: one of its hits took HP from an enemy (features.h behaviour_enemy_hp marks it;
+//     true from the script's next update while the strike's slot lives; a hit that takes no HP doesn't count).
 //   The hit event's 5th argument is the strike, and its attacker the strike's owner, when the hit was a strike's.
 //   A strike is live while its slot's generation matches, its mod is on and its owner alive (the thunks check).
 //   hod.guard_box(p) -> l, t, r, b (world) or nil: the guard rectangle the game registered for p's held shield (823C4C40

@@ -1416,6 +1416,38 @@
       "supported": true
     }
   },
+  "base_id_sites": [
+    {
+      "lr": "0x8244A8B4",
+      "function": "0x8244A450",
+      "what": "the player's attack boxes: id 16 takes its attack from the body's motion (8244EE18: motion 73, power 50) and needs no equipped weapon; any other id takes the equipped weapon's (82451758). Without it a host on Axe Armor never hits"
+    },
+    {
+      "lr": "0x8244A024",
+      "function": "0x82449F80",
+      "what": "the motion table copy's word-1 bit 0 (entity+0x74, the loop flag) read inverted for id 16"
+    },
+    {
+      "lr": "0x8246295C",
+      "function": "0x824626F0",
+      "what": "entity+2264 moved by +2848 - +2800 for id 16 (his body offset)"
+    },
+    {
+      "lr": "0x82462F98",
+      "function": "0x824626F0",
+      "what": "for id 16: the ctrl's vt+460 (r5 = -1)"
+    },
+    {
+      "lr": "0x82463748",
+      "function": "0x824626F0",
+      "what": "entity+2264 moved by +2848 - +2800 for id 16 (as the first site)"
+    },
+    {
+      "lr": "0x8246FBB0",
+      "function": "0x8246FB18",
+      "what": "the weapon shot's start point moved for id 16 (the axe throw)"
+    }
+  ],
   "checks": {
     "AX1": {
       "needs": "a game copy now (memory reads on a stock Axe Armor player; he is never listed, so through a seat clone or a def edit that seats him)",

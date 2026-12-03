@@ -71,6 +71,10 @@ try:
         ok(what, got == want, got)
     r = build_package.build(dict(level(), collision_ext=True), install=False, out_dir=os.path.join(scratch, "c"))
     ok("the setting on without blocks: no need", r.get("needs_hodmods") == [], r.get("needs_hodmods"))
+    r = build_package.build(dict(level(), collision_ext=True, oneway_stairs=True), install=False, out_dir=os.path.join(scratch, "s"))
+    ok("one-way stairs (Enhanced Level Editor Features): the package needs the game mod", r.get("needs_hodmods") == ["collision-shapes"], r.get("needs_hodmods"))
+    r = build_package.build(dict(level(), oneway_stairs=True), install=False, out_dir=os.path.join(scratch, "s2"))
+    ok("… not with Extended collision off", r.get("needs_hodmods") == [], r.get("needs_hodmods"))
     ok("level format 8 for a level with blocks", sharepack._level_format(with_blocks(level())) == 8 and version.LEVEL_FORMAT >= 8)
     ok("… and not without", sharepack._level_format(level()) < 8)
     # hidden warp mirrors (word 3 "HIDE"): the level needs the hidden-warp feature of the same game mod
@@ -90,7 +94,7 @@ try:
        [build_package.HIDDEN_WARP_MAGIC, build_package.HIDDEN_WARP_AUTO, build_package.HIDDEN_WARP_DOOR] ==
        [int.from_bytes(t, "big") for t in (b"HIDE", b"AUTO", b"DOOR")] and all(
            ("0x%08X" % v) in open(os.path.join(TOOLS, "hodproxy", "hiddenwarp.h")).read()
-           for v in build_package.HIDDEN_WARP_MAGICS))
+           for v in build_package.HIDDEN_WARP_MAGICS[:3]))   # (SWON: declared by the mod only, ENEMY_GATES.md)
     lv = level()
     lv.setdefault("normal", {}).setdefault("gimmicks", []).append(
         {"x": 64, "y": 64, "name": "warpMirror", "params": hw(128, 64, 1, build_package.HIDDEN_WARP_AUTO)})
@@ -114,8 +118,8 @@ try:
     # features version 5/6 is checked below from collision_shapes_manifest(kinds_markup=False))
     from hodlib import kinds
     bh = pm.m.get("behaviour") or {}
-    ok("collision-shapes.hodmod parses: version 8, engine kinds and the boots, no writes",
-       pm.m["version"] == 8 and {f["id"] for f in pm.m["features"]} == {"behaviour", "kinds"}
+    ok("collision-shapes.hodmod parses: version 10, engine kinds and the boots, no writes",
+       pm.m["version"] == 10 and {f["id"] for f in pm.m["features"]} == {"behaviour", "kinds"}
        and not {"collision-shapes", "hidden-warp"} & set(pm.m["needs"])
        and pm.m["groups"] == [] and pm.m["title"] == "Enhanced Level Editor Features"
        and len(pm.m["item_slots"]) == 2 and "kinds" in bh
@@ -176,8 +180,8 @@ try:
             "build": {"kind": "item-icon-art", "params": make_hodmods.JUMP_BOOTS_ICON_PARAMS,
                       "output": "icon00_item.dds"}, "expect_sha256": "0" * 64, "sha256": "1" * 64}
     jb_files = make_hodmods.jump_boots_files()
-    ok("the default build is engine kinds (version 8)",
-       make_hodmods.collision_shapes_manifest(icon)["version"] == 8 and make_hodmods.KINDS_IN_MOD is True
+    ok("the default build is engine kinds (version 10)",
+       make_hodmods.collision_shapes_manifest(icon)["version"] == 10 and make_hodmods.KINDS_IN_MOD is True
        and make_hodmods.JUMP_BOOTS_IN_MOD is True)
     base = make_hodmods.collision_shapes_manifest(icon, False)   # (the features build, version 6)
     try:

@@ -72,12 +72,12 @@ HOD_IMPORTS = {
     "cell_runs": "i(FFFF**i)", "cell_mask": "i(FF*)",
     # parity stages 2 and 3 (bh_character_api.h, bh_game_api.h): host-character calls, the mod's own enemies and shots
     "set": "i(i*iF)", "character": "i(i*i)", "grounded": "i(i)", "native_off": "i(i*ii)", "motion_map": "i(i*i)",
-    "mute_native_voice": "i(ii)", "enemy_move": "i(iFF)", "enemy_kill": "i(i)", "enemy_boss_start": "i(i)",
+    "mute_native_voice": "i(ii)", "enemy_move": "i(iFF)", "enemy_path": "i(iFi*)", "enemy_kill": "i(i)", "enemy_boss_start": "i(i)",
     "enemy_shot": "i(iiiFFFii)", "enemy_sprite": "i(iiiiii)", "shot_move": "i(iFF)", "shot_place": "i(iFF)",
     "shot_end": "i(ii)", "shot_mode": "i(ii)", "shot_keep": "i(ii)", "shot_sprite": "i(iiiiiFFF)",
-    "spawn_shot": "i(iiiFFii)", "shot_owner": "i(i)", "decl_id": "i(i*i)", "kind": "i(i)", "net_on": "i(*iii)", "answer": "i(*iF)",
+    "spawn_shot": "i(iiiFFii)", "shot_owner": "i(i)", "is_host": "i()", "decl_id": "i(i*i)", "kind": "i(i)", "net_on": "i(*iii)", "answer": "i(*iF)",
     # Familiars G6/G7/G8 (bh_skill_api.h): status query and cure, a skill object, the soul orb, liveness
-    "has_status": "i(ii)", "cure_status": "i(ii)", "cast_skill": "i(iiiiFFi)", "soul_orb": "i(iiFF)", "exists": "i(i)",
+    "has_status": "i(ii)", "cure_status": "i(ii)", "add_status": "i(iiF)", "cast_skill": "i(iiiiFFi)", "soul_orb": "i(iiFF)", "exists": "i(i)",
     # Familiars G1/G2 (bh_draw_api.h): the player's body sprite, draws with a depth and a draw list
     "body_sprite": "i(i)", "draw_placed": "i(iiFFFFFFiiFi)", "draw_quads_placed": "i(ii*iiFi)",
     "draw_palette": "i(iiFFFFFFiiFii*i)", "draw_quads_palette": "i(ii*iiFii*i)",

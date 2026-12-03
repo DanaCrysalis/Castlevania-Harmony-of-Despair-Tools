@@ -1,5 +1,9 @@
 # Mod Loader: DLC names, DLC codes, launch check, page layout - start here
 
+**2026-12-04: Dawn of Sorrow (ACVE) and Portrait of Ruin (ACBE)** as `rom-sprite` (`ds-sprite`) and `rom-sound` (SDAT)
+sources, capabilities `dos-convert`/`por-convert`, `ftc/` code files in `dumps.NdsRom`, author helper
+`tools/ds_sprite_info.py` (ROM_ART_RECIPES.md 12, test `hodlib/test_ds_sprite.py`). Checked on OoE only: no DoS/PoR
+ROM on this PC; DSVEdit's table addresses for them unchecked.
 **2026-12-03: `opd-append` may target an official DLC's sprite (`dlc:NN/data/opd/...`)** for the new built-in
 `yoko-dive-kick` (`docs/research/YOKO_DIVE_KICK.md`; test `tools/hodlib/test_yoko_kick_mod.py`); carried files on `dlc:`
 targets stay refused. Owed game checks YK1-YK6.

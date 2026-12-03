@@ -68,7 +68,7 @@
     S.opacity.fg = o0; op.textContent = Math.round(o0 * 100) + '%';
     document.querySelectorAll('[data-gview]').forEach((b) => b.click());
     ok('gimmick list views', true);
-    for (const [i, l] of LAYERS.entries()) { key(String(i + 1)); if (S.layer !== l) { ok('layer keys 1-8', false, `${i + 1} -> ${S.layer}`); break; } if (i === 7) ok('layer keys 1-8', true); }
+    for (const [i, l] of LAYERS.slice(0, 9).entries()) { key(String(i + 1)); if (S.layer !== l) { ok('layer keys 1-8', false, `${i + 1} -> ${S.layer}`); break; } if (i === 7) ok('layer keys 1-8', true); }
 
     // ---- tile palette: select tiles by mouse, paint, erase, rectangle, layer switch moves the brush
     setLayer('fg');

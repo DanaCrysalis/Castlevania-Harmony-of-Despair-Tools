@@ -116,7 +116,7 @@ elef = kinds.parse_collision_shapes(kinds.ELEF_SHAPES)
 check(kinds.legacy_defaults(elef) == {0x11: "half-left", 0x12: "half-right", 0x13: "quarter-top-left",
                                       0x14: "quarter-top-right", 0x15: "quarter-bottom-left",
                                       0x16: "quarter-bottom-right"}, "ELEF's default codes are 0x11-0x16")
-for s in elef:
+for s in [e for e in elef if e["default_code"]]:   # (the six legacy blocks; the one-way kinds have none)
     code = s["default_code"]
     x0, x1, y0, y1 = PARTS[code]
     t = kinds.shape_tables(s)
@@ -159,7 +159,7 @@ refused(lambda: kinds.merge([("a", A, "Mod A", ka), ("b", B, "Mod B", kb)]), "tw
         "Mod A and Mod B")
 kb2 = kinds.parse_block({"collision_shapes": [shape(id="half-left")], "gimmick_tags": [dict(kinds.ELEF_TAGS[0])]})
 mg = kinds.merge([("a", A, "Mod A", ka), ("b", B, "Mod B", kb2)])
-check(len(mg["shapes"]) == 7 and len(mg["gimmick_tags"]) == 3, "one shape id in two mods: two shapes (by UUID); an "
+check(len(mg["shapes"]) == len(kinds.ELEF_SHAPES) + 1 and len(mg["gimmick_tags"]) == len(kinds.ELEF_TAGS), "one shape id in two mods: two shapes (by UUID); an "
       "identical tag row of two mods kept once")
 kb3 = kinds.parse_block({"gimmick_tags": [{"gimmick": "warpMirror", "tag": "HIDE", "draw": True}]})
 refused(lambda: kinds.merge([("a", A, "Mod A", ka), ("b", B, "Mod B", kb3)]), "one tag with other options",
@@ -177,6 +177,11 @@ check(legacy["stage31_00"]["default_row"] == 1 and not legacy["stage31_00"]["roo
       "a legacy chapter (hidden-warp alias): one defaults-only row for every room")
 check(kinds.stage_tables([{"title": "Plain", "stages": ["stage32_00"], "table": None, "needs": []}], mg) == {},
       "a chapter that needs no kinds mod: no table (stock)")
+mixed = kinds.stage_tables([{"title": "Stairs", "stages": ["stage34_00"], "table": None, "needs": ["collision-shapes"]},
+                            {"title": "Old 0.7.0", "stages": ["stage35_00"], "table": None, "needs": []}], mg)
+check(sorted(mixed) == ["stage34_00"] and mixed["stage34_00"]["default_row"] == 1,
+      "one start, a level drawn with the Stairs option (it needs collision-shapes) and one that needs no kinds mod: only "
+      "the first stage gets a table, so only its slopes get the proxy's stair support (release review 2026-12-04, MAJOR 3)")
 tab = kinds.check_stage_table([{"room": 3, "code": 0x17, "mod": ELEF_UUID, "shape": "half-left"},
                                {"room": 3, "code": 0x11, "mod": B.upper(), "shape": "half-left"},
                                {"room": 5, "code": 0x10, "mod": ELEF_UUID, "shape": "half-left"}])
@@ -222,9 +227,10 @@ want = ("kinds 1\n"
         "end\n")
 check(texts.get("collision_shapes.txt") == want, "collision_shapes.txt of a legacy level:\n%s" %
       texts.get("collision_shapes.txt"))
-check(texts.get("gimmick_tags.txt") == "kinds 1\ntag warpMirror 48494445 0 prompt 00000000 collision-shapes\n"
+check(texts.get("gimmick_tags.txt") == "kinds 2\ntag warpMirror 48494445 0 prompt 00000000 collision-shapes\n"
       "tag warpMirror 4155544f 0 touch 00000000 collision-shapes\ntag warpMirror 444f4f52 0 prompt 000c001c "
-      "collision-shapes\n", "gimmick_tags.txt: HIDE, AUTO, DOOR")
+      "collision-shapes\ntag warpMirror 53574f4e 1 switched 00000000 collision-shapes\n",
+      "gimmick_tags.txt: HIDE, AUTO, DOOR, SWON (a switched row: kinds 2)")
 check("menu_icons.txt" not in texts, "no menu icons: no file")
 t2 = kinds.files_text(mg, {"stage33_00": st})
 check("room 3 2\nroom 5 3\ndefault_row 1\nend\n" in t2["collision_shapes.txt"], "rooms with their rows")
@@ -282,7 +288,7 @@ def load(m, files=None, uuid=True):   # (with Jump Boots: no stored uuid, as bui
 
 v7 = make_hodmods.collision_shapes_manifest(None, True)
 p7 = load(v7)
-check(v7["version"] == 7 and "features" not in v7 and v7["needs"] == ["behaviour"], "v7: no features, needs behaviour")
+check(v7["version"] == 8 and "features" not in v7 and v7["needs"] == ["behaviour"], "v7: no features, needs behaviour")
 check(v7["behaviour"]["collision_shapes"] == kinds.ELEF_SHAPES and v7["behaviour"]["gimmick_tags"] == kinds.ELEF_TAGS,
       "v7: the markup is ELEF's six shapes and three tags")
 check([f["id"] for f in p7.m["features"]] == ["kinds"] and not any(o["id"] == behaviourmod.DEBUG_OPTION
@@ -296,9 +302,9 @@ except NameError as e:   # (another session's half-made edit of a shared file: t
     p8 = None
     print("SKIP v8 load: %s" % e)
 if p8 is not None:
-    check(v8["version"] == 8 and sorted(f["id"] for f in p8.m["features"]) == ["behaviour", "kinds"],
+    check(v8["version"] == 10 and sorted(f["id"] for f in p8.m["features"]) == ["behaviour", "kinds"],
           "v8 (with Jump Boots): the script and the kinds")
-    check(p8.m["behaviour"]["scripts"][0]["id"] == "jump-boots" and len(p8.m["behaviour"]["kinds"]["collision_shapes"]) == 6,
+    check(p8.m["behaviour"]["scripts"][0]["id"] == "jump-boots" and len(p8.m["behaviour"]["kinds"]["collision_shapes"]) == len(kinds.ELEF_SHAPES),
           "v8: the Jump Boots script stays")
 
 refused(lambda: load(dict(v7, features=[{"id": "kinds", "families": ["wrexxial"]}])), "a manifest naming kinds",
@@ -362,6 +368,8 @@ try:
     refused(lambda: ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old], lambda f: False),
             "v7 on a proxy without hodkinds 1", "update the HoD proxy")
     refused(lambda: ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old], lambda f: f == "kinds"),
+            "a kinds proxy without the gates mark (switched mirrors)", "turn on with a switch")
+    refused(lambda: ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old], lambda f: f in ("kinds", "gates")),
             "a kinds proxy without the gimmick-tags rows (K3 not in yet)", "gimmick-tags")
     out = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_new, pk_off], lambda f: True)
     check(sorted(out["feats"]) == ["gimmick-tags", "kinds"], "tags rows: the hub id gimmick-tags is named")
@@ -374,6 +382,41 @@ try:
           "boss rules: the chapter's rows and the hub row boss-rules (none without rows)")
     refused(lambda: ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_boss], lambda f: f != "boss-rules"),
             "boss rules on a proxy without boss-rules", "boss tags")
+    # (patrol paths, hodlib/enemypaths.py: a chapter's data -> enemy_paths.txt and the hub row enemy-paths; never for a
+    # stage an official package has: gate 2 of ENEMY_PATROL_PATHS.md 4.1)
+    ep_data = {"paths": [{"id": 1, "points": [[1, 2], [30, 2]], "layer": "normal"}],
+               "links": [{"x": 10, "y": 20, "name": "ya_skl", "path": 1, "layer": "normal"}]}
+    pk_path = {"kind": "mod", "name": "HoDMod_35", "title": "Patrol level", "stages": [{"stage": "stage35_00"}],
+               "mod": {"needs_hodmods": ["collision-shapes"], "enemy_paths": ep_data}}
+    outp = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_path], lambda f: True)
+    check(outp["texts"].get("enemy_paths.txt") == "kinds 1\npts stage35_00 1 1 60 30 1 1 2 30 2\n"
+          "path:n stage35_00 10 20 ya_skl 1\n" and outp["feats"].get("enemy-paths") == "HOD_FEATURES" and
+          "enemy_paths.txt" not in out["texts"] and "enemy-paths" not in out["feats"],
+          "patrol paths: the chapter's data and the hub row enemy-paths (none without paths)")
+    pk_offi = {"kind": "official", "name": "00000035", "title": "Stock", "stages": [{"stage": "stage35_00"}], "mod": {}}
+    outo = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_offi, pk_path], lambda f: True)
+    check("enemy_paths.txt" not in outo["texts"] and "enemy-paths" not in outo["feats"],
+          "patrol paths: never for a stage an official package has")
+    refused(lambda: ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old, pk_path], lambda f: f != "enemy-paths"),
+            "patrol paths on a proxy without enemy-paths", "patrol paths")
+    # (the proxy's tables, 1024 paths for the whole start: 17 chapters of 64 paths, the editor's Play copy among them,
+    # which goes in first; the chapter left out is named in a note)
+    ep64 = {"paths": [{"id": i, "points": [[1, 2], [30, 2]], "layer": "normal"} for i in range(1, 65)],
+            "links": [{"x": 10 * i, "y": 20, "name": "ya_skl", "path": i, "layer": "normal"} for i in range(1, 65)]}
+    pk64 = [{"kind": "mod", "name": "HoDMod_%d" % (40 + i), "title": "Big level %d" % i,
+             "stages": [{"stage": "stage%d_00" % (40 + i)}], "mod": {"needs_hodmods": ["collision-shapes"],
+                                                                    "enemy_paths": ep64}} for i in range(16)]
+    pk_play = {"kind": "editor", "name": "HoDEditor_31", "title": "Play copy", "folder": "x",
+               "stages": [{"stage": "stage99_00"}], "mod": {"id": "__playtest__", "enemy_paths": ep64}}
+    out64 = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old] + pk64 + [pk_play], lambda f: True)
+    t64 = out64["texts"].get("enemy_paths.txt", "")
+    notes = [n for n in out64.get("notes") or [] if "Patrol paths left out" in n]
+    check(t64.count("\npts ") == 1024 and "pts stage99_00 " in t64 and "pts stage55_00 " not in t64 and
+          "\ndrop stage55_00 64 64\n" in t64 and len(notes) == 1 and "Big level 15" in notes[0] and
+          "Play copy" not in notes[0], "patrol paths: 1024 paths in all, the Play copy first, the chapter left out "
+          "named in a note (%s)" % notes)
+    out_ok = ml._kinds_tables(cfg, copy.deepcopy(kd7), [pk_old] + pk64[:3], lambda f: True)
+    check(not [n for n in out_ok.get("notes") or [] if "Patrol paths" in n], "patrol paths: no note when all fit")
     cs = out["texts"]["collision_shapes.txt"]
     check("stage stage31_00\nrow 1 11=1 12=2 13=3 14=4 15=5 16=6\ndefault_row 1\nend" in cs and
           "stage stage33_00\nrow 1 11=1 12=2 13=3 14=4 15=5 16=6\nrow 2 11=1 12=2 13=3 14=4 15=5 16=6 17=3\nroom 2 2\n"

@@ -81,7 +81,7 @@ palette and animations never reach the output: only those headers.
 
 | key | meaning |
 | --- | --- |
-| `opd`, `col` | file names (`p_*.opd`, `c_*.col`; the col name must fit the template's palette-name slot, 11+ chars) |
+| `opd`, `col` | file names (`p_*.opd`, `c_*.col`; the col name is at most 11 characters, `c_` + 5 + `.col`: the sprite keeps it in an 11-character palette-name slot, and parse refuses a longer one) |
 | `pages` | a stem `f_x` (pages `f_x.csr`, `f_x_1.csr`, ...) or a list of names |
 | `to` | `file:data/opd/<folder>/` or `file:data/enemy/<folder>/` (new game files: an overlay claims each) or `package:data/<folder>/` (files of the mod's package) |
 | `pack` | `"rows"`: each frame is one image, packed left to right in rows on 128x128 pages (a new page when full); or `{"pages": [{"src", "mirror"}]}`: the source textures kept as the pages, frames keep their parts' page coordinates (an x-flipped part draws from a `mirror` page) |
@@ -351,3 +351,53 @@ kind.
 Golden: `shield_rod_sprite.json` plus the old kind's `sprite_id`/`package` gives `sotn_sprites.rod_sprite`'s bytes
 (`test_romweapon.py`, real disc and dev game). `sotn-rod-sprite` is a thin wrapper for one release: its params stay
 `{sprite_id, package}` and the rest comes from the canned file (`resrecipes.CANNED_WEAPON`).
+
+## 12. `ds-sprite`: Dawn of Sorrow and Portrait of Ruin (2026-12-04)
+
+A tester asked for Dawn of Sorrow art (the Hippogryph soul's high jump; "Gryphon" in the request). DoS (`ACVE`) and
+PoR (`ACBE`), USA releases, join `YR9E` as `nds-rom` games: `rom-sprite` source format `ds-sprite`, `rom-sound`'s
+`sdat-strm` / `sdat-wave`, capabilities `dos-convert` / `por-convert` (one per game, as the loader names the player's
+ROM per game). `ds-sprite` also works on `YR9E`; `ooe-sprite` stays as it is. `rom-icon` was not extended: the DS
+item icons are a separate one-dimensional tile layout with per-game icon tables, not cheap.
+
+**The engine (DSVEdit's format notes as hints, checked on OoE's ROM):** all three games share the sprite structures.
+A frame is 12 bytes (u16 ?, u8 hitboxes, u8 parts, u32 first hitbox, u32 first part), a part 16 (s16 x, y, u16 u, v,
+w, h, u8 page, u8 flip: bit 1 x, bit 0 y, u8 palette, u8 ?), an animation 8 (u32 steps, u32 first step), a step 8
+(u16 frame, u16 ticks, u32 ?). A sprite is either an `so/` file (u32 `0xBEEFF00D`, then u32 offsets: parts, hitboxes,
+frames, frame delays, animations, two unused, the footer, then u32 frames, u32 animations; offsets in frames and
+animations count from their lists) or kept in the game's code at a RAM address (u16 frames, u16 animations, u32 frame
+list, u32 animation list; every pointer a RAM address). Pages are plain files (`sc/`, `sc2/`), 4-bit, low nibble
+first: 128x128 (0x2000 bytes) or 256x256 (0x8000, which takes four page numbers, as the game counts them); 0x4000 and
+0x10000 are 8-bit (256-colour) pages, refused. A palette list is u8 0, u8 ?, u8 rows, u8 0, then rows x 16 BGR555
+colours. The arm9 and the overlays are not compressed (no OoE overlay has the compressed flag; one that has it is
+refused).
+
+**Source:** `{"format": "ds-sprite", "sprite": "so/p_x.dat" | {"ram": A} | {"ptr": A}, "pages": [up to 64 files, in
+the sprite's page order], "palettes": {"ram": A} | {"ptr": A} | {"at", "size", "skip"}, "code": ["arm9", <overlay
+numbers>]}`. `ptr` reads a u32 at A (a game table's field, as DSVEdit's player list: GFX list +0, sprite +4, palette
++8). `code` is needed exactly when something is given by RAM; each listed block is placed at its RAM address (the
+header's arm9 address at 0x28, the overlay table's), and two that share RAM are refused. Frames take `frame` or
+`anim` + `step`; pack rows only (pack pages stays `ooe-sprite`'s). A part's own palette byte is not followed: the
+sprite's `palettes` entry (`{"src", "index"}`) picks one palette for the frame.
+
+**Inputs:** the `so/` file and pages by path; a palette range by `{offset, size}`; for `code`, the header range
+(`{offset 0, size 512}`) with `ftc/arm9.bin`, and `ftc/arm9_overlay_table.bin` with `ftc/overlay9_<n>` per overlay.
+These `ftc/` names (DSVEdit's) are files `hodlib/dumps.NdsRom` serves from the header, the overlay table and the
+FAT; a real file of the same name wins.
+
+**`tools/ds_sprite_info.py` (the author's side):** reads the author's own ROM; `--player <name>` follows the player
+table (DSVEdit's USA addresses) to the sprite, the GFX list's pages (wrapper -> asset list -> file) and the palette
+list, finds which code holds each address (the arm9 and the overlays the game keeps loaded), prints the source and the
+resources files with sha256, lists an animation (`--anim`), draws its frames (`--png`) and writes a hodmod fragment
+(`--recipe`, `--name` up to 5 characters: `c_<name>.col` must fit the template's 11-character palette slot). PoR and
+OoE players name their files by asset index (+0x12 sprite) when the sprite pointer is a buffer filled at run time. On
+DoS, a sprite pointer that is neither an asset nor in the code stops with the entry's file-name field shown: name the
+sprite with `--sprite`.
+
+**Checked** (`tools/hodlib/test_ds_sprite.py`): synthetic (file, RAM and pointer sprites give the same frames; 128
+and 256 pages; refusals) and on OoE's ROM: `so/p_rbc05`/`p_rbc09` read as `ooe-sprite` does, `arma_custos.json` with a
+`ds-sprite` source makes the same files byte for byte, every `so/` file parses, the common sprite in the arm9 (RAM)
+draws its candle and money bag in the right colours, and the helper's Shanoa fragment parses as a hodmod and runs.
+**Not checked:** no DoS or PoR ROM was on this PC (2026-12-04). Their asset-list, overlay and player-table addresses
+are DSVEdit's; whether DoS's player sprites are files or RAM, Soma's page files, the Hippogryph jump's animation
+number and the DoS/PoR `.sdat` paths are unknown until someone runs the helper on those ROMs. No game check was run.

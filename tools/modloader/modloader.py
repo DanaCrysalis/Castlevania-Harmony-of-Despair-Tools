@@ -46,6 +46,7 @@ from hodlib.stage import StageDef  # noqa: E402
 from hodlib import survivalarena  # noqa: E402
 from hodlib import kinds  # noqa: E402  (engine kinds: spec v0.28)
 from hodlib import bossrules  # noqa: E402  (the boss_rules kind's rows from the installed chapters)
+from hodlib import enemypaths  # noqa: E402  (the enemy_paths kind's patrol paths from the installed chapters)
 from hodlib import savebackups  # noqa: E402  (save backups before every start; Play's put-back of the save)
 from modloader import hodmods, modlist, readiness  # noqa: E402  (game mods, .hodmod; mod lists, .hodlist; who can't
 #                                                                 use a list's game mods)
@@ -720,7 +721,9 @@ def _kinds_tables(cfg, plan, pkgs, ready):
                     raise kinds.KindsError("%s: gimmick tag %s %s: prompt_text 0x%08X is not in the game's text" % (
                         title, t["gimmick"], t["tag"], t["prompt_text"]))
         merged = kinds.merge(plan["mods"])
-        chapters, boss_rows = [], {}
+        chapters, boss_rows, path_data, path_title, path_first = [], {}, {}, {}, []
+        # (gate 2 of enemy_paths, ENEMY_PATROL_PATHS.md 4.1: never a stage an official package has)
+        official = {s.get("stage") for p in pkgs if p["kind"] == "official" for s in p.get("stages") or []}
         for p in pkgs:
             if p["kind"] in ("official", "music", "hodmod"):
                 continue
@@ -738,6 +741,17 @@ def _kinds_tables(cfg, plan, pkgs, ready):
             rows = bossrules.clean_rows(info.get("boss_rules")) or (bossrules.project_rows(info) if p["kind"] == "editor" else [])
             for s in chapters[-1]["stages"] if rows else []:
                 boss_rows[s] = rows
+            # (patrol paths: a chapter's manifest data, or the editor's level's paths)
+            pdata = enemypaths.clean_data(info.get("enemy_paths")) or (
+                enemypaths.project_data(info) if p["kind"] == "editor" else None)
+            play = p["kind"] == "editor" and p.get("folder") and (
+                info.get("id") or (_load_abs(os.path.join(p["folder"], "editor_project.json")) or {}).get("id")
+            ) == chapterpack.EDITOR_TEST_ID   # (the editor's Play copy: its paths go in first)
+            for s in chapters[-1]["stages"] if pdata else []:
+                if s not in official:
+                    path_data[s], path_title[s] = pdata, title
+                    if play:
+                        path_first.append(s)
         tables = kinds.stage_tables(chapters, merged)
         plan["texts"] = kinds.files_text(merged, tables)
     except kinds.KindsError as e:
@@ -751,9 +765,22 @@ def _kinds_tables(cfg, plan, pkgs, ready):
         raise chapterpack.PackError("the game was not started: a chapter of this start uses collision shapes made by a "
                                     "cell_height function from %s, which this tools' HoD proxy (dxgi.dll) can't run: "
                                     "update the HoD proxy" % titles)
+    if plan["texts"].get(kinds.FILES["collision_shapes"], "").startswith("kinds 4") and not ready("kinds4"):
+        raise chapterpack.PackError("the game was not started: a chapter of this start uses one-way walls, ceilings, floors or player-only stairs "
+                                    "from %s, which this tools' HoD proxy (dxgi.dll) can't run: update the HoD proxy"
+                                    % titles)
+    # (a "switched" mirror tag, ENEMY_GATES.md: gimmick_tags.txt "kinds 2")
+    if plan["texts"].get(kinds.FILES["gimmick_tags"], "").startswith("kinds 2") and not ready("gates"):
+        raise chapterpack.PackError("the game was not started: %s use%s warp mirrors that turn on with a switch, which "
+                                    "this tools' HoD proxy (dxgi.dll) can't run: update the HoD proxy" % (
+                                        titles, "s" if len(plan["mods"]) == 1 else ""))
     # (boss rules: Target tags and required enemies by placement, from the installed chapters; the proxy's boss-rules
-    # row, hodlib/bossrules.py, MULTI_BOSS.md §5)
+    # row, hodlib/bossrules.py, MULTI_BOSS.md §5; enemy-switch groups: gate rows, "kinds 2", ENEMY_GATES.md)
     br = bossrules.text(boss_rows)
+    if br.startswith("kinds 2") and not ready("gates"):
+        raise chapterpack.PackError("the game was not started: a chapter of this start has enemy switches that wait for "
+                                    "a group of enemies, which this tools' HoD proxy (dxgi.dll) can't run: update the "
+                                    "HoD proxy")
     if br:
         if not ready(bossrules.HUB_ID):
             raise chapterpack.PackError("the game was not started: a chapter of this start has boss tags or enemies that "
@@ -762,6 +789,21 @@ def _kinds_tables(cfg, plan, pkgs, ready):
         plan["texts"][bossrules.FILE] = br
         plan["feats"][bossrules.HUB_ID] = hodmod.HUB_VAR
         plan["summary"].append("boss_rules.txt: %d rows" % (br.count("\n") - 1))
+    # (patrol paths of placed enemies: the proxy's enemy-paths row, hodlib/enemypaths.py, ENEMY_PATROL_PATHS.md)
+    ep_dropped = []
+    ep = enemypaths.text(path_data, first=path_first, dropped=ep_dropped)
+    if ep_dropped:   # (the proxy's tables are full: those chapters' enemies stand as the game places them)
+        plan.setdefault("notes", []).append(
+            "Patrol paths left out this start (more than %d paths or %d enemies on paths in all installed chapters): "
+            "the enemies of %s stand as the game places them; uninstall chapters you don't play to make room" % (
+                enemypaths.MAX_PATHS, enemypaths.MAX_ROWS, ", ".join(sorted({path_title[s] for s in ep_dropped}))))
+    if ep:
+        if not ready(enemypaths.HUB_ID):
+            raise chapterpack.PackError("the game was not started: a chapter of this start has enemies on patrol paths, "
+                                        "which this tools' HoD proxy (dxgi.dll) can't run: update the HoD proxy")
+        plan["texts"][enemypaths.FILE] = ep
+        plan["feats"][enemypaths.HUB_ID] = hodmod.HUB_VAR
+        plan["summary"].append("enemy_paths.txt: %d placements" % sum(1 for ln in ep.splitlines() if ln.startswith("path")))
     for key, fid in kinds.HUB_IDS.items():
         if merged[key]:
             if not ready(fid):
@@ -2509,6 +2551,9 @@ def _repack(p, header, out):
         # (its boss rules, kept from its install: Target tags and enemies that must be beaten, hodlib/bossrules.py)
         **({"boss_rules": chapterpack.bossrules_rows(info.get("boss_rules"))}
            if chapterpack.bossrules_rows(info.get("boss_rules")) else {}),
+        # (its patrol paths, kept from its install: the enemy_paths kind, hodlib/enemypaths.py)
+        **({"enemy_paths": enemypaths.clean_data(info.get("enemy_paths"))}
+           if enemypaths.clean_data(info.get("enemy_paths")) else {}),
         # (a busy level's object memory, MiB, kept from its install: Bigger sound and object memory at least that size)
         **({"needs_object_heap_mib": info["needs_object_heap_mib"]}
            if chapterpack.objheap.need_of(info.get("needs_object_heap_mib")) else {}),

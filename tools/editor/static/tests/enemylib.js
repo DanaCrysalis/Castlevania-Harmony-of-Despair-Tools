@@ -11,7 +11,7 @@
   const sleep = async (ms) => { await new Promise((r) => setTimeout(r, ms)); if (S.project) drawNow(); };
   const open = async (name) => {
     S.dirty = false; S.edits = 0;
-    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = name; await openNamed(name);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
     await sleep(300);
   };

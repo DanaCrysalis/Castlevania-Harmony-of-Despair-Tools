@@ -273,7 +273,7 @@
       const sel = $id('sel-project');
       if (![...sel.options].some((o) => o.value === 'zz_test_m4_ui')) ok('(projects/zz_test_m4_ui.json is not listed: level steps skipped)', true);
       else {
-        sel.value = 'zz_test_m4_ui'; sel.dispatchEvent(new Event('change'));
+        sel.value = 'zz_test_m4_ui'; await openNamed('zz_test_m4_ui');   // (awaited: the page may have opened it already)
         for (let k = 0; k < 100 && !(S.project && S.project.name === 'zz_test_m4_ui' && S.savedAs === 'zz_test_m4_ui'); k++) await sleepTop(100);
         await sleepTop(500);
         const c = ceList()[0];
@@ -295,7 +295,7 @@
           n.ai && n.ai.script === sp.ai.script && n.library.id === sp.id && n.gravity === undefined, n);
         $id('dlg-enemies').close();
         S.dirty = false; S.edits = 0;
-        sel.value = 'zz_test_m4_ui'; sel.dispatchEvent(new Event('change'));   // (reloaded from disk: nothing saved)
+        sel.value = 'zz_test_m4_ui'; await openNamed('zz_test_m4_ui');   // (reloaded from disk: nothing saved)
         await sleepTop(800);
       }
     }

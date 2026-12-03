@@ -35,11 +35,54 @@ PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 if not os.path.isfile(PY):
     PY = sys.executable
 
+SERVER_LOG = os.path.join(ROOT, "work", "suite_server.log")   # the editor server's output during the last run
 PAGES = {"musictab": "/music", "hodmods": "/hodmods?mod=collision-shapes"}
 # suites that don't open suite_ch1 but still read the player's game files
 NEEDS_GAME = {"enemylib", "customenemies", "catacombs", "clonekit", "previewgame"}
 SKIP_ALWAYS = {"testlevel": "helper: makes projects/suite_ch1.json; every level suite runs it first",
                "charviewer": "a Mod Loader page: py:test_charviewer_page runs it"}
+
+
+# Runs first in every page the runner opens: notes script errors, unhandled rejections, console errors and warnings,
+# fetches still waiting and slow ones, so a page that never gets ready can say why (Browser.diagnose).
+PROBE = r"""(() => {
+  if (window.__suiteDiag) return;
+  const d = window.__suiteDiag = { t0: Date.now(), notes: [], pending: {}, n: 0 };
+  const note = (s) => {
+    try { if (d.notes.length < 40) d.notes.push(((Date.now() - d.t0) / 1000).toFixed(1) + 's ' + String(s).slice(0, 300)); } catch (e) { /* unprintable */ }
+  };
+  addEventListener('error', (e) => note('error: ' + (e.message || (e.target && (e.target.src || e.target.href)) || e.type)), true);
+  addEventListener('unhandledrejection', (e) => note('rejection: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason)));
+  for (const k of ['error', 'warn']) {
+    const o = console[k];
+    console[k] = function (...a) {
+      try { note(k + ': ' + a.map((x) => (x && x.stack) || String(x)).join(' ')); } catch (e) { /* unprintable */ }
+      return o.apply(this, a);
+    };
+  }
+  const of = window.fetch;
+  window.fetch = function (u) {
+    const id = ++d.n, url = String((u && u.url) || u).slice(0, 200), t = Date.now();
+    d.pending[id] = url;
+    const done = () => { delete d.pending[id]; if (Date.now() - t > 3000) note('slow fetch ' + (Date.now() - t) + 'ms ' + url); };
+    const p = of.apply(this, arguments);
+    p.then(done, (e) => { done(); note('fetch failed ' + url + ': ' + e); });
+    return p;
+  };
+})();"""
+# CDP events kept for that: the renderer crashing, the debugger losing the page, a native alert/confirm blocking it
+WATCH = {"Inspector.targetCrashed", "Inspector.detached", "Page.javascriptDialogOpening", "Network.loadingFailed"}
+DIAG = r"""(() => {
+  const d = window.__suiteDiag || {}, st = document.getElementById('status');
+  let last = null; try { last = localStorage.getItem('hod-last-project'); } catch (e) { /* */ }
+  return JSON.stringify({
+    url: location.href, readyState: document.readyState, since_start_s: d.t0 ? (Date.now() - d.t0) / 1000 : null,
+    S: typeof S === 'undefined' ? 'undefined' : { ready: !!S.ready, index: !!S.index, project: S.project ? S.project.name : null },
+    status: st ? st.textContent : null, last_project: last,
+    open_dialogs: [...document.querySelectorAll('dialog[open]')].map((x) => x.id),
+    pending_fetches: Object.values(d.pending || {}), notes: d.notes || 'no probe',
+  });
+})()"""
 
 
 def free_port():
@@ -105,6 +148,9 @@ class Browser:
         self.edge = None
         self.ws = None
         self.profile = None
+        self.events, self.urls = [], {}
+        self.t_load = time.time()
+        self.base = ""
 
     def start(self):
         self.close()
@@ -128,7 +174,24 @@ class Browser:
         if not t:
             raise RuntimeError("Edge did not start")
         self.ws = WS(t["webSocketDebuggerUrl"])
+        self.events = []
+        recv = self.ws.recv
+
+        def watch():   # (WS.call skips events: keep the ones that explain a page that never gets ready)
+            m = recv()
+            meth, par = m.get("method"), m.get("params") or {}
+            if meth == "Network.requestWillBeSent" and len(self.urls) < 5000:
+                self.urls[par.get("requestId")] = (par.get("request") or {}).get("url", "")[:200]
+            elif meth in WATCH and len(self.events) < 20 and not par.get("canceled"):
+                if meth == "Network.loadingFailed":
+                    par = {"url": self.urls.get(par.get("requestId"), "?")[-120:], "error": par.get("errorText")}
+                self.events.append("%.1fs %s %s" % (time.time() - self.t_load, meth, json.dumps(par)[:200]))
+            return m
+        self.ws.recv = watch
         self.ws.call("Page.enable")
+        self.ws.call("Inspector.enable")
+        self.ws.call("Network.enable")
+        self.ws.call("Page.addScriptToEvaluateOnNewDocument", source=PROBE)
 
     def close(self):
         if self.ws:
@@ -148,19 +211,57 @@ class Browser:
         return self.ws.call("Runtime.evaluate", expression=expr, awaitPromise=True, returnByValue=True)
 
     def load(self, url, editor):
+        self.base = "/".join(url.split("/", 3)[:3])
+        self.events, self.urls, self.t_load = [], {}, time.time()
         self.ws.s.settimeout(60)
         self.ws.call("Page.navigate", url=url)
         ready = ("typeof S !== 'undefined' && !!S.ready" if editor else
                  "typeof openMod === 'function' && document.querySelectorAll('#hv-tree .row').length > 0" if "/hodmods" in url
                  else "document.readyState === 'complete'")
+        last = ""
         for _ in range(300):
             time.sleep(0.2)
             try:
                 if self.ev(ready, 30).get("result", {}).get("value"):
                     return
-            except Exception:  # noqa: BLE001
-                pass
-        raise RuntimeError("page did not load: " + url)
+            except Exception as e:  # noqa: BLE001
+                last = "%s: %s" % (type(e).__name__, str(e)[:200])
+        raise PageNotReady("page did not load: " + url, self.diagnose(last))
+
+    def diagnose(self, last):
+        """What the page looked like when it didn't get ready in time (the next occurrence explains itself): lines."""
+        out = ["DIAG last ready-check error: " + (last or "none (the check ran and said not ready)")]
+        out += ["DIAG event " + e for e in self.events[:6]]
+        try:
+            r = json.loads(self.ev(DIAG, 10).get("result", {}).get("value") or "{}")
+            notes = r.pop("notes", [])
+            out.append("DIAG page: " + json.dumps({k: r[k] for k in ("url", "readyState", "since_start_s", "S", "last_project") if k in r}))
+            out.append("DIAG status: %r  open dialogs: %s" % (r.get("status"), r.get("open_dialogs")))
+            out.append("DIAG pending fetches: %s" % (r.get("pending_fetches"),))
+            out += ["DIAG note " + str(x) for x in (notes if isinstance(notes, list) else [notes])][:12]
+        except socket.timeout:
+            out.append("page: no answer in 10 s (a native alert/confirm open, or the page hung)")
+        except Exception as e:  # noqa: BLE001
+            out.append("DIAG page: %s: %s" % (type(e).__name__, str(e)[:300]))
+        try:   # (the server itself: does it still answer?)
+            t = time.time()
+            urllib.request.urlopen(self.base + "/api/projects", timeout=10).read()
+            out.append("DIAG server: /api/projects answered in %.1fs" % (time.time() - t))
+        except Exception as e:  # noqa: BLE001
+            out.append("DIAG server: /api/projects failed: %s: %s" % (type(e).__name__, str(e)[:200]))
+        try:   # (an exception in a request handler: socketserver prints it and drops the connection)
+            with open(SERVER_LOG, encoding="utf-8", errors="replace") as f:
+                errs = [l.rstrip() for l in f if re.search(r"Traceback|Error|Exception|^-{20}", l)]
+            out += ["DIAG server log: " + l[:250] for l in errs[-6:]] or ["DIAG server log: no errors in " + SERVER_LOG]
+        except OSError:
+            pass
+        return out
+
+
+class PageNotReady(RuntimeError):
+    def __init__(self, msg, lines):
+        super().__init__(msg)
+        self.lines = lines
 
 
 def remove_created(val):
@@ -280,8 +381,10 @@ def main():
             else:
                 todo.append(n)
         if todo or pys:
-            server = subprocess.Popen([PY, "-I", os.path.join(HERE, "editor", "server.py"), "--port", str(ep)], cwd=ROOT,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.makedirs(os.path.dirname(SERVER_LOG), exist_ok=True)
+            with open(SERVER_LOG, "w", encoding="utf-8") as log:   # (its errors: Browser.diagnose quotes them)
+                server = subprocess.Popen([PY, "-I", os.path.join(HERE, "editor", "server.py"), "--port", str(ep)], cwd=ROOT,
+                                          stdout=log, stderr=subprocess.STDOUT)
             if not wait_for("http://127.0.0.1:%d/" % ep):
                 print("the editor server did not start")
                 return 1
@@ -299,14 +402,14 @@ def main():
                 except Exception:  # noqa: BLE001
                     pass
             except Exception as e:  # noqa: BLE001
-                st, summ, lines = "ERROR", "%s: %s" % (type(e).__name__, str(e)[:300]), []
+                st, summ, lines = "ERROR", "%s: %s" % (type(e).__name__, str(e)[:300]), getattr(e, "lines", [])
                 try:
                     br.start()
                 except Exception:  # noqa: BLE001
                     pass
             results.append((n, st, summ, lines))
             print("%-8s %-22s %s  (%.0fs)" % (st, n, summ, time.time() - t), flush=True)
-            for l in lines[:8]:
+            for l in lines[:20 if st == "ERROR" else 8]:
                 print("           " + l[:300], flush=True)
         for label, _ in pys:
             t = time.time()

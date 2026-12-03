@@ -227,6 +227,10 @@ CAPABILITIES = {
                    "allows it, without them) and your own game files, on your machine (the mod holds none of them)",
     "cotm-convert": "makes the mod's sprites, sounds and data from your own Circle of the Moon ROM and your own game "
                     "files, on your machine (the mod holds none of them)",
+    "dos-convert": "makes the mod's sprites and sounds from files taken from your own Dawn of Sorrow ROM and your own "
+                   "game files, on your machine (the mod holds none of them)",
+    "por-convert": "makes the mod's sprites and sounds from files taken from your own Portrait of Ruin ROM and your "
+                   "own game files, on your machine (the mod holds none of them)",
     "pc98-convert": "makes the mod's sprites and sounds from files taken from your own Rusty (PC-98) hard-disk image "
                     "and your own game files, on your machine (the mod holds none of them)",
     "nathan-dss": "Nathan's Dual Set-up System (his cards' attacks, summons and menus), run by the HoD proxy next to "
@@ -255,15 +259,16 @@ CAPABILITIES = {
 FEATURES = {"collision-shapes": "HOD_COLLSHAPES", "nathan-dss": "HOD_FEATURES",
             "card-icon": "HOD_FEATURES", "hidden-warp": "HOD_FEATURES", "behaviour": "HOD_BEHAVIOUR",
             "kinds": "HOD_KINDS", "gimmick-tags": "HOD_FEATURES", "menu-icons": "HOD_FEATURES",
-            "boss-rules": "HOD_FEATURES"}
+            "boss-rules": "HOD_FEATURES", "enemy-paths": "HOD_FEATURES"}
 # (boss-rules: the engine kind boss_rules, hodlib/bossrules.py: named by the loader when an installed chapter has boss
-# tags or required enemies; its rows come from the chapters, not from a mod)
+# tags or required enemies; its rows come from the chapters, not from a mod; enemy-paths the same for the engine kind
+# enemy_paths, hodlib/enemypaths.py: patrol paths of placed enemies)
 # (kinds, gimmick-tags, menu-icons: engine kinds, spec v0.28, hodlib/kinds.py. "kinds" is added for a behaviour block
 # with collision_shapes / gimmick_tags / menu_icons (HOD_KINDS=1 only keeps the proxy next to the game; it reads
 # HOD_FEATURE_DATA\kinds\ whatever the variable); the hub rows gimmick-tags / menu-icons are named by the loader when
 # the start's merged table has rows. No .hodmod names any of them. collision-shapes / hidden-warp stay for the legacy
 # path only: a manifest naming them runs as kinds on a proxy with kinds.PROXY_MARK, for one release.)
-ENGINE_FEATURES = frozenset({"behaviour", "kinds", "gimmick-tags", "menu-icons", "boss-rules"})
+ENGINE_FEATURES = frozenset({"behaviour", "kinds", "gimmick-tags", "menu-icons", "boss-rules", "enemy-paths"})
 KINDS_VAR = "HOD_KINDS"
 # Features a mod still runs without (a HoD proxy that lacks one, e.g. a proxy older than the mod): the mod's other
 # features run; a chapter that needs the missing one names it (needs_hodmods) and its start is refused as before.

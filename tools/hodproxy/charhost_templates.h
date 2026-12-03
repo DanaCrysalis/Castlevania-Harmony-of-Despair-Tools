@@ -406,7 +406,8 @@ static const Template kTemplates[] = {
    268, 43, kFreeMotions_simon, // motions: count, free ids (named motions take them in order)
    276, 0x11378, {0x19DA0, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1BEF8, 29, 0x4107D1D42FF3F48FULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   10, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"soma", "host:soma", 0x2E50, 288,
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -422,7 +423,8 @@ static const Template kTemplates[] = {
    268, 45, kFreeMotions_soma, // motions: count, free ids (named motions take them in order)
    276, 0x11490, {0x1B468, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x0, 0, 0x0000000000000000ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   1, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"maria", "host:maria", 0x2CA8, 288,
    14, {37, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -438,7 +440,8 @@ static const Template kTemplates[] = {
    268, 38, kFreeMotions_maria, // motions: count, free ids (named motions take them in order)
    276, 0x114A0, {0x15500, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x0, 0, 0x0000000000000000ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   9, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"charlotte", "host:charlotte", 0x2EA0, 288,
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -454,7 +457,8 @@ static const Template kTemplates[] = {
    268, 64, kFreeMotions_charlotte, // motions: count, free ids (named motions take them in order)
    276, 0x114C0, {0x154D8, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1A120, 31, 0xE014A0E1354FDDAAULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   7, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"shanoa", "host:shanoa", 0x2D50, 288,
    14, {39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    14, {39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -470,7 +474,8 @@ static const Template kTemplates[] = {
    268, 50, kFreeMotions_shanoa, // motions: count, free ids (named motions take them in order)
    276, 0x11368, {0x1CC48, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x19E88, 31, 0x908C24228FB37681ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x1CC48, 2, 0x70C5385F517C34D3ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x1CC48, 2, 0x70C5385F517C34D3ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   6, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"julius", "host:julius", 0x2E40, 288,
    11, {42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    11, {42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -486,7 +491,8 @@ static const Template kTemplates[] = {
    268, 45, kFreeMotions_julius, // motions: count, free ids (named motions take them in order)
    276, 0x116A8, {0x1AE90, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1DDE8, 29, 0xE9D5DE9B576E15AAULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   4, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"jonathan", "host:jonathan", 0x2E18, 288,
    9, {44, 45, 46, 47, 48, 49, 50, 51, 52},
    9, {44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -502,7 +508,8 @@ static const Template kTemplates[] = {
    268, 29, kFreeMotions_jonathan, // motions: count, free ids (named motions take them in order)
    276, 0x11710, {0x16A88, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1B468, 29, 0xA2DA5960CB041E06ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   3, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"richter", "host:richter", 0x2DA8, 288,
    10, {43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    10, {43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -518,7 +525,8 @@ static const Template kTemplates[] = {
    268, 32, kFreeMotions_richter, // motions: count, free ids (named motions take them in order)
    276, 0x11680, {0x16E38, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1B130, 31, 0x38C677216E5B22F7ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   5, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"alucard", "host:alucard", 0x2DA0, 288,
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    13, {40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -534,7 +542,8 @@ static const Template kTemplates[] = {
    268, 43, kFreeMotions_alucard, // motions: count, free ids (named motions take them in order)
    276, 0x114E8, {0x18A50, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1BD18, 31, 0xF35D11B24AD4467AULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   2, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"axearmor", "host:axearmor", 0x26C0, 288,
    16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    15, {38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -550,7 +559,8 @@ static const Template kTemplates[] = {
    268, 56, kFreeMotions_axearmor, // motions: count, free ids (named motions take them in order)
    276, 0x19BF0, {0x19BF0, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1BDD0, 31, 0xB9A662AD2F63367DULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   16, 6, {0x8244A8B4, 0x8244A024, 0x8246295C, 0x82462F98, 0x82463748, 0x8246FBB0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"fuma", "host:fuma", 0x2890, 288,
    16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -566,7 +576,8 @@ static const Template kTemplates[] = {
    268, 54, kFreeMotions_fuma, // motions: count, free ids (named motions take them in order)
    276, 0x11328, {0x19DA8, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1BEF8, 29, 0xF1925B906B3DDE53ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   11, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
   {"yoko", "host:yoko", 0x2CB0, 288,
    16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52},
    16, {37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52}, // slots made by the engine (no native object)
@@ -582,7 +593,8 @@ static const Template kTemplates[] = {
    268, 25, kFreeMotions_yoko, // motions: count, free ids (named motions take them in order)
    276, 0x11250, {0x1CC28, 2, 0x70C5385F517C34D3ULL}, // voice_cue: ctrl vtable entry, stock rva, the silent answer
    {0x1BFA8, 31, 0x5490C55C86F2A7A4ULL}, // startmotion: an attack state's vt[5] (0: none)
-   {0x0, 0, 0x0000000000000000ULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   {0x0, 0, 0x0000000000000000ULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)
+   8, 0, {0}}, // base_id_sites: the module's id, answered at these exe return addresses
 };
 static const int kNumTemplates = 12;
 // The TU2 starts of a base player's state-object constructor and TryHurt in the modules the title update

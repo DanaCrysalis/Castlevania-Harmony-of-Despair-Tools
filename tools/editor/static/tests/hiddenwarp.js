@@ -11,7 +11,7 @@
   const sleep = async (ms) => { await new Promise((r) => setTimeout(r, ms)); if (S.project) drawNow(); };
   const open = async (name) => {
     S.dirty = false; S.edits = 0;
-    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = name; await openNamed(name);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
     await sleep(300);
   };
@@ -33,8 +33,8 @@
     ok('the setting is called Behaviour', labels.includes('Behaviour') && !labels.includes('Hidden'), labels);
     const sel = () => $('p-gfields').querySelector('select[data-w="3"]');
     const opts = [...sel().options].map((x) => [Number(x.value) >>> 0, x.textContent]);
-    ok('four behaviours: normal, hidden, automatic, door',
-       JSON.stringify(opts.map((x) => x[0]).sort()) === JSON.stringify([0, 0x48494445, 0x4155544F, 0x444F4F52].sort()), opts);
+    ok('five behaviours: normal, hidden, automatic, door, switched on',
+       JSON.stringify(opts.map((x) => x[0]).sort()) === JSON.stringify([0, 0x48494445, 0x4155544F, 0x444F4F52, 0x53574F4E].sort()), opts);
     ok('a 3-word mirror is normal (not marked)', !warpHidden(o) && Number(sel().value) === 0);
     const want = [[0x48494445, 'hidden mirror'], [0x4155544F, 'auto warp'], [0x444F4F52, 'Enter door'], [0, undefined]];
     for (const [w, label] of want) {

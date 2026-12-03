@@ -364,6 +364,11 @@ struct Services {
   // own_sound: the copy's own sound n (its "sound" line: its bank VX_ENEMY_<tag>, loaded once a stage from its package,
   // cue VX_<tag>_S<nn>) played at (x, y) by name, sub_82239218; false: nothing played (no line, no bank, n past its count)
   bool (*own_sound)(void* ctx, uint8_t* base, uint32_t obj, int n, double x, double y) = nullptr;
+  // the placement's patrol path (the proxy's enemy paths, enemypaths.h; null: none in this game): path_step one frame
+  // along it, its velocity (px/s; speed 0: the path's own) in vx / vy: 1 moving, 0 waiting at a point, 2 a "once" path
+  // ended, -1 no path; path_has 1 when the placement has a path (`move path` and has_path, format 2's EXT 44 / 9)
+  int (*path_step)(uint8_t* base, uint32_t obj, double speed, bool fly, double* vx, double* vy) = nullptr;
+  int (*path_has)(uint8_t* base, uint32_t obj) = nullptr;
 };
 // how a class's own check (Services::own_check) reads its side and answers: fm68's from vx's sign (> 0.0 right),
 // answering 1 for a wall or a ledge (it turns); the axe knight's from +0xF3C0's (< 0.0 left), answering 1 when it can
@@ -487,7 +492,8 @@ inline double clampv(double v) { return std::isfinite(v) ? (v > kMaxSpeed ? kMax
 struct Enemy {
   hodai::State vm;
   double home_x = 0, home_y = 0, leash = 0, time_in_state = 0;
-  int move = -1;                 // enemyai.MOVES; -1: the AI never moved it (its own think keeps moving it)
+  int move = -1;                 // enemyai.MOVES (8: velocity, 9: its patrol path); -1: the AI never moved it (its
+                                 // own think keeps moving it)
   double speed = 0;
   int gravity = -1, walls = -1;  // -1: as the class set them
   int last_dir = 0;              // the side the object was going to (vx's sign) with its collision on when this frame's
@@ -2044,6 +2050,12 @@ struct ExeHost : hodai::Host, hodgame::Query {
         if (sv.sight && !sv.sight(ctx, base, x(), y(), ldf(base, obj + kTgtX), ldf(base, obj + kTgtY), &clear)) return 1;
         return clear ? 1 : 0;
       }
+      case 9:   // has_path: 1 when its placement has a patrol path (the proxy's enemy paths)
+        return sv.path_has && sv.path_has(base, obj) > 0 ? 1 : 0;
+      case 44:   // `move path [SPEED]`: a movement setting (move 9), along its placement's patrol path (0: the path's speed)
+        e.move = 9;
+        e.speed = std::isfinite(a0) ? std::fabs(a0) : 0;   // (its sign ignored, as every move speed)
+        return 0;
       case 32:   // velocity: a movement setting (move 8)
         e.move = 8;
         e.vel_x = std::isfinite(a0) ? a0 : 0;
@@ -2152,7 +2164,7 @@ struct ExeHost : hodai::Host, hodgame::Query {
     bool fall = ci.collides && e.walls == 0 && (e.gravity == 1 || (e.gravity < 0 && base[obj + kGravityOn]));
     if (!fall || jumped > 0) e.fall_t = 0;
     // (mode 1's held side: keep_hold, right after the class's own think; a move that faces by itself ends it here too)
-    if (e.hold && (e.move == 1 || e.move == 2 || e.move == 4 || e.move == 5 || e.move == 6)) e.hold = 0;
+    if (e.hold && (e.move == 1 || e.move == 2 || e.move == 4 || e.move == 5 || e.move == 6 || e.move == 9)) e.hold = 0;
     // (an attack own under way, atk_holds: the AI's move waits. Mode 2: it stands while it attacks (a flyer hovers);
     // mode 1: its own think moves it through its attack. The engine's own gravity while walls are off goes on)
     // (mode 1 with AttackOwn::still: it stands, vx 0 and vy 0 while its gravity is off; otherwise its own think's
@@ -2222,6 +2234,21 @@ struct ExeHost : hodai::Host, hodgame::Query {
       case 6: if (t) toward(tx, ty, fly); else { vx = 0; if (fly) vy = 0; } break;
       case 7: vx = 0; vy = 0; break;
       case 8: vx = e.vel_x * 60; vy = e.vel_y * 60; break;   // (velocity VX, VY: px a frame; it does not turn it)
+      case 9: {   // its patrol path: the proxy's step toward the path's point (pausing there), at most the step cap
+        double pvx = 0, pvy = 0;
+        int k = sv.path_step ? sv.path_step(base, obj, e.speed > 0 ? s : 0, fly, &pvx, &pvy) : -1;
+        if (k != 1 || !std::isfinite(pvx) || !std::isfinite(pvy)) pvx = pvy = 0;
+        double m = std::hypot(pvx, fly ? pvy : 0), lim = cap * 60;
+        if (m > lim) pvx *= lim / m, pvy *= lim / m;
+        vx = pvx;
+        if (fly) vy = pvy;
+        if (std::fabs(pvx) > 1) {
+          int side = pvx > 0 ? 1 : -1;
+          if (own_block(side, x() + side * 16)) vx = 0;
+          else set_facing(side);
+        }
+        break;
+      }
     }
     if (e.leash > 0) {
       double nx = x() + vx * dt;

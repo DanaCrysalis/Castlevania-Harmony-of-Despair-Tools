@@ -44,6 +44,12 @@
 #include "modlines.h"               // (modules.txt rules across lines: the shot-module pool, names, slots)
 #include "collshapes.h"             // (the game mod Extended collision: half and quarter blocks)
 #include "hubmasks.h"               // (AOB-style fingerprints of the checked game functions, 0.5.1)
+// (enemy patrol paths, enemypaths.h: set once its file loads with rows; an AI's `move path` (hodai_exe.h move 9, through
+// bcx_services) and the behaviour API's hod.enemy_path ask them. path_step: one frame along the path of a recorded
+// object, its velocity (px/s) in vx / vy: 1 moving, 0 waiting at a point, 2 a "once" path ended, -1 no path)
+static int (*g_ep_path_step)(uint8_t* b, uint32_t obj, double speed, bool fly, double* vx, double* vy) = nullptr;
+static int (*g_ep_path_has)(uint8_t* b, uint32_t obj) = nullptr;
+#define BH_ENEMY_PATH_STEP g_ep_path_step   // (hod.enemy_path asks it: bh_game_api.h)
 #ifdef HOD_FEATURE_BEHAVIOUR
 #include "behaviour/bh_engine.h"    // (the behaviour engine: Lua + WebAssembly mods; runs only with HOD_BEHAVIOUR set)
 #endif
@@ -2764,6 +2770,8 @@ static hodexe::Services bcx_services() {
   if (g_bcx.face_ok && g_bcx.flip_ok) s.face_to = g_bcx.face_to;   // (it flips through vt+0x70 itself)
   if (g_bcx.shots_ok) s.shoot = bcx_shoot;
   s.say = bcx_say;
+  s.path_step = g_ep_path_step;   // (enemy patrol paths: `move path`, null without a path file)
+  s.path_has = g_ep_path_has;
   if (g_bcx.show_ok) s.spr_show = g_bcx.spr_show;   // (else the zombie's body is not shown at a mode-2 start)
   // format 2 (else each does nothing / answers 0)
   if (g_bcx.sound_ok) s.sound = g_bcx.sound;
@@ -3428,6 +3436,9 @@ static void bcx_axe_paths(void* ctx, uint8_t* base, int c, uint32_t obj, const B
   if (!was_on) bcx_ok_drop();
 }
 
+// (enemy patrol paths, hub builds: enemypaths.h sets it while it has recorded objects; an "extend" AI's first move
+// hands its enemy back to that AI for good)
+static void (*g_ep_ai_moved)(uint32_t obj) = nullptr;
 static void bcx_think(int c, void* ctx, uint8_t* base) {
   uint32_t obj = (uint32_t)reg(ctx, 3);
   BcxEnemy* e = bcx_enemy(c, obj, base);
@@ -3480,6 +3491,7 @@ static void bcx_think(int c, void* ctx, uint8_t* base) {
   t_okc.on = true;   // (the region cache for this think's checks)
   hodexe::think(ctx, base, obj, dt, cf->mode, *cf->prg, e->ai, sv, bcx_info(c), own);
   t_okc.on = false;
+  if (g_ep_ai_moved && e->ai.move >= 0) g_ep_ai_moved(obj);
   bcx_ok_drop();
   uint8_t fpcache[4];
   memcpy(fpcache, (uint8_t*)ctx + 0x144, 4);
@@ -4182,6 +4194,7 @@ static const CsFunc kCsFuncs[8] = {
 static const char kKindsMark[] = "hodkinds 1";
 static const char kKindsMark2[] = "hodkinds 2";   // (v2 bodies, free heights: COLLISION_SHAPES.md §7; kinds.PROXY_MARK2)
 static const char kKindsMark3[] = "hodkinds 3";   // (pure: shapes, made by a cell_height function: kinds.PROXY_MARK3)
+static const char kKindsMark4[] = "hodkinds 4";   // (one-way walls and ceilings: ONE_WAY_COLLISION.md §2; kinds.PROXY_MARK4)
 static collshapes::Set g_kinds;   // (immutable once the ports are on; its tables live for the whole start)
 static int g_cs_mode;             // 0 off, 1 the legacy six, 2 the kind file
 static bool g_cs_on;   // (the collision ports' jumps are in: the hub ends those functions' chains in its ports)
@@ -4332,8 +4345,9 @@ static void collshapes_boot() {
   } else {
     int used = 0;
     for (const auto& st : g_kinds.stages) used += st->t.nshapes;
-    logf("kinds: collision_shapes on (%zu shapes, %zu stage tables, %d stage shapes; %s, %s, %s; each table at its "
-         "stage's start)", g_kinds.shapes.size(), g_kinds.stages.size(), used, kKindsMark, kKindsMark2, kKindsMark3);
+    logf("kinds: collision_shapes on (%zu shapes, %zu stage tables, %d stage shapes; %s, %s, %s, %s; each table at "
+         "its stage's start)", g_kinds.shapes.size(), g_kinds.stages.size(), used, kKindsMark, kKindsMark2, kKindsMark3,
+         kKindsMark4);
   }
   wchar_t tv[8];
   DWORD tn = GetEnvironmentVariableW(L"HOD_COLLSHAPES_TRACE", tv, 8);
@@ -4353,6 +4367,19 @@ static void collshapes_boot() {
 // ---------------------------------------------------------------------------------------------------- features hub
 // Game features as ordered hook chains on the game's functions (CVHDmods plan M4; hub builds: hub.h, features.h)
 #include "hub.h"
+// (enemy patrol paths, enemypaths.h: a base-game class's copied vtable, the Enemy Maker copies' with settings; 0: none)
+static uint32_t ep_copy_vtable(const char* cls) {
+  for (int c = 0; c < kNumBase; c++)
+    if (!strcmp(kBaseClasses[c].name, cls)) return g_bcx.copy[c];
+  return 0;
+}
+// (enemy patrol paths: an Enemy Maker copy's AI mode by its installed record name: 0 none, 1 beside its own AI
+// ("extend"), 2 instead of it ("replace"); -1 not a copy with settings)
+static int ep_copy_mode(const char* name) {
+  int i = bcx_cfg_of(name);
+  return i >= 0 ? g_bcx.cfg[i].mode : -1;
+}
+#define ENEMYPATHS_HOST 1
 #include "features.h"
 static hub::Fn cs_port_of(uint32_t guest) {   // (the Extended collision port running at that function, when it is on)
   if (!g_cs_on) return nullptr;
@@ -4385,7 +4412,22 @@ static const char kAllocThunkName[] = "?AllocateThunk@FunctionDispatcher@runtime
 #ifdef HOD_FEATURE_HUB
 // The hub's implied features: the collision guard when a game mod's module registered (its colliders need the lock),
 // "behaviour" when behaviour mods loaded (bh::boot runs first in install_hooks)
+// "oneway-walls" (features.h oneway_walk_check): the collision ports on and a one-way wall in the kind file
+static bool cs_oneway_walls() {
+  if (!g_cs_on || g_cs_mode != 2) return false;
+  for (const auto& s : g_kinds.shapes)
+    if (s.kind == collshapes::kWallLeft || s.kind == collshapes::kWallRight) return true;
+  return false;
+}
+static const char* hub_implied_base();
 static const char* hub_implied() {
+  static std::string s;
+  const char* base = hub_implied_base();
+  if (!cs_oneway_walls()) return base;
+  s = base ? std::string(base) + ",oneway-walls" : std::string("oneway-walls");
+  return s.c_str();
+}
+static const char* hub_implied_base() {
 #ifdef HOD_HIT_CENSUS
   // (the dev hit-flags census build: always on, so a runner's ordinary start records it; never in a release)
 #ifdef HOD_FEATURE_BEHAVIOUR

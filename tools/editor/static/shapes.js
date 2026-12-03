@@ -23,7 +23,18 @@ const SHAPE_LEGACY = [
 const SHAPE_LEGACY_ID = Object.fromEntries(SHAPE_LEGACY.map((e) => [e[0], e[1]]));
 const SHAPE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SHAPE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const SHAPE_KINDS = { solid: '#e05a40', platform: '#3a8bff', hazard: '#40e040', 'hazard-platform': '#b0e040' };
+const SHAPE_KINDS = { solid: '#e05a40', platform: '#3a8bff', hazard: '#40e040', 'hazard-platform': '#b0e040',
+  'oneway-wall-right': '#ff9a3c', 'oneway-wall-left': '#ff9a3c', 'oneway-ceiling': '#c070ff', 'player-only': '#ff4fd8',
+  'oneway-floor': '#20c8b0' };
+// One-way kinds (hodlib/kinds.py KINDS_ONEWAY, docs/research/ONE_WAY_COLLISION.md): the side that stops bodies, drawn
+// as a bar on the body's face: a wall that stops bodies going right faces left, and so on
+// (the one-way floor, ONE_WAY_COLLISION.md §7: its top face; you jump up through it and can't drop down through it)
+const SHAPE_ONEWAY_FACE = { 'oneway-wall-right': 'left', 'oneway-wall-left': 'right', 'oneway-ceiling': 'bottom', 'oneway-floor': 'top' };
+function shapeFaceBars(d) {   // [[x, y, w, h]] in px of the cell: the blocking face of each body rect, 3 px thick
+  const f = SHAPE_ONEWAY_FACE[d.kind];
+  return d.rects.map(([x, y, w, h]) => f === 'left' ? [x, y, Math.min(3, w), h] : f === 'right' ? [x + w - Math.min(3, w), y, Math.min(3, w), h]
+    : f === 'top' ? [x, y, w, Math.min(3, h)] : [x, y + h - Math.min(3, h), w, Math.min(3, h)]);
+}
 const SHAPE_MISSING = '#ff1744';
 const shapeKey = (mod, id) => `${mod}/${id}`;
 const shapeKeySplit = (k) => { const i = k.indexOf('/'); return [k.slice(0, i), k.slice(i + 1)]; };
@@ -85,10 +96,13 @@ function shapesSetCatalogue(list) {
       if (!s || !SHAPE_ID_RE.test(String(s.id || '')) || !SHAPE_KINDS[s.kind]) continue;
       // (pure: a cell_height function makes the body at the start, which the editor can't run: a hatched placeholder)
       const pure = typeof s.pure === 'string' && SHAPE_ID_RE.test(s.pure) ? s.pure : '';
-      const body = pure ? new Uint8Array(256).fill(1) : shapeBody(s);
+      // (player-only: no body, a stock one-way floor code the player reads and enemies don't; kinds.py KIND_PLAYER)
+      const alias = s.kind === 'player-only' && Number.isInteger(s.alias) && s.alias > 0 && s.alias < 256 && (s.alias & 3) === 1 ? s.alias : 0;
+      if (s.kind === 'player-only' && !alias) continue;
+      const body = pure || alias ? new Uint8Array(256).fill(1) : shapeBody(s);
       if (!body.some((v) => v)) continue;
       const nm = String(s.name || s.id).slice(0, 60) + (pure ? ` (made by ${pure})` : '');
-      const e = { key: shapeKey(mod.uuid, s.id), mod, id: s.id, name: nm, kind: s.kind, water: !!s.water, pure,
+      const e = { key: shapeKey(mod.uuid, s.id), mod, id: s.id, name: nm, kind: s.kind, water: !!s.water, pure, alias,
                   default_code: isShapeCode(s.default_code | 0) ? s.default_code | 0 : 0, body, rects: shapeRects(body), tops: shapeTops(body) };
       if (SHAPES.has(e.key)) continue;
       SHAPES.set(e.key, e); shapes.push(e);
@@ -276,7 +290,8 @@ function shapeCheckCode(p, v) {
     const [mod, id] = shapeKeySplit(key), legacy = mod === SHAPE_ELEF ? SHAPE_LEGACY.find((e) => e[1] === id) : null;
     let top = false, bottom = false;
     for (let x = 0; x < 16; x++) { if (d.body[x]) top = true; if (d.body[15 * 16 + x]) bottom = true; }
-    d.check = legacy ? legacy[0] : d.kind === 'hazard' ? 0x04 : d.kind === 'hazard-platform' ? 0x05 :
+    d.check = d.alias ? d.alias : legacy ? legacy[0] : d.kind === 'oneway-floor' ? (top && bottom ? 0x01 : top ? 0x21 : 0x31) :
+      SHAPE_ONEWAY_FACE[d.kind] ? 0x00 : d.kind === 'hazard' ? 0x04 : d.kind === 'hazard-platform' ? 0x05 :
       d.kind === 'platform' ? (top ? 0x21 : 0x31) : top && bottom ? 0x11 : top ? 0x13 : 0x15;
   }
   return d.check;
@@ -305,6 +320,11 @@ function drawShapeCell(ctx, key, X, Y, z) {
     ctx.beginPath(); ctx.moveTo(X + 3, Y + 3); ctx.lineTo(X + 13, Y + 13); ctx.moveTo(X + 13, Y + 3); ctx.lineTo(X + 3, Y + 13); ctx.stroke();
     return;
   }
+  if (d.alias) {   // (player-only: the code it stands for, with a pink corner)
+    if (typeof drawStockCell === 'function') drawStockCell(ctx, d.alias, X, Y);
+    ctx.fillStyle = SHAPE_KINDS['player-only']; ctx.fillRect(X, Y, 4, 4);
+    return;
+  }
   if (d.pure) {   // (made by a cell_height function at the start: the kind's colour, faint, cross-hatched)
     ctx.fillStyle = SHAPE_KINDS[d.kind]; ctx.globalAlpha *= 0.35; ctx.fillRect(X, Y, 16, 16); ctx.globalAlpha /= 0.35;
     ctx.strokeStyle = SHAPE_KINDS[d.kind]; ctx.lineWidth = 1;
@@ -320,6 +340,13 @@ function drawShapeCell(ctx, key, X, Y, z) {
   const col = SHAPE_KINDS[d.kind];
   const platform = d.kind === 'platform' || d.kind === 'hazard-platform';
   ctx.fillStyle = col;
+  if (SHAPE_ONEWAY_FACE[d.kind]) {   // (one-way: the body faint, its blocking face solid)
+    ctx.globalAlpha *= 0.3;
+    for (const [x, y, w, h] of d.rects) ctx.fillRect(X + x, Y + y, w, h);
+    ctx.globalAlpha /= 0.3;
+    for (const [x, y, w, h] of shapeFaceBars(d)) ctx.fillRect(X + x, Y + y, w, h);
+    return;
+  }
   if (platform) ctx.globalAlpha *= 0.45;
   for (const [x, y, w, h] of d.rects) ctx.fillRect(X + x, Y + y, w, h);
   if (platform) {
@@ -340,8 +367,12 @@ function shapeSwatch(key) {
   const d = shapeDef(key);
   if (!d) return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14"><rect width="16" height="16" fill="${SHAPE_MISSING}"/></svg>`;
   const col = SHAPE_KINDS[d.kind], plat = d.kind === 'platform' || d.kind === 'hazard-platform';
+  if (d.alias) return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14"><rect y="8" width="16" height="8" fill="#888"/><rect width="5" height="5" fill="${col}"/></svg>`;
   if (d.pure) return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14"><rect width="16" height="16" fill="${col}" opacity=".35"/>` +
     `<path d="M0 16L16 0M0 8L8 0M8 16L16 8M0 0L16 16M0 8L8 16M8 0L16 8" stroke="${col}" stroke-width="1.2"/></svg>`;
+  if (SHAPE_ONEWAY_FACE[d.kind]) return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14">` +
+    d.rects.map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}" opacity=".3"/>`).join('') +
+    shapeFaceBars(d).map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}"/>`).join('') + '</svg>';
   return `<svg class="sw" viewBox="0 0 16 16" width="14" height="14">` +
     (d.water ? '<rect width="16" height="16" fill="#5ec8ff"/>' : '') +
     d.rects.map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}"${plat ? ' opacity=".45"' : ''}/>`).join('') +

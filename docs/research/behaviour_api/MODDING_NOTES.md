@@ -132,7 +132,8 @@ Each folder has `behaviour.txt` (the manifest), the script, and `settings.json` 
   repeat immunity), `life` (s, default 0.12; write `["repeat"] = s`, repeat is a Lua keyword), `regions = true` for a large area clipped to the stage). Only this
   machine's live player can own one, so the damage happens once, on the caster's machine. `power` is the damage the
   game takes: apply your own formula first (SotN's spells: P + (P/64 + 0.25) x `p.int`). At most 768 live per mod.
-  `hod.strike_touched(s)` says whether it met an enemy. The `hit` event's 5th argument is the strike, and its
+  `hod.strike_touched(s)` says whether one of its hits took HP from an enemy (true from the next update). The `hit`
+  event's 5th argument is the strike, and its
   attacker the strike's owner.
 - **Probes:** `hod.guard_box(p)` gives the held shield's guard rectangle (world l, t, r, b) while p guards;
   `hod.nearest_enemy(x, y, r)` gives the nearest enemy seen in the last 250 ms and its centre.
@@ -157,6 +158,12 @@ Each folder has `behaviour.txt` (the manifest), the script, and `settings.json` 
 - **Only on your own live enemies:** `hod.enemy_move(e, vx, vy)` sets the speed (px/s; the game moves it), and
   `hod.enemy_kill(e)` makes it die by the game's own path. Both return false when they did nothing. `enemy_move`
   also works during your death sequence (to sink or stop it).
+- **Patrol paths:** when the level links a patrol path to one of your live enemies (the Level Editor's Paths layer),
+  `hod.enemy_path(e [, speed [, flying]])` gives the velocity toward its next point, `vx, vy, "walk"` (pass them to
+  `hod.enemy_move`), `0, 0, "wait"` while it pauses at a point, `0, 0, "end"` when a "once" path is over, or nil
+  (no path). Each call is one frame of the path: call it once a think. `speed` px/s (0 or left out: the path's own);
+  `flying`: toward the point up and down too. WASM: `enemy_path(e, speed, flying, dst) -> 1 walk / 0 wait / 2 end /
+  -1 none`, vx and vy as two f64 at dst.
 - `hod.floor_push`, `hod.wall`, `hod.sound` and `hod.vars(e)` work inside a think handler.
 - **Your own death sequence:** `hod.on("dying", fn(e), {filter = {enemy = "pworm"}})` runs once, at the first frame
   after the enemy's death starts. Answer `{sequence_ticks = n}` (a whole number, 0 to 1800): for n frames the

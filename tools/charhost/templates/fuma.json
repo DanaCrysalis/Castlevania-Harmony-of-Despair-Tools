@@ -1168,6 +1168,34 @@
       "tag": "code",
       "check": "GF12",
       "note": "the host character's own weapon row (its package's copy of Getsu's sword, index >= 145) takes 144's place, read from the installed package's weapon table at each host build (playerhost.host_values), as Shanoa's own_weapon. Getsu's sword itself (144), if a host equips it through the bits, then swings without the wave"
+    },
+    {
+      "name": "wave_request",
+      "kind": "word",
+      "rvas": [
+        "0x114E4",
+        "0x11704",
+        "0x118AC"
+      ],
+      "stock": "808b0138",
+      "new": "38800090",
+      "used_by": "states 23-25's updates (rva 0x11438, 0x11668, 0x11810): lwz r4,0x138(r11), the weapon index from ctrl+312, just before the shot request bl rva 0x1CCA0 (r5 = 1, the wave)",
+      "tag": "code",
+      "check": "GF12",
+      "note": "the wave is DLC 16's shot DLL dllshotFChadouken, which the exe finds by (type 10, id = the weapon index): its vt+96 info answers (10, 144). The exe drains the shot queue (8244CE88 -> 8244CA98 -> 8246C4B0, kind 1) into a weapon-shot object whose launch (8246FB18 -> 824881C8 -> 82487EF8) asks the built-in type-10 shots (8248A0E0: no 144) and then the registry (82486AB0). With the package's index (own_weapon_*) the registry has no (10, index) and no wave spawns (game run 2026-12-04: no wave, Axe Armor HP kept). li r4,0x90 makes the request name 144 whatever ctrl+312 holds; the compares (own_weapon_r10/r11) still decide that the swing fires it. Stock Getsu's damage is the wave's (his hits land about 0.2 s into the swing, after the wave leaves at 0.1 s)"
+    },
+    {
+      "name": "wave_level",
+      "kind": "word",
+      "rvas": [
+        "0x11A50"
+      ],
+      "stock": "38a0ffff",
+      "new": "38a00000",
+      "used_by": "the player object's init (rva 0x118E0): li r5,-1, stored only at ctrl+752 (stw r5,0x2F0(r3) at rva 0x11ACC), the wave's level",
+      "tag": "code",
+      "check": "GF12",
+      "note": "ctrl+752 goes into each shot request (record +12) and the weapon-shot object (+160); with -1 the wave shot is made but never shows or hits. The exe sets it (vt+544, rva 0x147B8) only in 8244D4E8 and only for character ids 10-11 (Getsu): 0, 1 or 2 from his sword's level. A host (ids 12-16) kept -1 (game run 2026-12-04: with wave_request alone no wave; ctrl+752 written to 0 live, the wave showed and a penned Axe Armor lost 4-5 HP a swing). li r5,0 starts the host at stock Getsu's first wave; the host's wave doesn't grow with the sword's level"
     }
   ],
   "hooks": [
@@ -1649,7 +1677,7 @@
     "GF12": {
       "needs": "the seat-13 Getsu host (GF6)",
       "do": "swing the package's sword standing, crouching and in the air; throw each of his three sub-weapons (DLC 16 rows 17-19); log ctrl+312, ctrl+0x348, ctrl+0x34C and the motion",
-      "expect": "the swing fires its wave once per swing (ctrl+0x34C 0 -> 1) as for the real Getsu: the own_weapon patches put the package's weapon index in place of 144 (without them the swing has no wave); the weapon object's variant (entry 261) as stock; sub-weapon 17 plays motion 222/223, 18-19 239/240"
+      "expect": "the swing fires its wave once per swing (ctrl+0x34C 0 -> 1) as for the real Getsu: the own_weapon patches put the package's weapon index in place of 144 in the compares and wave_request makes the shot request name 144, the wave shot's registry id, and wave_level gives ctrl+752 stock Getsu's first wave level 0 in place of -1 (without any of them the swing has no wave); a penned enemy loses HP from the wave as from stock Getsu's; the weapon object's variant (entry 261) as stock; sub-weapon 17 plays motion 222/223, 18-19 239/240"
     },
     "GF13": {
       "needs": "the seat-13 Getsu host (GF6)",

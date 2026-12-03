@@ -1,3 +1,99 @@
+# Game test results 2026-12-04 04:10-04:23 KST music zones: the feet fix and a boss fight (reserve-1204-3 for the coordinator): owed 296
+
+Copy recomps\wrexxial\game_mz + kit work\mz_kit, dev proxy md5 bb33218acc2bb13776679d41fc32f0d6 (HEAD ece2df3 + the feet fields), music-zones version 2 (only that mod on), --no-mnk, ViGEm pad. Manager [0x8291D9D0] +4/+76 read every 30-50 ms. (The 03:20 section's "Simon" was play_chapter character 0, which is Soma.)
+
+| Check | Result | Notes |
+|---|---|---|
+| Thin zone at floor height (MUSIC_SWITCH 4), Soma / Alucard / Jonathan | **PASS** | level zz_test_sw_music_zones: zone D (x 1800-2000, y 720-740) switches 39 -> 0 (BGM_1_1) at x 1803-1804 for all three. Standing on the floor at 736: position y 736 / 711 / 736, box top..bottom -40..-1 / -19..24 / -43..-1, so feet_y (position + bottom) 735 for each; p.y 715.5 / 713.5 / 714.0. A first build with feet_y = the position alone passed for Soma and FAILED for Alucard (711): fixed to the box bottom |
+| Boss fight with zones (MUSIC_SWITCH 3) | **PASS** (race not hit) | level zz_test_mz_boss (Puppet Master at x 1150, boss_room 3; zone E x 850-1000 BGM_DLC01_05, zone G x 1050-1110 BGM_1_1), Soma: the fight's own switch played track 3 (BGM_1_B1) at 11.4 s from state 2; walking into E during the fight 3 -> 39, into G 39 -> 0, each 3 -> 4 -> 5, no hang. A boss starting inside a zone switch's 0.03-0.1 s (states 3/4) would lose its music call: not hit, left as a known limit (MUSIC_SWITCH.md) |
+| Online (MUSIC_SWITCH 5) | NOT RUN | still owed |
+
+State: each game closed by its PID, the pad daemon stopped (own PIDs), the lock released at 04:23.
+
+# Game test results 2026-12-04 04:00-04:15 KST sweep batch 2 (reserve session for the coordinator): items 5, 6, 7 and 11
+
+Game copy recomps\wrexxial\game_sw2 + kit work\sw_kit2 (the sweep's sw.py, git archive HEAD tools), pinned proxy md5 15fda9df... for items 6 and 7; item 5 used a scratch proxy built from HEAD with a test flag. Simon (char 9) and the seat-13 host (char 12), ViGEm pad, `--no-mnk`, Ch1 (stage00_00). Everything closed by PID, copy and kit removed, lock released. The test mods and build scripts stay in the session scratchpad (mods\, mods\src\build_mods.py, build_var.py).
+
+| Check | Result | Notes |
+|---|---|---|
+| 5 late art, forced | **PASS (simulated delay)** | The scratch proxy (HEAD + env `HOD_TEST_ART_DELAY_MS=14000`, art lookup answers "not found" for 14 s after the first request; the flag is not in the repo) with a script sprite (p_ram02.opd): `art requested` attempts 1-4, then `not loaded 4 s into the stage (registry entry: yes, sprite object: yes, file state: 5): still looking every 5 s`, then `art found as "p_ram02"` and `found 14 s into the stage`; the script's `sprite_ready` turned true at 14.1 s. A real late file could not be made (the redirect table is read at start and a missing replacement stays stock), so this tests the proxy's re-look and its two log lines, not a real slow load |
+| 11 WASM debug view `collision_boxes` n=0 | **PASS, by design** | Lua script (not WASM) reading `hod.collision_boxes()`: cold read at 3.0 s n=0, then 3.1 s n=41, 3.2 s n=41; cold read after 20 s idle n=0, next read n=177; every frame at 30 s: first n=0, then 158-179. The call arms the capture for 0.5 s and the first read after idle returns nothing, as the spec says. The earlier n=0 at frame 1800 was a cold read, not a bug. (The WASM import path was not run in game; it has the same capture) |
+| 7 host weapon row with own `sprites` + 197-file mod | **PASS** | charhost-sprites13 (Simon host, weapon 168 with sprites 0xFFE2E1E0, p_wpe0-e2.opd in the package, 180 padding files): the Mod Loader installed all 197 entries with no file-limit error, the whip is drawn from the own sprites (purple line in atk_sprites.png), the penned Axe Armor took hits (HP 5000 -> 4954, 4977) |
+| 6 Axe Armor host with own weapon (159) and sub-weapon (64) rows: X, B work | **PASS (fires, spends MP, shot spawns); damage PARTIAL** | charhost-axeown13: start loadout equip.0=210 equip.8=1615, X = state 23 motion 73 (7 swings), B = motion 239/240, MP 100 -> 88 -> 77 -> 66, and a thrown axe is drawn (hit_b.png). Damage: with the enemy penned 40 px ahead and 25 px up (`penn axe_am 40 -25`) HP stayed 5000 in all three variants (whip row, no-sprite row, own-sprite row). With the enemy at the player's height (`penn axe_am 30 0`) HP fell by only 1-2 (4998, 4999). So the weapon does touch, but the damage is tiny and the -25 offset misses; the cause is not the row's sprites (a row without sprite ids and a row with own sprite files behave the same) and not the sub-weapon row. Likely the host's attack value/strength, or Axe Armor's motion 73 box; not traced |
+| 6 variant A (row without sprite ids, Yoko-style) / variant B (whip row with own sprite files) | **same as above** | Opus diagnosis guessed "the row's whip art stops his axe swing being a hitbox"; the #298 session guessed "no weapon sprite files, so no hit clips". Both were tested (charhost-axeowna13 and charhost-axeownb13): neither changes the damage. In B the whip is not drawn on X either (motion 73 does not use weapon art) |
+| 11 Character Viewer G3 (custom character) | **PASS offline** | `test_charviewer.py` (a custom character in a temp mod folder) passes |
+| 11 Character Viewer G2 (voice per state) | **NOT RUN** | the game gives no readable voice id (the voice queue entries are code), so the audio meter's earlier PARTIAL stays |
+| 11 gravity-clone timing | **NOT RUN** | needs old and new Enemy Maker clone modules built and a stage with many clones; the only data is runner 25's GC1 (8 clones, pace 1.0) |
+| 11 256 files per mod | **PASS** | see item 7 (197 entries); a 256-entry mod was not built |
+| note: sub-weapon shot | info | the #298 session said a mod sub-weapon row at a new index spawns no shot (82487EF8 builds type-1 shots for id <= 11 only); here a thrown axe was drawn, so a shot does spawn for a copy of the Axe row (item 0x64F, mask 0x1000). HP still did not drop in the -25 runs |
+| note: pad cleanup | info | my first cleanup killed five paddaemon.py processes, four of them not mine (the coordinator warned the pad sessions); the second cleanup killed only mine |
+
+# Game test results 2026-12-04 03:46-04:00 KST move modifiers on host characters (task E, for the coordinator): owed 299 (EM16, EM17)
+
+Proxy commit ae64152, out\movehost_proxy\dxgi.dll md5 12114a84b981420f7ca5ec2c82983feb. The game copy was recomps\wrexxial\game_mh (assets junction) with kit work\mh_kit (the sweep's sw.py, git archive HEAD tools); both were removed afterwards. Every launch used --no-mnk and a ViGEm pad, chapter 1 (stage00_00), normal. The test mod was the sweep's sw-mods (`air_jumps`, `can_kick` and `air_backdash`, each `add = 1` on player 1). Timeline: three jumps; then jump + Down/Jump; then jump, air jump, Down/Jump; then a jump with LB in the air. Files: scratchpad mh\ (drv_/an_/proxy_mh_axe, mh_alucard).
+
+| Check | Result | Notes |
+|---|---|---|
+| Axe Armor host (charhost-axearmor13, char 12): extra air jump | **PASS** | 11 -> 12 -> 15 -> 12 -> 15 -> 18: two air jumps (stock 1). `SWM MADE` x3, `can_kick: ctrl vtable word 85702918 (stock 85718DD0, answers 1) -> thunk` |
+| Axe Armor host: Down+Jump before any air jump | **PASS** | 16 -> 12: takes the air jump, as stock |
+| Axe Armor host: Down+Jump after one air jump (one left) | **PASS** | 15 -> 22 (motion 45): dive kick. Before the fix it took the second air jump |
+| Axe Armor host: air backdash | **PASS** | `air backdash of player 0 (state 16): vx -270.0 ax 810.0` |
+| Alucard (char 1) control, same mod | **PASS** | base template alucard (TU2 code); the same sequences: two air jumps, 16 -> 12 on the first Down+Jump, 15 -> 22 -> bounce 11 on the second, the air backdash line |
+
+# Game test results 2026-12-04 03:20-03:40 KST music zones after the state-2 fix (reserve-1204-3 for the coordinator): owed 296
+
+Copy recomps\wrexxial\game_mz (assets junction) + kit work\mz_kit (the sweep's sw.py/mz.py, git archive HEAD tools), dev proxy md5 362a04688be0a7f753c19bf21e2e7e9e (HEAD 06de805 + the musicstate fix, committed as e3b52e7), --no-mnk, ViGEm pad, Simon, level zz_test_sw_music_zones as stage31_99 (stage bgm BGM_1_1 = track 0; zones A x 600-900 BGM_1_B1, B x 1000-1300 BGM_1_B1, C x 1400-1700 BGM_DLC01_05, D x 1800-2000 y 720-740 BGM_1_1), only the music-zones mod on. Manager [0x8291D9D0] +4/+76/+48 read every 30-50 ms while walking.
+
+| Check | Result | Notes |
+|---|---|---|
+| Boot with the fix (MUSIC_SWITCH 6) | **PASS** | `music-zones loaded`, behaviour-music guest block, no errors |
+| Walk into a zone (MUSIC_SWITCH 1) | **PASS** | zone A at x 604: state 2 (stage music, +76 0) -> 3 -> 5, +76 3 (BGM_1_B1) at 7.42-7.48 s; zone C at x 1404: 5 -> 3 (+48 borrowed = 39) -> 4 (+48 back to 3) -> 5, +76 39 (BGM_DLC01_05); back into B at x 1298: 39 -> 3. Proxy log: `music switched to BGM_1_B1 (track 3)`, `BGM_DLC01_05 (track 39)`, `BGM_1_B1 (track 3)` |
+| Same track, out and in (MUSIC_SWITCH 2) | **PASS** | A -> B -> A -> B (both BGM_1_B1), 23 s: no state change, nothing restarted |
+| Thin zone at floor height (MUSIC_SWITCH 4) | **FAIL (by design of p.y)** | zone D (y 720-740) never switched. Second launch: standing Simon has p.y (object +0x8F0) 715.5 while his body is drawn at y 736 (body +328); p.x = 300.0 both. p.y is 20.5 px above the feet, so a zone must reach above the feet. Not fixed (follow-up: the script or the editor uses the feet) |
+| Boss during a switch, online (MUSIC_SWITCH 3, 5) | NOT RUN | still owed |
+
+State: the game was closed by PID both times; the pad daemon stopped; the lock is "none". The copy and kit are kept for re-runs (remove with sw.py remove).
+
+# Game test results 2026-12-04 03:25-03:40 KST untested-features sweep, chest slot (local_de363c0a child): owed 301
+
+Same copy/kit/proxy (md5 15fda9df...), --no-mnk, Alucard, chapter 1 normal, mod sw-chest-test (stage00_00_set.dat style-5 chests: remove [7,1], add [7,2,1000]); proxy `redirects: on (1 files: 1 replaced)`. A custom test level can't carry the recipe (overlays reach only the game's and official DLC files), so the player was moved to the Ch1 gold chest: writing x,y at player entity +0x40/+0x8D4/+0x8DC/+0x8EC/+0x8F4 and body +0x140/+0x148 for 30 frames holds (body +328 alone is undone).
+
+| Check | Result | Notes |
+|---|---|---|
+| chest-items remove + add in the game (owed 301) | **PASS** | at (3930, 2119) by the chest at (3950, 2144), RT: the save inventory byte of global item 0x73D (dark magic base 0x73B + 2 = dark magic 2, the added entry) went 0 -> 0x13; nothing else changed. The game's own entry there is dark magic 1 at 10% (removed) |
+
+# Game test results 2026-12-04 03:09-03:27 KST untested-features sweep, second slot (local_de363c0a child): Fuma wave, owed 297
+
+Same copy game_sw / kit work\sw_kit / pinned proxy md5 15fda9df37e60d06f11269e40fa2c00f, --no-mnk, ViGEm pad. Test scripts are behaviour mods put straight into the kit's feature data (HOD_BEHAVIOUR), checked with hodluac first.
+
+| Check | Result | Notes |
+|---|---|---|
+| Fuma host wave with `li r4,0x90` (owed 295) | **FAIL (open)** | rvas 0x114E4/0x11704/0x118AC written to 38800090 in the live module (read back), facing right, Axe Armor penned 40 px ahead: 4 swings (state 23 / motion 73), the sword drawn and touching him, no wave, HP stays 5000 (stock Getsu: 4978 on the same timeline). So the host's sword does no damage at all, not only the wave; 144 at the request sites is not the cause. Needs a reverse-engineering pass on the hit path of the package's weapon row (index 0x9E) |
+| Modifiers on stock Alucard (air_jumps / can_kick / air_backdash +1) | **PASS** | log `SWM MADE` x3, `can_kick: ... answers 1`, `air backdash of player 0 (state 16): vx -270.0 ax 810.0`. Three jumps (12/32 twice after the first) vs two in the control; air backdash only with the mod. Side effect: with an air jump left, Down+A in the air does that jump, not the dive kick (the control, with no jump left, kicks: 22/45) |
+| Same modifiers on the Axe Armor host | **FAIL (proxy)** | `SWM MADE` x3, but the state sequences are identical to the control: no third jump, no kick, no air backdash line in hodproxy.log, no can_kick vtable line. The modifiers don't reach the seat-13 copy of his program (no log line says so) |
+| cast_fire (R9-2), cast answered "handled" | **FAIL (proxy)** | Simon: `cast` arrives (kind 2, index 5 Bible, 3 Cross), MP is spent, but the native Bible / Cross still fly (castfire.png) and no `cast_fire` comes. Same with `hod.claim_skill{kind="subweapon", index=5/3, result="handled"}` (castfire2.png). The proxy's "handled" skips the launcher's factory call 82487EF8; Simon's sub-weapons apparently spawn another way |
+| Script art in Chapter 6 (stage00_08) | **PASS (late path not reached)** | `hod.sprite('data/opd/skill/ram/p_ram02.opd')`: `art found as "p_ram02"`, `SWA READY true` 1.0 s into the stage, drawn above Simon at 20 s (art2.png). It was never late, so the 5 s look-again path did not run |
+| chest-items remove (Ch1 gold chests: remove [7,1], add [7,2,1000]) | **PASS offline / in-game open owed** | Mod Loader built stage00_00_set.dat (sha feb83309...) with both style-5 chests = [(7, 2, 1000)]; proxy `redirects: on (1 files: 1 replaced)`. The chest at (3950, 2144) was not reached: tp writes are undone by the game and walking stops at x 1435 |
+| item_slots max_index | **PASS offline** | test_itemslots (max_index cases) passes; nothing to see in the game beyond the item's index |
+
+# Game test results 2026-12-04 KST untested-features sweep (local_de363c0a child): character hosts, music zones, solid cells
+
+Copy recomps\wrexxial\game_sw (assets junction), kit work\sw_kit (git archive HEAD tools + the Alucard fix), pinned proxy md5 15fda9df37e60d06f11269e40fa2c00f. Every launch --no-mnk, ViGEm pad, chapter 1 (stage00_00) normal, character index 12 (seat 13). Hosts built with make_test_character (charhost-<t>13.hodmod). State/motion sequences compared with the stock character on the same timeline (X, hold X, U+X, U+R+X, XD, air X, double jump, B/UB/DB, Y, RB, hold RB, LB, air LB/RB/B, hurt). Hits: an Axe Armor (axe_am) penned 40 px in front, 25 px up (y 2327); pinned at the player's y no character hits it, stock Simon included.
+
+| Check | Result | Notes |
+|---|---|---|
+| Julius host | **PASS** | sequences = stock (whip hold 39/43/42, sub-weapons 239/240/222, backdash 6/42, hurt 26/50); proxy `on the Julius host, seat 13`, no fail-closed line; Axe Armor HP 5000 -> 4941 |
+| Jonathan host | **PASS** | = stock incl. MP skill 41/42; HP -> 4960 |
+| Richter host | **PASS** | = stock incl. item crash 38/218; HP -> 4922 |
+| Yoko host | **PASS** | = stock; HP -> 4968 |
+| Alucard host (before fix) | **FAIL -> fixed** | the Mod Loader refused the package: it carried wp/p_wp00.opd, a base-game file (weapon sprite 0). Fixed: the seat's weapon art is published as p_wp0c.opd with seat sprite id 0x0C (template key seat_sprites) |
+| Alucard host (after fix) | **PASS** | boots, sword 23/121 drawn, mist 37/38 costs MP; = stock except Y (stock has a shield equipped, the host none); HP -> 4986 |
+| Axe Armor host | **PASS (by design)** | boots, walks, jumps; X and B do nothing: he has no equipment rows, a mod must bring them. The 0.7.0 changelog's "keeps his weapon swing and axe throw" overstates this |
+| Fuma host moves | **PASS** | = stock sequences |
+| Fuma host GF12 (sword wave) | **FAIL (open)** | the four own_weapon compares read 0x9E (the package's index), ctrl+312 = 0x9E, ctrl+0x348 passes 0.1 and ctrl+0x34C goes 0 -> 1, yet no wave spawns; the request (rva 0x1CCA0) passes r4 = ctrl+312 = 0x9E where stock passes 144. Penned Axe Armor HP 5000 (stock Getsu 4978). The `li r4,0x90` check at rvas 0x114E4/0x11704/0x118AC was stopped by the 02:15 stage-start crash pause; owed |
+| Music zones (MUSIC_SWITCH owed 1/2/4) | **FAIL (proxy)** | level zz_test_sw_music_zones as stage31_99: stage music plays (audio meter from 7.7 s) but the manager sits in state 2 with +76 = 0 (stock stage00_00 the same); behaviour_game_music (tools/hodproxy/features.h ~441) answers -1 unless state == 5, so no zone ever switches. reported to the coordinator for the HoD proxy session |
+| Solid cells (example-solid-cells) | **PASS** | Y in the air made 3 cells (`hod.cell`, script=true); the player stood on them at y 720 (floor 736) until walking off |
+
 # Game test results 2026-12-03 07:22-07:36 KST runner 26: multi-boss MB-4 (DLC stand-in +466, proxy e35a94c)
 
 Proxy: work\behaviour_dev\out\proxy_e35a94c\dxgi.dll, md5 421da9eb58c82e183af24a510d404e79. Each start logged "proxy next to the game ... md5 421da9eb... (NOT tools/bin's)", and the copy still had 421da9eb... at the end. Fresh game_em23 (copied from game\, which has the Ryukotsu DLC: content 00000002\E939382F..., harmonyrecomp_DLL_Ryukotsu.dll), level projects\zz_test_mb_mb4.json exported as Play's copy of the fresh copy (stage09_99, HoDEditor_09; needs_hodmods ["collision-shapes"]; the package carries data\enemy\DLL_ryukotsu\* and dll\enemy\DLL_RYuKOtsu.dll) through an in-process editor server, boss_rules.txt from the export (`tag/need stage09_99 2300 735 *`) in an own feature folder, play_chapter `--stage --proxy --no-mnk` (Simon, char 9), ViGEm pad. Scripts runner26\mb4_setup.py, mb4_drive.py; files runner26\mb4\ (tries 1-3 in mb4\try1..try3).
@@ -2442,3 +2538,546 @@ build there, and the user's game would then not start, so I left Wrexxial untouc
 - Tools still target Dojutsu (dev layout); Wrexxial untouched.
 - No harmonyrecomp running. My editor server (PID 32124, port 8811) is stopped.
 - The lock was released at 02:54.
+
+# Game test results 2026-12-03 20:52 KST: one-way collision master check (owed 239-252), one launch, one level
+
+User's OK, quoted by the coordinator: "Do one master game check run, one level only."
+- Setup: Wrexxial v0.6.0, copy `recomps\wrexxial\game`, tools\bin\hodproxy\dxgi.dll rebuilt from 0366d5b (md5
+  F4C6254B..., `hodkinds 4`). Editor Play through my own server (port 8857, no mnk). ViGEm pad, player read every
+  frame, frames every 1-3 frames.
+- Lock: taken 20:52, released 20:55. The game, the server and the pad were closed by PID; the save was put back by Play.
+- Test level (scratchpad, not kept in projects/): test_level_bosses floor row 46.
+  - Stock one-way 45° flight at cols 6-13.
+  - Player-only 45° / 2-cell / 4-cell flights at cols 20-27 / 32-47 / 52-83.
+  - Two pens with 2 axe armors each, on a player-only and an enemies-use 45° flight.
+  - One-way wall "stops going left" at (142,45) and "stops going right" at (150,45).
+  - One-way ceiling at row 40, cols 163-168.
+  - Every flight is free-standing: nothing under its pieces, as ONE_WAY_COLLISION.md §1 designs it.
+- Results: player.jsonl 8,729 rows, 3,906 frames, in the session scratchpad `ow\run`.
+
+| Owed | Result | Evidence |
+|---|---|---|
+| 243 boot | **PASS** | hodproxy.log: `collshapes: on (self-check: 1596036 comparisons equal ...)`; kinds line names `hodkinds 1 ... hodkinds 4`; `stage stage31_99: 23 shapes from collision-shapes`; no kinds error |
+| 239 walk stairs (stock one-way 45°) | **FAIL** | going right the player climbs 3 of 4 pieces, stays at y 689 and walks off the top piece's foot (never reaches the peak, y 672); going left from the far side it climbs to 704, then falls to the floor at x 166. The user saw it: "Character kept falling through stairs" |
+| 248 player-only vs stock | alias **PASS**, stairs **FAIL** | the player-only 45° y profile equals the stock one within 1 px up to rel x 50 (same plateaus, same 8 px steps); after that one run reaches the peak and the other does not (689 vs 688 sub-pixel). The return over the po45 flight stuck at x 428.85 for 6 s, then fell. The 2-cell and 4-cell flights reached y 672 |
+| 249 / 250 enemies | **FAIL** (inconclusive for 249) | all 4 axe armors ended on the pen floors, including the one placed on the peak of the **enemies-use** (stock code) flight |
+| 244 walls | **FAIL** | the player walked through "stops going left" going left (x 2338 -> 2176, no stop at 2288) and through "stops going right" going right (2176 -> 2441) |
+| 245 ceiling | from below **PASS**, from above **not run** | jump under it: feet apex 698 against 662 in the open (head stopped at the ceiling). The climb onto it used stock one-way stairs and failed like 239, so the fall-through-from-above check never ran |
+| 240-242, 246, 247, 251, 252 | not run | the layout depended on stairs that hold a body |
+
+**Diagnosis (Opus).**
+- **Stairs:** floor probe 823C2D80 (port `collshapes.h` floor_probe).
+  - A floor slope without 0x02 pushes up only while the feet are inside its own cell, and an air cell ends the probe
+    with "no ground".
+  - Only solid cells (0xFF / full kinds) step up and go on into the cell above.
+  - The stock stages always put solid under their floor slopes: Chapter 1 has 112 floor slopes without 0x02, and all
+    112 have 0x03 directly below.
+  - So "a floor slope with nothing solid under it" (the §1 inference) loses the body at each piece boundary: the feet
+    sit in the empty cell under the next piece. Climbing then depends on sub-pixel luck, and enemies drop.
+  - The player-only alias itself works: same profile as stock.
+- **Walls:** the stand-in 0x00 lets the player's walk check (82455AD0, raw cells) pass. The wall probes alone do not
+  stop a walking player. The probe's shape branch is right; the blocking has to come from the walk check (a
+  direction-aware hook), so §4's stand-in plan does not work for walking bodies.
+- **Ceiling:** works from below as designed.
+
+**Fix proposal (not built; needs the user's go-ahead, then ONE re-run):**
+1. Floor probe: when the feet are in the top 7 px of an empty cell and the cell above is a one-way floor slope whose
+   surface at x is within reach, continue the climb into it, as the stock solid fill does.
+   - Bodies walking under a stair have their feet at yy 15 (or 7 on half cells), so they are untouched.
+   - Going down is the same as stock (the cell above a slope is air in stock stages too).
+2. One-way walls: a hook on the walk check that blocks motion into the wall's blocking side; the probes stay as they are.
+3. In the re-run level, put the ceiling's approach on solid stairs.
+
+## State left behind
+
+- No harmonyrecomp running; server PIDs 33212 / 58876 stopped; pad unplugged; lock "none".
+- The `recomps\wrexxial\game` dxgi.dll is the 0366d5b build (play_chapter copies tools\bin's).
+
+## One-way collision re-run (2026-12-03 23:55, Wrexxial `recomps\wrexxial\game`, proxy 87afccb)
+
+One launch, one level (kit docs/start_here/level_editor_scripts/oneway_check). The pad runner walked every step, and
+then the user played the level by hand (the user's words are the main result). The runner was stopped before its end
+so the game stayed open for the user, so its per-frame player log is lost; frames and step positions are kept.
+
+| Item | Result | Evidence |
+|---|---|---|
+| 253 boot | **PASS** | features line `oneway-walls: 1 hook`; collshapes self-check 1,596,036 comparisons equal; kinds line names hodkinds 1-4; 2,210 `floor (stair support)` trace lines |
+| 254 stairs, player | **FAIL (better, still buggy)** | user: stock-code 45° "a little buggy, can fall through where they meet"; player-only 45° "fell through in the middle of the slope but top works better, still buggy walk up/down"; 2-cell "buggy walk up/down but not near as much, top seems okay"; 4-cell "less buggy walk but still buggy, top fine" |
+| 256 stairs, enemies | **FAIL** | user: pen 1 (player-only flight): "stuck inside"; the enemy in the other pen "cant walk up slope"; on the enemies-use flight both axe armors "stuck outside, cant walk up" |
+| 257 walls | **FAIL** | user: "can walk through either side" of both walls. The runner also walked left through the "stops going left" wall (2337 -> 2175) |
+| 258 / 245 ceiling from above | **PASS** | user: the stock stairs to the ceiling "works fine"; "One way ceiling works fine" |
+| 255 drop | not judged | runner's drops ended on the floor (y 731-736); the user reported no drop issue |
+
+New request from the user: a **one-way floor** (jump up through it from below, but no dropping down through it).
+
+# One-way collision round 2 game check (2026-12-04 00:33-00:49 KST, Opus; user's OK relayed by the coordinator)
+
+Proxy df5dcf9 (tools\bin\hodproxy\dxgi.dll copied by Play), Enhanced Level Editor Features v9, Wrexxial v0.6.0 copy
+`recomps\wrexxial\game`, server_nomnk.py (no mnk), ViGEm pad. The user watched and commented during the runs. Kit:
+`docs/start_here/level_editor_scripts/oneway_check` (README). Four launches:
+1. the master level (mklevel.py);
+2. stairs from behind and below (mkunder.py), added after the user's note "you never test walking/jumping through
+   them from the other side";
+3. the master level again, with stair tiles drawn in their collision shapes (mktiles.py, custom tileset
+   `oneway_stairs`, asked by the user) and the player's state logged;
+4. 45° stairs onto solid ground and "^" peaks, each as player-only, stock-code one-way and stock filled
+   (mktop.py, asked by the user).
+
+| # | result | evidence |
+|---|---|---|
+| 259 boot | **PASS** | self-check equal (1,596,036 comparisons); `hodkinds 4`; `oneway-walls: 1 hook` |
+| 260 stairs | **PASS** | All four flights were walked up to y 672 and down without a drop; Down + jump dropped through. Y moves in 1 px steps, with no reversal on any stair. User: "these are way smoother stairs" |
+| 260 from behind / below | **PASS** | Run 2: walked under every flight both ways; player-only and stock-code behave the same (a 10 px step onto the lowest piece from behind, as before). Short hops under a high end fell back to the floor (nothing caught mid-air). Full jumps up through it landed on the stairs (y 674-684) |
+| 261 walls | **PASS** | Left wall stopped at x 2292, right wall at x 2395; both let the player through the other way. User: "walls seems to work now" |
+| 262 one-way floor | **PASS** | Jumping from below landed on it at y 688; Down + jump stayed at 688; walking off its end fell to the floor |
+| 258 ceiling | **PASS** (as before) | jump under it stopped the head (feet apex 696); falls through from above |
+| 263 control pen | answered | All three pens end the same: both axe armors stand on the pen floor, none on the stairs. This includes the stock filled control flight, so the base axe AI doesn't stay on or climb these stairs. The one-way kinds are not the cause of 250 / 256 |
+| 264 one-way pens | as the control | same picture as the control pen |
+| top-of-stairs "landing" (user) | **vanilla, left as is** | Run 4, the player's state logged: past a "^" peak (up slope meeting down slope) the ground class (player +2400) reads 0 for one frame. Then the control object's +580 shows 15 and 21 (a landing) and x stalls a frame. It happened on 2 of 4 passes on player-only, 2 of 4 on stock filled (the base game's build) and 1 of 4 on stock-code peaks. It never happened where 45° stairs meet solid ground. The user agreed: "only happen on peak meeting slopes"; same in normal slopes, so no fix |
+
+- Why the peak blip happens [code, sub_82454AA8]: the class comes from the code at the feet, paired with the floor
+  probe's push there. Past the peak, x is already on the down piece while y is still the peak's, so the feet are
+  1 px above the surface. The game's own geometry; it does not depend on the fill.
+- Not run: 251 (item drop on a player-only flight) and 252 (a room with both kinds and other shapes).
+- State left behind: no harmonyrecomp running; server PIDs 36556 / 28232 stopped; pad unplugged; the save put back
+  after each Play; lock released ("none"). The data is in `%TEMP%\oneway_check\run1..run3` and `run` (run 4).
+
+## One-way collision: can enemies climb stairs at all? (2026-12-04 00:51-01:20 KST, same OK, user watching)
+
+Asked by the user ("make sure these enemies can even go up normal slopes, does their AI allow it?") and the
+coordinator (the user's report: "Enemies still cant seem to walk past or up these slopes"). Kit: `mkclimb.py <kind>
+<enemy> <col>` + `OW_STEPS=climb` (CLIMB_N steps, CLIMB_PX the player's spot). Each run has one enemy and one flight
+on the floor, filled (the base game's build) first.
+
+| try | enemy | result |
+|---|---|---|
+| 1 | axe armor, player on a plateau 64 px up, 224 px away (3 kinds) | never woke (HP unchanged): too far, user "not close enough" |
+| 2 | axe armor on the player's floor, 240 px, a 4-step "^" between (3 kinds) | did not engage; user "still not close enough" |
+| 3 | spear skeleton (ya_skl) | first launches refused: the other session's in-progress `kinds.py` gimmick-tag change (my server held the old module); a server restart fixed it. User: it throws too |
+| 4-5 | Minotaur (minoHD), 116 px | engaged (player hit, HP 303 -> 283) but jump-attacks over the flight (user: "he will do jump attacks over collision") |
+| 6-7 | zombie (zombi), 116 / 80 px | rises beside the flight and sinks back before crossing it (user: "zombie goes under before getting to the collision") |
+| 8 | Enemy Maker pacing clone (EM22 normal) | not exportable: its sound files are gone and a changed script needs its compiled build again (not done: no compiled mod code) |
+
+- **Not settled:** whether a base-game walker climbs even normal filled stairs. None of the Chapter 1 walkers tried
+  walks far toward the player at floor level. The axe armor keeps its distance and throws; the skeleton throws; the
+  Minotaur jumps; the zombie sinks. The base game has no patrol paths or navmesh: each enemy's think decides where to
+  go, and the shared step sub_82243EA8 moves the body.
+- **What is known:**
+  - In the pens, enemies walked **down** the enemies-use flight. The trace shows the floor probe holding them, with
+    stair support from 82244094 / 82244A34.
+  - Offline, enemies read player-only pieces as air.
+  - Nothing showed an enemy blocked by a player-only flight. None of these enemies tried to cross one at floor level.
+- **Next:** a patrolling test walker that ignores the player and crosses the flight both ways. That is an Enemy Maker
+  scripted (Lua) clone, or fixing EM22 normal's sounds and build. Then one launch per kind: filled, enemies-use,
+  player-only.
+- State: no harmonyrecomp; server PIDs 50004 / 64456 stopped; pad unplugged; save put back after every Play; lock
+  "none".
+
+## One-way collision: scripted patrol walker on the three stair kinds (2026-12-04 ~01:05-01:13 KST, same OK)
+
+Asked by the coordinator after the climb tries above. The walker is an Enemy Maker base-game copy of the axe armor
+(`base: "axe_am"`, `ai: {mode: "replace", level: "script"}`). Its script only walks (`move forward 1.0`) and turns at
+home - 24 px and home + 240 px, whatever the player does. The proxy's base-clone engine runs it, with no compiled code
+and no base-game AI changed; the game's own enemy step moves the body. Kit: `mkclimb.py <kind> walker 60` with
+`CLIMB_N=4 CLIMB_PX=300`, then `OW_STEPS=climb`. Proxy: the enemy-gate session's 01:05 dxgi.dll (2,104,320 bytes).
+Its boot check: behaviour self-check passed, collshapes self-check equal, `hodkinds 4`, base clones engine 3.
+One launch per kind; the walker's sprite was tracked in every capture (scratchpad `track.py`, crop 120,290-400,358).
+
+| kind | crossings | feet at the peak columns (floor = 56) | result |
+|---|---|---|---|
+| filled (stock 45° over 0x03, the base game's build) | 5 passes over the "^", both ways, x 119-208 | 29-41: up and over | **PASS** |
+| enemies-use (stock-code one-way) | 5 passes, both ways | 34-41: up and over | **PASS** |
+| player-only | 5 passes, both ways | 51-57: walks through at floor level | **PASS** |
+
+- It never stopped at the flight: x is the same for more than 12 frames only in the 30 frames after it spawned.
+- So base-game bodies climb and walk down the enemies-use stairs, and pass through player-only ones. The earlier
+  "enemies can't climb" reports came from the enemies' own AI, which won't walk them toward the player (see the table
+  above), not from the collision.
+- Data: `%TEMP%\oneway_check\walk2_filled`, `walk2_code`, `walk2_po` (`strip.png` in each). The first filled try,
+  `walk1`, had the turn sign inverted and walked off to the left; the code run was repeated once after typing
+  reached the game window.
+
+## Enemy patrol paths (owed 271-276), 2026-12-04 02:07-02:19 KST (patrol paths session)
+
+Uncommitted patrol paths build on 0d33eed, `tools/bin/hodproxy/dxgi.dll` (the stairs run used the 02:16 build, md5
+e37abf32...), copy `recomps\wrexxial\game`, no mnk, through the lock. Kit:
+`docs/start_here/level_editor_scripts/patrol_check` (mklevel.py, mkstairs.py, patrol_run.py, vanilla_run.py, analyse.py).
+- Probe 1 (custom stage, 10 paths and an unpathed control Skeleton): PASS. The log said `kinds: enemy_paths on (20
+  placements on 20 paths)`, 2 hooks and no fingerprint warning. While the player stood away (14 s), each pathed enemy
+  covered its path at the path's speed, paused and turned at each end: the Skeleton, Axe Knight and miniboss Minotaur
+  on the floor; the Peeping Eye, Imp and Witch in 2D; the DLC Bat (500-800, flying animation) and Gaibon (2550-2750);
+  a data-only Skeleton copy (stock vtable) and an Axe Knight copy with gravity 1.25 (copied vtable). The control
+  Skeleton stayed at 1250. Walking up to them, each left its path (`left its idle state`) and fought as stock; the
+  Skeleton went back to its path afterwards (resume).
+- Found: the Peeping Eye's own vy kept growing while on the path, so it drifted. Fixed (rest_vy: its vy goes back to
+  0 after each frame), not yet game-tested (owed 289). Gaibon never woke: the player was more than 200 px below it.
+- Default chapter (chapter 1 with the same kind file and both hooks in): PASS. No `recorded on path` line; its
+  Skeletons, Axe Knights, Minotaur and Peeping Eyes acted as stock.
+- Stairs (mkstairs.py: three 4-row 45-degree flights on one floor, a Skeleton and an Axe Knight on a there-and-back
+  path across each): PASS. On the stock filled stairs and the enemies-use one-way stairs both walked up and over (top
+  64 px above the floor: Skeleton y 718 to 654, Axe Knight 712 to 648). On the player-only one-way stairs both walked
+  straight through at floor level (y never left 718 / 712). Walking up to flights A and B, the enemies left their paths
+  and fought, and the flight A Skeleton went back to its path. The player never reached flight C (the walk step
+  timed out at x 1398), so there the wake was not covered; probe 1 covers it.
+- Data: `%TEMP%\patrol_check\run`, `run_stairs`, `vanilla`. State: no harmonyrecomp; the editor server's PIDs were
+  stopped; the lock is "none".
+- State: no harmonyrecomp; server PIDs 38500 / 40596 stopped; lock "none"; the enemy-gate session was told dxgi.dll is
+  free.
+
+## Enemy-switch groups and switched mirrors (2026-12-04 01:13-01:23 KST, tonight's OK; owed 265-268)
+
+Level `docs/start_here/level_editor_scripts/gate_check/mklevel.py`, a one-room stage with three penned zombies
+(melee only: no projectile enemies, the user, 2026-12-04). E1 and E2 are in group 1. A group-1 enemySwitch (send on)
+has bossDoor D1 and a SWON warpMirror under it. A plain enemySwitch sits on E3 with bossDoor D2. It ran through
+`gate_run.py` (ViGEm pad, no mnk mode, HP 1 by memory write). Proxy: rebuilt 01:17 from 563c379 plus the hub decoder
+fix below.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| 265 | boot | `kinds: boss_rules on (0 tag rows, 0 need rows, 2 gate rows; hodgates 1)`; boss-rules 5 hooks, gimmick-tags 5 hooks, self-check passed | **PASS** |
+| 266 | group door | after E2 died the player stopped at x 347 (D1 at 352); after E1 died: `enemy switch group 1 fires: its 2 enemies are beaten`; walked back through D1 | **PASS** |
+| 267 | switched mirror | before: not drawn, no prompt, RT did nothing (x stayed 296); after: drawn with "Enter mirror", RT warped to x 648; log `a switched warp mirror was turned on` | **PASS** |
+| 268 | stock switch | E3 killed, walked through D2 at 840 to x 880 | **PASS** (D2 was not walked into before the kill) |
+| 269 | retry | not run | owed |
+| 270 | online | not run | owed |
+
+- First launch (01:14): both features were OFF: `sub_8238F070 / sub_823AF7D0 starts with an instruction the hub does
+  not move`. The hub's prologue decoder had no `bswap r32` or `cmp eax, imm32`. Both were added to `hub.h`'s whitelist,
+  and the self-check got two new vectors. Every other hooked function is unchanged.
+- Second launch: `boss_rules off (no boss_rules.txt)`. HEAD's `kinds.write_files` writes only the three mod kind
+  files, so the loader's `boss_rules.txt` never reached the game. This affected multi-boss need/tag rows too. The
+  patrol-paths session's uncommitted `ENGINE_FILES` change fixes it; the third launch ran with it.
+- The player's HP stayed full (303) in the third launch: no hits. In the first launch the axe knights' thrown axes
+  hit the player and broke the scripted inputs.
+- Data: `%TEMP%\gate_check\run` (frames, player.jsonl, log.txt). State: no harmonyrecomp; the server's PIDs were
+  stopped; the lock is "none".
+
+## Scripted enemies online, single-player regression (owed 284), 2026-12-04 02:05-02:15 KST (reserve-1204-3)
+
+Commit 1ec1604, dev proxy `workehaviour_dev\out\enemysync_proxy\dxgi.dll` (md5 98148910...), copy
+`recomps\wrexxial\game_bhboot`, no mnk, through the lock.
+- Boot check (`bh_boot.py 40`): PASS. The engine loaded, the demo mod ran, the event hooks were ok, 13 samples, none not responding.
+- Chapter 1 as Simon (`play_chapter.py --no-mnk`, demo mod on, ~60 s in the stage): PASS. The player updates ran
+  (first frame, tick, spawn and remove lines), and with them the new role query, which runs every 500 ms. There was no
+  `online role` and no `first enemy following` line (offline stays offline), and no crash.
+- Not covered: a level with a scripted `instead` enemy offline (that code returns at once while offline; the
+  fields_golden suite covers the thunk), and the two-player items 285-288.
+- `bh_proof.py setup` is broken (`itemslots` KeyError for the refectio glyph's uid), which has nothing to do with this
+  change. State: the game was closed by PID, and the lock is "none".
+
+
+## Enemy-switch groups: retry (EG-5) and the editor's Play path (2026-12-04 02:19-02:24 KST, tonight's OK; owed 269)
+
+Run with `gate_check/gate_retry.py`, one launch through the editor's Play (no mnk mode, ViGEm pad). The level is
+mklevel.py's, with E3 also set to "must be beaten" (one need row). Zombies only. Proxy: tools\bin\hodproxy\dxgi.dll
+from 01:31 (the patrol session's build of the tree with 563c379, 0017435 and c4d75de; it has "hodgates 1").
+
+| check | evidence | result |
+|---|---|---|
+| Play writes the rows | `kinds: boss_rules on (0 tag rows, 1 need rows, 2 gate rows; hodgates 1)`. Play wrote `boss_rules.txt` itself (c4d75de); the stale copy had been deleted first | **PASS** |
+| first run | E2 then E1 killed; `enemy switch group 1 fires`; walked through door 1 to x 400 | **PASS** |
+| retry (269) | player HP 0 by memory write; menu after 10.5 s; Down x4 + A "Start the Game"; new run after 32.6 s. Door 1 shut again (stopped at x 347). After E2 alone it was still shut (stopped at 347) | **PASS** |
+| online (270) | needs a second player | owed |
+
+- State: no harmonyrecomp; server PID 19484 stopped; lock "none". Data: `%TEMP%\gate_check\retry`.
+
+## Equipment abilities (ability.<name>), 2026-12-04 02:22-02:42 KST (ability-grants session, tonight's OK): NOT RUN, game crashes
+
+Commit 8d648e0 (scripted `ability.<name or id>` grants). Dev proxy (scratchpad build of the working tree, md5 67b88e9d...),
+copies `recomps\wrexxial\game_abtest` (of `game`, then of `game_bhboot`), `play_chapter.py --number 1 --no-mnk --launch
+<exe + roots> --proxy <dll>`, a test mod via HOD_BEHAVIOUR/HOD_FEATURE_DATA, through the lock.
+
+| Run | Result |
+|---|---|
+| 6 starts (Soma and Simon, chapters 1 and 2, with and without the mod, with and without memory reads, with and without a ViGEm pad) | **CRASH** every time about 4 s after the first player update: `exception 0xC0000005 at harmonyrecomp.exe+0x18EC63F, read address 0x10000000A` (guest 825A5A60 +0x8F, called from 825A5618 / 825A4860 / 825A8280, on a thread that is not the player update). The proxy log stops after `first after_update` |
+| Baseline: the 0.7.0 release proxy (`work\behaviour_dev\out\release_proxy`, md5 2175ba5c...), no mod at all | **Same crash, same address** at 02:37, so it is not the ability change |
+
+- The 02:05 sweep (game_bhboot, Simon, chapter 1) ran 60 s without a crash; something shared changed between 02:15
+  and 02:30 (not play_chapter.py, dev_unlock_lib.py or gamepaths.py, which are older). Cause not found.
+- Owed: the ability check itself (stat +404 + 4 id rises for 3/12/14 while granted, falls on withdraw). Crash files:
+  `%TEMP%\claude\s\660784862920\scratchpad\crashes`. State: no harmonyrecomp, game_abtest deleted, lock "none".
+- **Cause found (2026-12-04 ~03:10, offline, Opus; reserve session):** nothing shared changed. The copy step in the
+  crashed runs' scripts (`ab_plain.py` / `ab_noread.py` line 101, `ab_test.py` before its fix) is `shutil.copytree(SRC, COPY,
+  ignore=shutil.ignore_patterns("logs", "hodproxy.log", "game_*"))`, and ignore_patterns applies in EVERY folder, so
+  it also left out `assets\data\menu\game_ui0.dds`, the HUD texture and the only game data file named `game_*`. The
+  crashed log has `NtCreateFile FAILED: D:\data\menu\game_ui0.dds` at stage load, which no good run has. With the
+  texture NULL, the HUD's 2D quad draw (guest 825A5A60 begins `lhz r10,10(r3)`, the texture's height; r3 = 0) reads
+  guest 0xA shortly after the stage starts. The real installs all still have the file (131200 bytes). To fix it, filter
+  `game_*` only at the copy's top level. Not re-run in game yet.
+- Side note, not checked: `play_chapter.py 1` (positional chapter) takes the slow path, which ignores `--launch` and
+  starts run-game.ps1 ("game window not found" for Wrexxial); use `--number`.
+
+## Statuses inflicted: `hod.add_status` and poison on hits (S1-S4), 2026-12-04 02:42-03:00 KST (status-infliction session, tonight's OK)
+
+Level `docs/start_here/level_editor_scripts/status_check/mklevel.py` (one room, one penned zombie, no projectile
+enemies), runner `status_run.py` (ViGEm pad, no mnk mode, dev proxy `work\behaviour_dev\out\proxy_status\dxgi.dll` md5
+623f9c46... built from 9ecc64f plus the working tree), behaviour mod `statustest.lua` through `--start-env`. Soma.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| S1 | `hod.add_status(p, "curse", 5)` | player +2816 read 5.0, then 4.50, 3.49, 2.49, 1.49, 0.49 one second apart; `has_status(p, "curse")` false afterwards | **PASS** |
+| S2 | `hod.add_status(p, "poison")` (the game's time) | +2812 read 30.0 and counted down one per second; +2824 (tick period) 1.0; a 3 HP poison tick each second in the `hit` log | **PASS** |
+| S3 | `ability.39` granted, then `hod.add_status(p, "curse", 5)` | the call queued (true), but `has_status` stayed false and +2816 never moved: the game's immunity check refused it | **PASS** |
+| S4 | `hod.attack_rule{add_elements = {"poison"}}` and a whip on the penned zombie (its +216 poison value set to -100) | the first hit: enemy +524 0 -> 1, +528 30.0 counting down, HP falling 1 a second | **PASS** |
+
+- Run 1 stopped at x 213 and didn't reach the zombie. Run 2 killed it in one hit (8 HP). Run 3 set its HP to 500 after it rose (a zombie sets its HP when it rises). The game then set +152 back to 8 when the poisoning hit landed, and the zombie died at 7.3 s.
+- Not covered: stone, online (two machines), and a control whip without the rule. Soma's base weapon carries no poison, so the bit came from the rule.
+- Data: `%TEMP%\status_check\run` (rows.jsonl, proxylog.txt, frames). State: no harmonyrecomp; editor server stopped by its PID; the
+  dev game's dxgi.dll is tools\bin's again (play_chapter put it back); lock "none".
+- Side note for the ability-grants session: this run's proxy included the working tree's `bh_ability.h`, and the
+  `ability.39` grant worked with no crash (its 02:22 check above crashed).
+
+## 2026-12-04 02:46-02:56 KST: Cerberus HP in "The Moonlight Within" (cotm-enemies v5): not cut (reserve-1204-3)
+
+The tester's chapter (.hodchapter, Cerberus row HP 2500, placement flags 0), installed as chapter 12 (package 20,
+stage20_00), with Dana's cotm-enemies v5 (ROM files extracted), on a private copy `recomps\wrexxial\game_r24` (kit
+`work\r24_kit`, proxy 1ec1604's dev build). Single player, Soma (character 0), no mnk, ViGEm pad, shared lock.
+
+| # | Check | Seen | Result |
+|---|---|---|---|
+| C1 | Cerberus at spawn: stand-in +152 / +156 | 2500 / 2500 (the row's HP, no 20-25 % share) | **not cut** |
+| C2 | Awake and fighting (player start moved beside it in the copy's set.dat, restored after) | max HP stayed 2500; stock hits took 9 each (2500 -> 2437 after 7 hits) | **not cut** |
+| C3 | Current HP written to 30 (max kept), then hit | 30 -> 21 -> 12 -> 3 -> dead (death + dying events) | +152 is the pool that kills it |
+
+- Verdict: with `"think": "instead"` Legion's HP split doesn't touch Cerberus. It has the full row HP, about 280 Soma
+  hits at level 1. No PR to Dana. The "died in about 3 hits" report fits the online desync fixed in 1ec1604, not the HP.
+- Not covered: online play (two machines), Dana's own row (1200) and placement flags other than 0.
+- Moving the player through body +328 or entity +0x58 doesn't stick. Moving the player start in set.dat does
+  (game coordinates are half the set.dat values).
+- Data: scratchpad `r24\{A..F}.txt`, `*.proxy.log`. State: no harmonyrecomp, pad daemon stopped by its PID, set.dat
+  restored, lock "none".
+
+## Statuses inflicted: stone (owed), 2026-12-04 03:04-03:12 KST (status-infliction session, tonight's OK)
+
+The same kit as above (`status_check/status_run.py <port> <dll> stone [mash_at]`, behaviour mod `stonetest.lua`), the
+same dev proxy (md5 623f9c46...), the dev game, no mnk, ViGEm pad, one penned zombie. Two launches: mashing from 18 s
+(`run_stone`) and from 45 s (`run_stone_45`).
+
+| # | check | evidence | result |
+|---|---|---|---|
+| ST1 | `hod.add_status(p, "stone")` | `has_status(p, "stone")` true from the next update; the player didn't move; HP unchanged (303) | **PASS** |
+| ST2 | stone has no timer | +2820 (the stone slot of the timer row) counts DOWN from 0 while stone (-7.9 after 8 s, -34.4 after 34 s) and nothing cures it: no input for 7 s (run 1) and 34 s (run 2), still stone | as the RE said |
+| ST3 | the game's own break-out | A/X alternately every 0.1 s, stick flipping: free ~0.9 s after mashing began (run 1; the first move at 18.8 s), ~1-2 s (run 2) | **PASS** |
+| ST4 | `ability.40` granted, then `hod.add_status(p, "stone")` | queued (true), `has_status` stayed false (run 1, after the break-out) | **PASS** |
+| ST5 | `attack_rule{add_elements = {"stone"}}` whip on the zombie (its +214 stone value set to -100) | the first hit: enemy +544 0 -> 1 (stoned); the next whips killed it within 1.2 s (HP 8 -> -11.8; the game set its HP back to 8 at the stoning hit, as with poison) | **PASS** |
+
+- **Soft-lock:** stone lasts until the player mashes. A player who presses nothing stays stone for good (34 s
+  measured, no timer in the code). No other way out was seen. A script can end it with `hod.cure_status(p, "stone")`.
+  A stone add while already stone, or right after the immunity grant while still stone (run 2, t 35), changed nothing.
+- Not covered: online (two machines); whether an enemy's hit on a stone player breaks it.
+- Data: `%TEMP%\status_check\run_stone`, `run_stone_45`. State: no harmonyrecomp; editor server stopped by its PID;
+  the dev game's dxgi.dll put back to tools\bin's (md5 afa33086..., copied after the lock was released and no game ran);
+  lock "none".
+
+## Equipment abilities (ability.<name>), retry 2026-12-04 03:08-03:12 KST (ability-grants session): PASS
+
+Correction to the 02:22 entry above: that crash was my test copy. Its `ignore_patterns("game_*")` applied at every
+folder level and left out assets\data\menu\game_ui0.dds (coordinator 13, 2e23650). It was not the game or the 0.7.0
+proxy. This time the copy skipped `logs`/`game_*` only at the top level. Same dev proxy (md5 67b88e9d...), a copy of
+`game`, Simon, chapter 1, `--no-mnk`, no input, through the lock. The test mod calls `hod.add_mastery(p, "subweapon",
+5, 1)` once a second. Phase 1 grants ability.thief_ring 1, ability.master_ring 1 and ability.spiked_boots 50; phase 2
+withdraws them.
+
+| Check | Result |
+|---|---|
+| Ability totals by memory (status stat +404 + 4 id, every 0.25 s) | **PASS**: phase 0: none. Phase 1: 3 = 50.0, 12 = 1.0, 14 = 1.0 (39 samples). Phase 2: all 0.0 (201 samples) |
+| Engine line | `behaviour: equipment abilities: 3 granted to player 0 (object 4122D5C0) in the equipment sum` |
+| Mastery path (8245D008 reads id 12) | **PASS**: 1 point per award before (6 awards), 2 while the Master Ring is granted (9 awards), 1 after (50 awards). Each phase change had one award with the previous phase's points, from the order within that frame |
+| Crash | none |
+
+- Not covered: the drop roll's Thief Ring count (needs kills: penned enemies), the chest counter, two players.
+- State: the game was closed by PID, game_abtest was deleted, and the lock is "none".
+
+## Equipment abilities: the Thief Ring's drop count, 2026-12-04 03:22-03:24 KST (ability-grants session): PASS
+
+Same dev proxy (md5 67b88e9d...), a fresh copy of `game`, Simon, chapter 1, `--no-mnk`, no input, through the lock. The
+test mod's phases: phase 0 grants ability.thief_ring 1, phase 1 adds a second grant (count 2), phase 2 withdraws both.
+Every 2.5 s it kills the nearest enemy with `hod.strike` (power 9999 at the enemy's place, not chased). The kill goes
+through the game's own death handler (82247990), which calls the drop roll 82242F18, and the roll reads ability 14
+(LUCK.md 3.2). Python read the slot the roll reads (stat +404 + 4*14) every 0.25 s and noted its value at each `death`.
+
+| Phase | Kills | Ability 14 at the kills | Expected |
+|---|---|---|---|
+| 0: one grant | 6 | 1.0 | 1 |
+| 1: two grants | 5 | 2.0 | 2 |
+| 2: withdrawn | 3 | 0.0 | 0 |
+
+- Not covered: the drop roll was not stepped through (the value is read from memory at the kill, not inside the roll), a
+  worn ring plus a grant, the chest counter 823AAC68 (needs a chest), and two players. No crash.
+- State: the game was closed by PID, game_abtest was deleted, and the lock is "none".
+
+## Enemy patrol paths phase 2 (owed 289-294, `move path`, two bosses), 2026-12-04 02:56-03:25 KST (patrol paths session)
+
+Uncommitted phase-2 build on 4f62288, `tools/bin/hodproxy/dxgi.dll` (02:43 build; Gaibon rerun on the 03:08 build),
+copy `recomps\wrexxial\game`, no mnk, ViGEm pad, through the lock. Kit: `docs/start_here/level_editor_scripts/
+patrol_check` (mkphase2.py writes the copies, flyers and bosses levels; `PATROL_LEVEL=<name> patrol_run.py`; control
+and gaibon levels made from them). Positions read every ~5 ms (analyse.py).
+- **Copies (owed 293, 294, phase 2): PASS.** Yorick (succ) walked its ping-pong path (703-947) the whole run. The
+  `extend` Skeleton copy walked its path by the hook, then at its AI's first move the log said `its AI has it now,
+  the path lets go` and it chased (90 px/s). The `replace` Skeleton copy with `move path` walked its path at the
+  path's 60 px/s and turned at each end (log `an enemy's own AI or script walks its path`), then chased when the player
+  came within 200 px. The Zombie copy (`replace`, `move path`; a class with no hook row) walked its path all run. The
+  `replace` copy whose AI says only `move stop` stood at 2400 (the level check warned that its AI never says `move
+  path`). Not reached: the hand-back (`move path` again once the player is far); the player stayed close.
+- **Flyers (owed 289, 290): PASS, the Medusa Head refused.** The Peeping Eye rose from its spawn (y 730) to its box
+  loop and then held y 560-640 for 48 s (no drift: the rest_vy fix works). It left the loop and chased once the player
+  was near. The Ghost, Harpy, Ectoplasm, Crow, Ketsugan and Phantom (Giant) Bat each flew their paths; the Harpy and
+  Ectoplasm turned, the others keep one facing as stock. None of these woke with the player 150-220 px below. **A
+  control run with no paths: they didn't wake there either** (stock wake ranges), so the paths don't block wakes. The
+  **R. Medusa Head failed**: about 3 s in, its appear state put it at the left edge of its patrol box (the whole room)
+  and it crossed from there, in the control run too. It is taken out of the path classes (proxy, tools, editor, docs).
+- **Bosses: PASS.** Glasya Labolas slid along its path (804-1146) in its idle pose, facing each way. It noticed the
+  player as they walked past, fought (states 3, 4, 6) and never went back to the path. The Succubus placed with "No
+  disguise" walked its path (1554-1897), then left it and chased the player (to x 863).
+- **Gaibon wake (owed 292): PASS on the rerun.** The first layout kept the player over 100 px away in x (its wake needs
+  |dx| <= 100, |dy| <= 200). Rerun with its path at y 690 over 1150-1450 and the player walking to it: it left the path
+  (states 2, 3) and fought; the player was stopped by its hits at 1147.
+- Not run in game: a game mod's scripted enemy with `hod.enemy_path` (needs a test mod; built and compiled only). The
+  game, the editor server and the pad were closed by PID after each run.
+
+## Timed stone: hod.add_status(p, "stone", 3) ends by itself, 2026-12-04 03:30-03:35 KST (status-infliction session, the coordinator's follow-up)
+
+The status_check kit in its new `stonetimed` mode (`status_run.py <port> <dll> stonetimed`, behaviour mod
+`stonetimed.lua`). The dev proxy with the timed stone (`work\behaviour_dev\out\proxy_status`, md5 4d206bcb...), the dev
+game, no mnk, the ViGEm pad only whips the penned zombie before t 12 and then presses nothing.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| TS1 | `hod.add_status(p, "stone", 3)` at script t 12.01 | returned true; `has_status(p, "stone")` true from t 12.04 | **PASS** |
+| TS2 | the timer | player +2820 read 3.0, then counted down to 0 in 3.0 s (runner 10.71 -> 13.71) | **PASS** |
+| TS3 | it frees itself with no input | stone true at t 14.84, false at t 15.09 and after (the engine's Remedy call); HP unchanged (303) | **PASS** |
+
+- Data: `%TEMP%\status_check\run_stonetimed`. State: no harmonyrecomp; editor server (port 8849) stopped by its PID;
+  lock released; the dev game's dxgi.dll put back to tools\bin's (md5 9b3073f8..., copied with no game running).
+
+## Cast "handled" really replaces the sub-weapon, 2026-12-04 03:00-03:50 KST (reserve-1204-6, coordinator task; commit ac10d45)
+
+Proxy from HEAD + the fix (md5 932c8ef5..., then rebuilt on ae64152 as 4e08e1fd..., same region), a copy of the dev game
+(`recomps\wrexxial\game_cf`, removed afterwards), Ch1, no mnk, ViGEm pad. Test mod `sw-cf`: odd casts answered
+"handled", even ones "native"; it logs cast, cast_fire and shot-kind spawns.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| CF1 | Simon (9), Bible (index 5) | each handled cast: one "cast handled" proxy line, one cast_fire (at 432, 2336, dir 1), 1 shot spawn (the launcher); native casts: 2 | **PASS** |
+| CF2 | Jonathan (2), index 0 | handled cast: cast_fire, no knife made | **PASS** |
+| CF3 | Soma (0), kind 3 index 23 | handled: 1 shot spawn, native: 2 | **PASS** |
+| CF4 | Charlotte (6), spell kind 5 index 8 | handled: cast_fire at the cast point, 1 spawn; native: the spell's own spawns | **PASS** |
+
+- The spawns logged after a handled cast that came right after a native one belong to the earlier native object (they start
+  0.5 s or more later, at that object's cadence). MP and the throw pose stay on a handled cast (spec). The game and the
+  pad daemon were closed by PID, the lock released.
+
+
+## Getsu host: the sword's wave (#298), 2026-12-04 03:48-04:12 KST (reserve 8b956e86, coordinator task)
+
+Copy `recomps\wrexxial\game_fw` with kit `work\fw_kit` (HEAD tools + this fix's template.py, build.py, fuma.json; both
+removed afterwards), pinned proxy md5 15fda9df..., Ch1, no mnk, ViGEm pad. Test character `charhost-fuma13` (seat 13,
+own sword row 0x9E). An Axe Armor penned 40 px ahead and 25 px up.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| FW1 | host with `wave_request` only (li r4,0x90 rebuilt in) | record queued (+0 0x90, kind 1) per swing, but no shot object, no wave, HP 5000 | **FAIL** (led to FW2) |
+| FW2 | cause: ctrl+752 | stock Getsu's record +12 = 0, the host's -1; ctrl+752 written to 0 live: wave shows, 4-5 HP a swing | found |
+| FW3 | host rebuilt with `wave_level` (li r5,0) | ctrl+752 = 0 from the start; wave on each standing swing; HP 5000 → 4996 → 4991 → 4987 → 4982 (stock Getsu: 5000 → 4996 → 4991 → 4987) | **PASS** |
+| FW4 | Axe Armor host: batch 2's `charhost-axeown13` and the plain `charhost-axearmor13` | no HP loss at 40/-25, 24/0 and 30/-20, facing the enemy; the first run faced away | **FAIL**, not the Fuma cause (open) |
+
+- The crouching (XD) and air swings didn't hit the enemy penned 25 px up; not checked further. The host's wave stays at
+  level 0 (stock picks 0-2 from the sword's level, for character ids 10-11 only). The game and the pad daemon were
+  closed by PID, the lock released.
+
+## cast_fire R9-3, R9-4, R9-6 (the thrown sub-weapon example), 2026-12-04 04:24-04:55 KST (reserve-1204-6, coordinator task)
+
+Proxy from HEAD + the handled fix (md5 4e08e1fd..., then 276e6406... with the dir fix), a copy of the dev game
+(`recomps\wrexxial\game_cf`, removed afterwards), stock Simon (9), Ch1, no mnk, ViGEm pad. Test mod `sw-r9`: the worked
+example `examples/lua/thrown_subweapon/main.lua` with Simon's Bible (5) and index 2 claimed "handled", no PC-98 art
+(nothing drawn; the base-game sprite path was refused by hod.sprite), log lines for cast, cast_fire, burst, hit, mastery.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| R9-3 | a hit cutting a throw short | `cast` and `cast_fire` arrive in the same frame on all 11 casts (0 ms apart): the object is made inside the cast; there is no frame for a hit to cut. A live hit wasn't got (the penned sf_bor never hurt Simon) | **PASS** (by construction) |
+| R9-4 | state 16 and its throw point | state 16 = in the air (jump: 11, 14, 16, 17 landing); crouch is 7/8, a crouch cast stands into the throw state 23 (index 2). The point is `p.x`, `p.y` for standing (2336.5), crouch (2336.5) and the jump (2296.4) | **answered** |
+| R9-6a | terrain | a throw to the left burst on the wall at x 278 (0.42 s); right throws ran their 1 s life | **PASS** after the fix |
+| R9-6b | facing | **FAIL, fixed**: the left throw came with dir 1 (launcher +0x58 is a 0/1 flag; flip 1 facing left). After the fix dir -1 and the blade flew left | **PASS** after the fix |
+| R9-6c | one hit per enemy | enemy HP -10 once per throw; blade 1 hit three different enemies once each (`hit` events with the blade's strike) | **PASS** |
+| R9-6d | mastery | **FAIL in the example as written**: `hod.strike_touched` stayed false on every strike (all polled each frame) although they hit, so no burst and no mastery. Through the `hit` event's strike: `add_mastery` true, `mastery` event (2, 5, 1) each hit. The example now uses the `hit` event | **PASS** after the fix |
+
+- Owed: R9-5 (two machines); why `hod.strike_touched` never turns true in the game (bh_strike.h / features.h
+  behaviour_strike_attack). The game and the pad daemon were closed by PID, the lock released.
+
+
+## Axe Armor host: its own axe attack (base_id_sites + the proxy's char_id thunk), 2026-12-04 04:30-04:39 KST (reserve 8b956e86, coordinator task)
+
+Copy `recomps\wrexxial\game_fw` with kit `work\fw_kit` (HEAD tools + the fix's template.py and axearmor.json; both
+removed afterwards), proxy built from e63b9e2 + the fix (md5 0ee18fca...: AXF1, AXF2, AXF4, AXF5; four runs, among them AXF3 and an AXF2
+repeat, on a logging-only debug build of it, md5 a78e39d4...),
+Ch1, no mnk, ViGEm pad. Test characters: batch 2's `charhost-axeown13` (own weapon row) and the plain
+`charhost-axearmor13` (no weapon).
+
+| # | check | evidence | result |
+|---|---|---|---|
+| AXF1 | the id word on seat 13 | proxy: "seat 13: the id word answers 16 at 6 exe sites (host axearmor), 13 elsewhere" | **PASS** |
+| AXF2 | `charhost-axeown13` X on an Axe Armor penned 24 px ahead | motion 73 frames give 2 boxes (entity+2448; before 1); HP 5000 → 4991 → 4981 → 4972, "9" shown | **PASS** |
+| AXF3 | the same on a zombie (penned after 2.5 s) | 10 HP on each swing that landed (two of four) | **PASS** |
+| AXF4 | plain `charhost-axearmor13` | X never starts an attack (state stays 1): no equipped weapon (82450860); not a bug of the fix | note |
+| AXF5 | Getsu host (`charhost-fuma13`, no sites) | wave hits 4-5 a swing, as before | **PASS** |
+
+- Penned 40 px ahead and 25 px up, the Axe Armor host doesn't reach the enemy (a short axe). The game and the pad
+  daemon were closed by PID, the lock released.
+
+## hod.strike_touched on a penned enemy, 2026-12-04 04:39-04:50 KST (reserve-1204-6, coordinator task)
+
+Copy of the dev game (`recomps\wrexxial\game_cf`, removed afterwards), stock Simon, Ch1, no mnk, ViGEm pad; test mod
+`sw-r9` (the thrown sub-weapon example on Simon's Bible, polling `hod.strike_touched` on every strike it made); the
+penned enemy at dx 110 (HP 5000).
+
+| # | check | evidence | result |
+|---|---|---|---|
+| ST1 | why it stayed false (logging build) | the attack thunk ran for every strike with +0xAC = ffffffff (59 calls): the collider's +0x10 step 82482128 resets it each frame, so the resolve never ran; a resolve right after the submit (valid id 8bc00000) met nothing either (32 calls, struck 0) | cause found |
+| ST2 | the fix (proxy md5 2a65ef9c..., HEAD + the enemy-HP hook mark) | 3 throws: enemy HP 5000 -> 4990 -> 4980 -> 4970; each time `strike_touched` true on the update after the hit, for that strike only, and the blade burst on the enemy | **PASS** |
+
+- The game and the pad daemon were closed by PID, the lock released.
+
+## Host-check fix (release review MAJOR #1), single-player regression, 2026-12-04 05:21-05:24 KST (reserve-1204-3)
+
+Commit 97f9d50 (the online role copies the game's check: 8243F6D0, then 82441B00 and 82441F48(me)), proxy built from
+HEAD + the fix (md5 51a8de77...), copy `recomps\wrexxial\game_r24`, `play_chapter.py --number 1 --no-mnk`, a one-file
+Lua mod `hostcheck` logging `hod.is_host()` at load and every 600 frames, through the lock.
+- Boot and chapter 1 (fast start 11.8 s): PASS. 20 samples over 60 s, all responding; first stage_start, spawn,
+  frame, tick and remove lines.
+- `hod.is_host()` offline: **true** at load and at frames 1, 600, ..., 3000. No `online role` line (offline stays
+  offline, so no records are sent or followed).
+- Not covered: two players (owed 285: the guest must now log `online role guest` and `is_host` false).
+- State: the game was closed by PID, and the lock is "none".
+
+## Enemy patrol paths: 1024-path tables (release review MAJOR 2), 2026-12-04 05:25-05:30 KST (patrol paths session)
+
+Uncommitted caps fix on 69354b2, `tools/bin/hodproxy/dxgi.dll` (05:23 build), copy `recomps\wrexxial\game`, no mnk,
+ViGEm pad, through the lock. Kit: `docs/start_here/level_editor_scripts/patrol_check/mkcap.py` (70 Skeletons, each on
+its own 24 px back-and-forth path, no Hard layer), `PATROL_LEVEL=cap [PATROL_DIFF=hard] patrol_run.py <port>`.
+- **Normal: PASS.** hodproxy.log: `kinds: enemy_paths on (70 placements on 70 paths)` (one shared row each; the old
+  code wrote 140 and stopped at 64 paths). All 70 Skeletons went back and forth (x span 17 px each) in state 0 for 20 s.
+- **Hard: PASS** on the rerun: the same 70 rows, all 70 Skeletons moved (span 16.7 px). The first Hard run had an
+  empty Hard layer, which the build makes a Hard with no enemies (nothing spawned): not a paths matter.
+- The game, the editor server and the pad were closed by PID after each run.
+
+## One-way stair support only in stages with a table: release review MAJOR 3 game check (2026-12-04 05:35-05:50 KST)
+
+Asked by the coordinator for fix 18a74f2: the opted-in stairs still work, and a 0.7.0-style level next to it plays as
+stock. The proxy was built from a clean HEAD export plus the fixed collshapes.h (md5 33360f9b) and placed by Play's
+`play_chapter --proxy` (`OW_PROXY`; play_chapter.log: "NOT tools/bin's"). Boot was clean: behaviour self-check
+passed, collshapes self-check equal (1,596,036), `hodkinds 4`, features self-check passed. Copy `recomps\wrexxial\game`,
+no mnk, ViGEm pad. Kit: `mktop.py` (`OW_PLAIN=1` gives the 0.7.0-style level), `m3chapter.py`, `server_nomnk.py` with
+`OW_PROXY` / `OW_ALSO_ON=collision-shapes` (the mod on for Play's run only, as a player with a Stairs chapter has it).
+Both launches had the opted-in mktop level installed as its own chapter (chapter 12, package 21, needs
+collision-shapes).
+
+| launch | level played | proxy log | player (OW_STEPS=top, right then left, twice) | result |
+|---|---|---|---|---|
+| A | 0.7.0-style: the same flights as open stock one-way slopes, no Extended collision, needs nothing | ports on, `1 stage tables` (the installed chapter's); no table line for the played stage31_99; **0** stair-support trace lines | walked under the first open flight and stopped at the plateau wall (x 380): no stair support | **PASS** (stock) |
+| B | the opted-in mktop level (Stairs on) | `2 stage tables`; `stage stage31_99: 8 shapes`; 4,189 stair-support trace lines | crossed the whole level both ways; every flight (player-only, stock-code, filled; ground and peak) climbed to its top, y 672 | **PASS** |
+
+- Before the fix, launch A's stage would have had stair support too: the ports were on, and the old gate was only
+  `ext`.
+- Cleanup: the test chapter was removed (Mod Loader forget + uninstall, its `.hodchapter` and the saved project
+  deleted). Server PIDs 41356 / 18192 stopped; no harmonyrecomp; Play put tools\bin's dxgi.dll back; lock "none".
+  Data: `%TEMP%\oneway_check\m3A`, `m3B`.

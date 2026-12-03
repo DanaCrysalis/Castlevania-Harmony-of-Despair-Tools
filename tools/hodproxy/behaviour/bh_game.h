@@ -40,6 +40,7 @@ enum GameFn : uint8_t {
   GF_HAS_STATUS,     // (Familiars G6) the player component's own status query, its vtable +328 (args: player object,
                      //  status 0 poison / 1 curse / 2 stone): the bridge calls it as (player +0x924, status) -> r3 low byte
   GF_CURE_STATUS,    // 8244DCA0 (player object, status, 0; f1 0): the Remedy item's cure of one status (Familiars G6)
+                     //  and, with flag 1 (f1 a positive hit amount), the game's add path (hod.add_status, CO_STATUS)
   GF_EQUIP,          // (DSS G2, hod.equip) args: player object, character id, slot 0-14, item id (0: the slot's default):
                      //  the equip menu's commit (823EBCC8) done by the bridge: a 0 item = 822248A8's default (unchecked,
                      //  as the menu), any other the check 8245A000; then the setter 8245A400 -> r3 1 equipped, 0 refused;
@@ -78,6 +79,12 @@ enum PlayerField : uint8_t {
                  //  +0x1018 save model +0x2474 + id x 4, u32, ids 1-15; the game adds to it when it saves, so a stage's
                  //  own time comes on top: Dana's ProgressFrame). nil for a remote copy (its save is elsewhere). K7 C4
                  //  prep (DSS_PLAN G3: Pluto's playtime pairs)
+  PF_FEET_X,     // the middle of the box's bottom edge, the point the player stands on (a player on a floor at y 736 has
+  PF_FEET_Y,     //  feet_y ~736): x = PF_X (+0x8EC), y = the position +0x8D8 + the box's bottom +0x98C (2444). The box is
+                 //  +2432 left, +2436 top, +2440 right, +2444 bottom around the position +0x8D4 / +0x8D8; PF_X / PF_Y are
+                 //  its centre (sub_82448730, each frame). The position's place differs per character (game-read
+                 //  2026-12-04 on a floor at 736: Soma 736 with box -40..-1, Jonathan 736 with -43..-1, Alucard 711
+                 //  with -19..24). Music zones' feet
   PF_EQUIP0,     // the equipment's 15 item words: PF_EQUIP0 + slot
   PF_COUNT = PF_EQUIP0 + 15
 };

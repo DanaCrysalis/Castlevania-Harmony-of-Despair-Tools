@@ -15,6 +15,19 @@
 
 static const int kNetPerSecond = 4;
 
+// hod.is_host() -> bool (spec "Scripted enemies online" OE-2): false only on an online guest. The proxy keeps the role
+// (features.h behaviour_enemy_sync_send: 0 offline or not asked yet, 1 the session's host, 2 a guest), asked every
+// 500 ms in a local player's update. WASM: is_host() -> i32 1/0.
+static std::atomic<int> g_net_role{0};
+static int api_is_host(lua_State* L) {
+  lua_pushboolean(L, g_net_role.load(std::memory_order_relaxed) != 2);
+  return 1;
+}
+m3ApiRawFunction(wapi_is_host) {
+  m3ApiReturnType(int32_t);
+  m3ApiReturn(g_net_role.load(std::memory_order_relaxed) != 2 ? 1 : 0);
+}
+
 static uint32_t net_hash16(const char* s, size_t n) {   // (FNV-1a 32, folded)
   uint32_t h = 2166136261u;
   for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)s[i]) * 16777619u;

@@ -570,7 +570,7 @@ def _host_table_row(p):
         raise RecipeError("table-row utility: a weapon index from first + 1 to first + %d is pinned to another mod "
                           "(%s)" % (utility, ", ".join(map(str, sorted(itemslots.LEGACY["weapon"])))))
     w = e["weapon"]
-    sprites = w["sprites"] if p.get("sprites") is None else _int(p["sprites"], "table-row sprites", 0, 0xFFFFFFFF)
+    sprites = w["seat_sprites"] if p.get("sprites") is None else _int(p["sprites"], "table-row sprites", 0, 0xFFFFFFFF)
     magic, version, size, mask_at, _spr = template.WEAPON_ROW
     own, mine = template.sprite_offset(w["slot"]), template.sprite_offset(seat)
     rows = [{"row": w["row"], "check": [[mask_at, "u32", w["mask"]], [own, "u32", w["sprites"]]],

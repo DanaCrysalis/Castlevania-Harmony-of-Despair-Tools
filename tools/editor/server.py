@@ -133,6 +133,8 @@ def export_chapter(project, folder=CHAPTERS, warnings=None):
             **({"music_zones": r["music_zones"]} if r.get("music_zones") else {}),
             # (Target tags and enemies that must be beaten, by placement: the boss_rules kind, hodlib/bossrules.py)
             **({"boss_rules": r["boss_rules"]} if r.get("boss_rules") else {}),
+            # (patrol paths of placed enemies: the enemy_paths kind, hodlib/enemypaths.py)
+            **({"enemy_paths": r["enemy_paths"]} if r.get("enemy_paths") else {}),
             "made_with": version.made_with(version.EDITOR, level_format=sharepack._level_format(project))}, extra_files=extra)
         return out
     finally:
@@ -447,7 +449,8 @@ def collision_shape_catalogue():
                     "on": bool(i.get("on")),
                     "shapes": [{"id": s["id"], "name": s["name"], "kind": s["kind"], "water": s["water"],
                                 "default_code": s["default_code"],
-                                **({"pure": s["pure"]} if s["mask"] is None else {"mask": kinds.mask_picture(s["mask"])})}
+                                **({"alias": s["alias"]} if s.get("alias") is not None else
+                                   {"pure": s["pure"]} if s["mask"] is None else {"mask": kinds.mask_picture(s["mask"])})}
                                for s in c["shapes"]]})   # (pure: made by that cell_height function at the start, §17)
     return out
 
@@ -1623,11 +1626,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     tmp = os.path.join(PROJECTS, "%s.%s.json.tmp" % (name, uuid.uuid4().hex[:8]))
                     with open(tmp, "w") as f:
                         json.dump(data, f)
+                    # (retried: on Windows a file another request or a virus scanner is reading can't be replaced
+                    # for a moment: "Access is denied")
                     if clash and clash[0] != name:   # replace the old file, then give it the new spelling
-                        os.replace(tmp, os.path.join(PROJECTS, clash[0] + ".json"))
-                        os.rename(os.path.join(PROJECTS, clash[0] + ".json"), os.path.join(PROJECTS, name + ".json"))
+                        chapterpack.retry(os.replace, tmp, os.path.join(PROJECTS, clash[0] + ".json"))
+                        chapterpack.retry(os.rename, os.path.join(PROJECTS, clash[0] + ".json"), os.path.join(PROJECTS, name + ".json"))
                     else:
-                        os.replace(tmp, os.path.join(PROJECTS, name + ".json"))
+                        chapterpack.retry(os.replace, tmp, os.path.join(PROJECTS, name + ".json"))
                     # A rename: the level now lives under its new name (same id), so its old file goes.
                     old = q.get("from", [""])[0]
                     if old and old.lower() != name.lower() and NAME_RE.match(old):
@@ -2058,6 +2063,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     allow_reuse_address = False   # (on Windows that would let a second editor share the port)
+    request_queue_size = 64       # (socketserver's 5 is small for a page that starts many requests at once)
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

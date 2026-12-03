@@ -17,7 +17,9 @@ charhost-axearmor13 assembled at seat 13 and re-seated to 14 (body, its page and
 weapon table, text banks, voice banks or overlays).
 """
 import copy
+import glob
 import os
+import re
 import struct
 import sys
 
@@ -95,6 +97,40 @@ def schema(t):
         value="data/opd/player/characterhost{seat}/p_ch{seat}.opd"), "don't fit 40",
         "a body name past his 39 characters")
     refused(t, lambda c: c["states"]["slot_object"]["states"].append(53), "not a slot", "a slot object outside the slots")
+
+
+SITES = {0x8244A8B4: 0x8244A450, 0x8244A024: 0x82449F80, 0x8246295C: 0x824626F0, 0x82462F98: 0x824626F0,
+         0x82463748: 0x824626F0, 0x8246FBB0: 0x8246FB18}   # (base_id_sites: return address -> exe function)
+GEN = os.path.join(os.path.dirname(os.path.dirname(HERE)), "recomps", "wrexxial", "HarmonyRecomp", "generated", "default")
+
+
+def id_sites(t):
+    got = {T.num(s["lr"]): T.num(s["function"]) for s in t["base_id_sites"]}
+    check(got == SITES, "base_id_sites: the six exe sites that branch on id 16 (body-frame attack 8244A450, the motion "
+                        "flag 82449F80, 824626F0's three, the shot start 8246FB18); not 8245A400 (items) or 82459E30 "
+                        "(the save table)")
+    refused(t, lambda c: c["base_id_sites"][0].update(lr="0x9244A8B4"), "not a number in", "a site outside the exe")
+    refused(t, lambda c: c["base_id_sites"][0].update(lr="0x8244A8B6"), "not word-aligned", "an unaligned site")
+    refused(t, lambda c: c["base_id_sites"].append(dict(c["base_id_sites"][0])), "named twice", "a site named twice")
+    refused(t, lambda c: c["base_id_sites"][0].update(function="0x8244A8B8"), "after its function's start",
+            "a site before its function")
+    refused(t, lambda c: c["base_id_sites"].extend([dict(c["base_id_sites"][0], lr="0x%08X" % (0x82500000 + 4 * i))
+                                                     for i in range(11)]), "a list of 1-16", "17 sites")
+    if not os.path.isdir(GEN):
+        print("skip  the sites against the generated exe code (no %s)" % GEN)
+        return
+    found = {}
+    for f in glob.glob(os.path.join(GEN, "*.cpp")):
+        txt = open(f, encoding="utf-8", errors="replace").read()
+        for m in re.finditer(r"// lwz r\d+,576\(r\d+\)\s*\n(?:.*\n){0,6}?\s*ctx\.lr = 0x([0-9A-F]+);\s*\n.*\n"
+                             r"\s*// (cmpwi cr6,r3,16)?", txt):
+            lr = int(m.group(1), 16)
+            if lr in SITES:
+                k = txt.rfind("DEFINE_REX_FUNC(sub_", 0, m.start())
+                found[lr] = (int(txt[k + 20:k + 28], 16), bool(m.group(2)))
+    check(found == {lr: (fn, True) for lr, fn in SITES.items()},
+          "each site returns from the ctrl's vt+576 call in its function and compares the id with 16 (%s)" % (
+              {"%X" % k: ("%X" % v[0], v[1]) for k, v in found.items()}))
 
 
 def patches(t):
@@ -253,6 +289,7 @@ if __name__ == "__main__":
     schema(tt)
     motions(tt)
     patches(tt)
+    id_sites(tt)
     host_entry()
     real(tt)
     test_character()

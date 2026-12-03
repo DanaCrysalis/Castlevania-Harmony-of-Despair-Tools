@@ -38,6 +38,7 @@ import binascii
 import hashlib
 import ntpath
 import os
+import re
 import struct
 import tempfile
 import time
@@ -698,6 +699,8 @@ class NdsRom(_Rom):
             self.title = h[0:12].rstrip(b"\0").decode("ascii", "replace")
             self.game_code = h[12:16].decode("ascii", "replace")
             self.fnt_off, self.fnt_size, self.fat_off, self.fat_size = struct.unpack_from("<IIII", h, 0x40)
+            self.arm9_off, self.arm9_size = struct.unpack_from("<I", h, 0x20)[0], struct.unpack_from("<I", h, 0x2C)[0]
+            self.y9_off, self.y9_size = struct.unpack_from("<II", h, 0x50)
             if self.fnt_off + self.fnt_size > self.size or self.fat_off + self.fat_size > self.size or \
                     self.fnt_size < 8 or self.fat_size % 8:
                 raise DumpError("not an NDS ROM (its file tables are outside the file)")
@@ -744,8 +747,39 @@ class NdsRom(_Rom):
             if len(self.files) > MAX_DIR_ENTRIES or self._entries > MAX_DIR_ENTRIES:
                 raise DumpError("damaged NDS file table (too many files)")
 
+    # (the code files no folder names, by DSVEdit's names in its ftc/ folder: the arm9, its overlay table and each
+    # overlay; a real file of the same name wins. romart's ds-sprite reads sprites kept in the game's code)
+    FTC_RE = re.compile(r"ftc/(arm9\.bin|arm9_overlay_table\.bin|overlay9_(\d{1,3}))\Z")
+
+    def _ftc(self, key):
+        m = self.FTC_RE.match(key)
+        if m is None:
+            return None
+        if m.group(1) == "arm9.bin":
+            return self.read_range(self.arm9_off, self.arm9_size)
+        if self.y9_size % 32 or self.y9_size > 0x10000:
+            raise DumpError("damaged NDS overlay table")
+        y9 = self.read_range(self.y9_off, self.y9_size)
+        if m.group(2) is None:
+            return y9
+        for i in range(0, len(y9), 32):
+            oid, fid = struct.unpack_from("<I", y9, i)[0], struct.unpack_from("<I", y9, i + 24)[0]
+            if oid == int(m.group(2)):
+                if fid * 8 + 8 > len(self._fat):
+                    raise DumpError("damaged NDS overlay table")
+                s, e = struct.unpack_from("<II", self._fat, fid * 8)
+                if e < s:
+                    raise DumpError("damaged NDS file table")
+                return self.read_range(s, e - s)
+        raise DumpError("%s is not in the ROM" % key)
+
     def read_file(self, path):
-        fid = self.files.get(path.replace("\\", "/").strip("/").lower())
+        key = path.replace("\\", "/").strip("/").lower()
+        fid = self.files.get(key)
+        if fid is None:
+            data = self._ftc(key)
+            if data is not None:
+                return data
         if fid is None or fid * 8 + 8 > len(self._fat):
             raise DumpError("%s is not in the ROM" % path)
         s, e = struct.unpack_from("<II", self._fat, fid * 8)

@@ -1,5 +1,18 @@
 # HoD Map Editor: start here (main coordinator)
 
+**2026-12-04 ~03:40 KST, coordinator 13 (local_de363c0a): NEXT RELEASE APPROVED.** User (2026-12-04 ~01:00): once
+everything is game-tested and fixed as far as possible, run the Opus max review over every change since 0.7.0, fix
+MAJOR/CRITICAL, bump, build (no Dana .hodmods), publish via publish/publish_snapshot.py, push + GitHub release (memory
+`release-0-7-1-plan`). Drafts: docs/release_drafts/RELEASE_NOTES_NEXT.md + DISCORD_NEXT.md (4edaad1). Done tonight on
+main: one-way collision set (df5dcf9, game PASS 2c8540f, enemy walker a799341), enemy-switch groups/mirrors (563c379,
+EG-1..5 PASS), boss_rules.txt write fix c4d75de + hub decoder fix 0017435, patrol paths 57f79fc (game PASS), scripted
+enemies online 1ec1604, statuses 9ecc64f/f4c3e3f, equipment abilities 8d648e0/359a918, DoS/PoR ROM art b6bc0ef/385c1b9,
+Alucard host fix 2358694, suite fixes 0d33eed/4f62288. In flight (reserves renamed): patrol phase 2 + bosses
+local_438c6566, Fuma host hit #298 local_8cb4737d, Axe Armor modifiers #299 local_33d5116b, cast_fire #300
+local_a8b02949, music zones local_c09625fc, stone seconds local_ea3e8d10, Thief Ring drop read local_063f26d8, chest
+open #301 local_3408a64c. Owed online (two players): enemy sync, gates EG-6, statuses, patrol 277. Shared git index is
+stale (old staged copies): never commit from it.
+
 **Status 2026-12-02 late (coordinator 10, id in `CLAUDE.local.md`): latest release 0.6.1-SUPERALPHA** (not pushed;
 the user cancelled the push/release). Since then on main: **all 12 characters are hosts** (templates da5eaac Julius,
 805435d, aeac840, 7a95736, e8a4a06, 55f6688, 8a97444; proxy rows ca9e277 + b81ad8a); **Dana's five mods no longer ship**
@@ -74,8 +87,9 @@ MB-4 PASS (runner 26): boss rules fully game-checked. Runner 26 queue empty (idl
 never clears + #3 l-boss-more listener -> r18; #2 wasm examples lack builds + package check, #5 publish_snapshot
 excludes Dana's code (decided: exclude by prefix) -> r12; #4 resizeLevel skips music zones -> r9. Then 0.7.0 build+push.
 #2 + #5 DONE 0b77494 (r12). #4 DONE 9578563 (r9). #1 + #3 DONE a3c5068 (r18: solo/co-op-only must-beat refused at build). ALL 5 FIXED.
-**RELEASE 0.7.0-SUPERALPHA in progress: r12 local_a6bd8bea (Sonnet)** builds from a clean worktree, pushes the snapshot to
-the user's repo, creates the GitHub release. Open user question: leave Dana's code in GitHub history (0.6.1 snapshot)? NOTE for the release: work/publish holds a TEST snapshot 1ba53f3 (from 55df854) on top of
+**RELEASE 0.7.0-SUPERALPHA PUBLISHED (r12):** release/0.7.0-superalpha e95f7f8, main c1755c4; 7z 50,085,950 B md5
+c8b7ca1f, zip md5 73e9793d; snapshot 04534d8 pushed to diabloterrorgf/Castlevania-Harmony-of-Despair-Tools; GitHub
+pre-release v0.7.0-SUPERALPHA (7z+zip). Not installed. Worktree work/release070 still there (junctions inside). User 2026-12-03: Dana's code may stay in GitHub history as an old example, but no release carries her .hodmods: the 0.6.1 release 7z/zip (which had all five by mistake) were replaced with repacks without them (originals in dist/original_0.6.1_assets/). NOTE for the release: work/publish holds a TEST snapshot 1ba53f3 (from 55df854) on top of
 origin/main 71c8f7d: drop it (reset work/publish to origin/main) before the real --ref release/0.7.0 --push. The
 0.6.1 snapshot already on GitHub contains Dana's folders (shipped with her OK then); 0.7.0 removes them going forward.
 Unchecked-in-game release risks: music zones, six newer host templates, boss rules online. Minor shot_path note (r6): a right-moving pathed shot outlives the room

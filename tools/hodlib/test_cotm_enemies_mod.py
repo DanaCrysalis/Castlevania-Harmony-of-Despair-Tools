@@ -477,8 +477,19 @@ def scripted_build(tmp):
     check(cotmkit.SCRIPTED is True and mh._cotm_scripted() is True, "cotmkit.SCRIPTED is on: CotM ships scripted")
     m1, f1 = mh.cotm_enemies(EXE, None, COTM_ZIP, scripted=True)
     with zipfile.ZipFile(BUILT) as z:
-        check(sorted(z.namelist()) == sorted(["hodmod.json"] + list(f1)) and
-              json.dumps(mh.stamp_uuids(m1), indent=1) == z.read("hodmod.json").decode("utf-8") and
+        # (made_with.version is the tools' version at build time: the committed copy is the old reference build
+        # (Dana's mods no longer ship, 72559a4), so only that stamp may differ; every other byte must match)
+        fresh = json.loads(json.dumps(mh.stamp_uuids(m1)))
+        old = json.loads(z.read("hodmod.json").decode("utf-8"))
+        check(isinstance(old.get("made_with"), dict) and set(old["made_with"]) == set(fresh["made_with"]) and
+              old["made_with"]["tool"] == fresh["made_with"]["tool"], "the committed manifest's made_with stamp: "
+              "the same keys and tool (version %s, this build %s)" % (old.get("made_with", {}).get("version"),
+                                                                     fresh["made_with"]["version"]))
+        text = z.read("hodmod.json").decode("utf-8")
+        old_text = json.dumps(old, indent=1)
+        old["made_with"]["version"] = fresh["made_with"]["version"]   # (that one field, in the parsed copy)
+        check(sorted(z.namelist()) == sorted(["hodmod.json"] + list(f1)) and text == old_text and
+              json.dumps(mh.stamp_uuids(m1), indent=1) == json.dumps(old, indent=1) and
               all(z.read(n) == b for n, b in f1.items()),
               "the committed cotm-enemies.hodmod is the scripted build (manifest and scripts)")
     out = os.path.join(tmp, "cotm-scripted.hodmod")

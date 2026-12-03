@@ -131,6 +131,24 @@ them.
   `proof-nathan-host/offline/test_dss.lua` mock keeps one handler per event, so it fails on a mod with two `hurt`
   handlers (the engine allows several). Our own proof `dss.lua` never got patch B (still 0x91); it doesn't ship.
 
+## Second GitHub check (2026-12-03, r5)
+
+- **Dana merged PR #1 herself** (2b0c7fc, 12-03 02:05 KST; no comment from her) and added 79f98c2 (docs: Nathan v9
+  "needs HoD Tools after 0.6.1", v8 for 0.6.1). Nothing else: no issues, releases or discussions; her checker, native
+  Rusty/Shanoa, Glyphs, Familiars, Shield Rod and README open list unchanged since 67001d4. Nothing asked of us.
+- **Her four files pass 0.7.0's rules** (main): `former_problem` None, `privileged` empty, `hodtools check` loads all
+  Lua (needs-files only), all have a `builds` list. Versions: nathan 9, glyphs 8, familiars 9, shield-rod 7.
+- **PR [DanaCrysalis/CVHDmods#2](https://github.com/DanaCrysalis/CVHDmods/pull/2) opened (user asked; fork branch
+  `tools-070`, e6f9b40, docs only):** `contrib/hod-tools/tools-0.7.0/README.md`. 0.7.0 ships none of her mods, and the
+  0.6.1 downloads were repacked without them, so `hodmod_dropin.py` `base`/`pack` and her four builders (they read
+  the tools' shipped file) stop on a fresh install and work only from a kept `hodmods/_shipped/`. The note also says
+  what 0.7.0 checks instead (FORMER rules, higher version wins, added one on a tie), and suggests building from her
+  own `hodmods/<id>/` and using `hodtools check`. The contrib README now says "0.7.0-SUPERALPHA or later". Reviews:
+  3 Sonnet rounds (round 1 MAJOR fixed, round 2 one fix, round 3 clean).
+- **Correction:** the earlier "Glyphs must be v9+" point was wrong and is not in the PR. 0.6.1 shipped nathan 7,
+  glyphs 7, familiars 8, shield-rod 7; FORMER's 9s are dev builds after 0.6.1, so her v8 already beats any leftover
+  file. Still unsent: request H's equipment-move answer (stats in 0.7.0).
+
 ## Rules that apply (user, 2026-12-01)
 
 - No compiled mod code ships; nothing mod-specific goes in the proxy. Everything new goes in Lua/WASM.

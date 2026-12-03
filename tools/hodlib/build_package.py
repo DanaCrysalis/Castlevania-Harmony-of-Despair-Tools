@@ -117,7 +117,8 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 HIDDEN_WARP_MAGIC = 0x48494445
 HIDDEN_WARP_AUTO = 0x4155544F
 HIDDEN_WARP_DOOR = 0x444F4F52
-HIDDEN_WARP_MAGICS = (HIDDEN_WARP_MAGIC, HIDDEN_WARP_AUTO, HIDDEN_WARP_DOOR)
+HIDDEN_WARP_SWON = 0x53574F4E   # ("SWON": off until the gimmick it is linked under sends it on, ENEMY_GATES.md)
+HIDDEN_WARP_MAGICS = (HIDDEN_WARP_MAGIC, HIDDEN_WARP_AUTO, HIDDEN_WARP_DOOR, HIDDEN_WARP_SWON)
 
 
 def hidden_warps(project):
@@ -571,10 +572,19 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
     # proxy's engine kind boss_rules, which Enhanced Level Editor Features turns on (hodlib/bossrules.py).
     from . import bossrules
     boss_rows = bossrules.project_rows(project)
+    # Patrol paths of placed enemies: the proxy's engine kind enemy_paths, which Enhanced Level Editor Features turns on
+    # (hodlib/enemypaths.py, ENEMY_PATROL_PATHS.md)
+    from . import enemypaths
+    enemy_paths = enemypaths.project_data(project)
     gated = bossrules.gated_needs(project)
     if gated:
         raise ValueError(gated[0] + " (place it for both solo and co-op, or untick Must be beaten)")
-    needs = shape_ids + ([COLLISION_SHAPES_MOD] if hidden_warps(project) or boss_rows else []) + \
+    # One-way stairs (the Slope line's Stairs option, ONE_WAY_COLLISION.md): an Enhanced Level Editor Features option,
+    # so a level drawn with it needs that game mod (its cells are the game's own floor slopes)
+    stairs = project.get("oneway_stairs") is True and project.get("collision_ext") is True
+    # (enemy switches waiting for a group of enemies, ENEMY_GATES.md: gate rows, or a switch's group with no enemies)
+    needs = shape_ids + ([COLLISION_SHAPES_MOD] if hidden_warps(project) or boss_rows or stairs or enemy_paths or
+                         bossrules.uses_gates(project) else []) + \
         needed_game_mods(project) + ([stagetime.MOD_ID] if time_limit else []) + ([musiczones.MOD_ID] if zones else [])
     project["needs_hodmods"] = [h for i, h in enumerate(needs) if h not in needs[:i]]
     # A busy level (the level editor's object memory estimate, saved as object_memory_mib): more object memory from the
@@ -748,7 +758,8 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
                 "needs_hodmods": project.get("needs_hodmods") or [], "needs_mods": project.get("needs_mods") or [],
                 "item_slots": project.get("item_slots") or {}, "time_limit": time_limit,
                 "needs_object_heap_mib": obj_mib, "collision_shapes": project.get("collision_shapes") or [],
-                "music_zones": project.get("music_zones") or [], "boss_rules": boss_rows}
+                "music_zones": project.get("music_zones") or [], "boss_rules": boss_rows,
+                **({"enemy_paths": enemy_paths} if enemy_paths else {})}
 
     # Swap the finished package in, then drop older installs of this project under other package numbers
     # (the game would otherwise list the same stage twice).
@@ -824,4 +835,5 @@ def _build(project, lib_dir=None, install=True, out_dir=None):
             "needs_hodmods": project.get("needs_hodmods") or [], "needs_mods": project.get("needs_mods") or [],
             "item_slots": project.get("item_slots") or {}, "time_limit": time_limit,
             "needs_object_heap_mib": obj_mib, "collision_shapes": project.get("collision_shapes") or [],
-            "music_zones": project.get("music_zones") or [], "boss_rules": boss_rows}
+            "music_zones": project.get("music_zones") or [], "boss_rules": boss_rows,
+                **({"enemy_paths": enemy_paths} if enemy_paths else {})}

@@ -5,6 +5,12 @@
 //     query (vtable +328); any player. status: "poison", "curse", "stone" or 0..2 (the game's numbers)
 //   hod.cure_status(p, status) -> bool: queued for p's drain like hod.heal (this machine's live player only); there the
 //     status is queried and, if p has it, cured by the Remedy item's call 8244DCA0
+//   hod.add_status(p, status [, seconds or {seconds = n}]) -> bool: queued for p's drain the same way; there the game's
+//     own add path (8244DCA0 flag 1, as a hit's status bits) runs with its immunity checks (ability 38-40, stone's
+//     ground / state checks), effect and voice; seconds (1/60 s-1 hour) then sets the timer if the status took (nil:
+//     the game's 30 s / 10 s; stone: none, the player mashes out). Stone with seconds: the engine cures it with the
+//     Remedy call when its timer +2820 reaches 0 (withdrawn if it ends first, dropped at the stage's end). Enemies: a
+//     hit's status bits (attack_rule, strike), not this call
 //   hod.cast_skill{player = p, kind, index, level = 0, x = p.x, y = p.y, dir = p.facing} -> handle or nil: the skill
 //     object the game's factory 82487EF8 makes for p (kind: a cast kind, 1-11 or a name of hod.cast_kinds, turned into
 //     the game's kind as the launcher does (bh_game.h game_skill_kind); index 0..0xFFFF; level 0-based 0..98; dir 1 or
@@ -15,6 +21,7 @@
 //   hod.exists(h) -> bool: h is live, and for a game object (player, enemy, actor, shot) the game's handle table still
 //     names it (an orb that arrived, a shot that ended: false); a read, any time
 // WASM: has_status(p, status) -> i32 1 / 0, -1 no call now; cure_status(p, status) -> i32 1 queued / 0;
+//   add_status(p, status, f64 seconds (0: the game's)) -> i32 1 queued / 0;
 //   cast_skill(p, cast kind, index, level, f64 x, f64 y, dir) -> i32 handle or 0; soul_orb(enemy, p, f64 x, f64 y)
 //   -> i32 handle or 0; exists(h) -> i32 1 / 0. A bad argument traps.
 #pragma once
@@ -64,6 +71,32 @@ static int api_cure_status(lua_State* L) {
   if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
   if ((a.index = status_of(L, 2)) < 0)
     return luaL_error(L, "%s: status must be \"poison\", \"curse\", \"stone\" or 0-%d", fn, kStatusMax);
+  lm_charge(L, kGameCallCost * 2);
+  lua_pushboolean(L, char_action_queue(L, a));
+  return 1;
+}
+// hod.add_status(p, status [, seconds or {seconds = n}]): seconds 1/60 s to 1 hour; nil: the game's own time (poison
+// 30 s, curse 10 s, stone none: the player mashes out). Stone with seconds also ends by itself (bh_game_api.h).
+static const double kStatusSecondsMax = 3600;
+static bool status_seconds_ok(double s) { return std::isfinite(s) && s >= 1.0 / 60 && s <= kStatusSecondsMax; }
+static int api_add_status(lua_State* L) {
+  const char* fn = "hod.add_status";
+  CharAction a = {};
+  a.op = CO_STATUS;
+  if (!(a.player = lm_to_handle(L, 1, K_PLAYER))) return luaL_error(L, "%s: the first argument must be a player", fn);
+  if ((a.index = status_of(L, 2)) < 0)
+    return luaL_error(L, "%s: status must be \"poison\", \"curse\", \"stone\" or 0-%d", fn, kStatusMax);
+  int t = lua_type(L, 3);
+  if (t == LUA_TTABLE) {
+    lua_getfield(L, 3, "seconds");
+    lua_replace(L, 3);
+    t = lua_type(L, 3);
+  }
+  if (t != LUA_TNIL && t != LUA_TNONE) {
+    if (t != LUA_TNUMBER || !status_seconds_ok(lua_tonumber(L, 3)))
+      return luaL_error(L, "%s: seconds must be a number from 1/60 to %d", fn, (int)kStatusSecondsMax);
+    a.amount = lua_tonumber(L, 3);
+  }
   lm_charge(L, kGameCallCost * 2);
   lua_pushboolean(L, char_action_queue(L, a));
   return 1;
@@ -227,6 +260,24 @@ m3ApiRawFunction(wapi_cure_status) {
   a.op = CO_CURE;
   a.player = wg_player(wh);
   a.index = status;
+  WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
+  m3ApiReturn(a.player && char_action_put(*wm->mod, a, false) ? 1 : 0);
+}
+m3ApiRawFunction(wapi_add_status) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(int32_t, wh);
+  m3ApiGetArg(int32_t, status);
+  m3ApiGetArg(double, seconds);
+  if (status < 0 || status > kStatusMax) m3ApiTrap("hod.add_status: status 0-2");
+  if (!wh) m3ApiTrap("hod.add_status: the first argument must be a player");
+  if (seconds != 0 && !status_seconds_ok(seconds))
+    m3ApiTrap("hod.add_status: seconds 0 (the game's), or 1/60 s to 1 hour");
+  if (!wm_pay(runtime, kGameCallCost * 2)) m3ApiTrap(wm_pay_trap(runtime));
+  CharAction a = {};
+  a.op = CO_STATUS;
+  a.player = wg_player(wh);
+  a.index = status;
+  a.amount = seconds;
   WasmMod* wm = (WasmMod*)m3_GetUserData(runtime);
   m3ApiReturn(a.player && char_action_put(*wm->mod, a, false) ? 1 : 0);
 }

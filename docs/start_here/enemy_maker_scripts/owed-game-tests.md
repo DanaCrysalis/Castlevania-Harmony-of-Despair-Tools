@@ -659,3 +659,159 @@ Harness: side-session-notes local_a372b2e4-...\runner22\em_boss.py (boss1|boss2|
      own HP (memory read), and drops its item. After killing it the Monster Compendium lists it ("No." 153 and up)
      as never defeated: no name, stats or kill count, and no crash. Optional: the same level in package 20 still
      counts the kill (regression).
+
+## One-way stairs (added 2026-12-03; nothing run in game yet)
+
+Level editor, Slope line (S) with **Stairs (one-way)** (docs/research/ONE_WAY_COLLISION.md §1). Test level: a 45°
+stair going up to the right and one going up to the left, free-standing between two floors, one crossing over a
+walkway; Play on Wrexxial v0.6.0 with the ViGEm pad.
+
+239. (tested 2026-12-03: FAIL, the player falls off free-standing stairs; see results) **Walk the stairs:** walk up and down both stairs; at the top and bottom you step on and off without a bump.
+240. **Through from below:** jump up through a stair from under it (head never stops) and land on it on the way
+     down; walk along the walkway under the crossing stair without touching it.
+241. **Drop through:** Down + jump on a stair drops through it like a 0x21 platform.
+242. **Stair foot from behind:** walk on the floor into the back of a stair's lowest cell: expected blocked (a
+     16 px step; note it if the player instead steps up or passes).
+
+## One-way walls and ceilings (added 2026-12-03; nothing run in game yet)
+
+Enhanced Level Editor Features v9 + a HoD proxy with `hodkinds 4` (docs/research/ONE_WAY_COLLISION.md §4). Rebuild
+the proxy into tools\bin\hodproxy first. Test level: a corridor with a column of 3 "One-way wall, stops going right",
+one of "... stops going left", a row of "One-way ceiling" 3 cells above a floor; Play on Wrexxial v0.6.0, ViGEm pad.
+
+243. (tested 2026-12-03: PASS, see results) **Boot:** the log's kinds line names `hodkinds 4`; the collshapes self-check line says equal; no kinds error.
+244. (tested 2026-12-03: FAIL, the player walks through both walls; see results) **Walls, player:** walk and dash into each wall from its blocking side: stopped flush, no jitter; from the other
+     side: walk straight through (note any snap or push while inside). Stop while inside, then turn back: note where
+     the player is pushed.
+245. (re-run 2026-12-03: from above PASS too) (tested 2026-12-03: from below PASS, from above not run; see results) **Ceiling, player:** jump into it from below: the head stops. It is no floor:
+     drop onto it from above: you fall through. Jump while standing inside it: note the push.
+246. **Enemy:** an Axe Armor (or a zombie) patrolling into a one-way wall from each side: blocked one way, through the
+     other (memory read of x).
+247. **Shots:** a whip / sub-weapon and an enemy shot through each wall both ways: note which stop.
+
+## Player-only stairs (added 2026-12-03; nothing run in game yet)
+
+Enhanced Level Editor Features v9 + a HoD proxy with `hodkinds 4` (docs/research/ONE_WAY_COLLISION.md §5). The same
+test level as 239-247: next to the enemies-use stairs, one player-only flight at each angle (45°, over 2 cells, over 4
+cells), rising and falling, plus one in water if there is room; penned enemies at the foot and on top of each kind.
+
+248. (tested 2026-12-03: alias equals stock, but the stairs drop the player as 239; see results) **Player:** walk up and down each player-only flight at each angle; jump up through it; down + jump drops through;
+     it must behave exactly like the enemies-use flight beside it (memory read of the player's y along the way).
+249. (tested 2026-12-03: inconclusive, every enemy dropped incl. enemies-use; see results) **Enemies, player-only:** a zombie / axe armor walking into the foot of a player-only flight passes under it (no
+     climbing); one placed on top falls through it (memory read of the enemy's y).
+250. (tested 2026-12-03: FAIL, the axe armor on the enemies-use peak dropped; see results) **Enemies, enemies-use:** the same enemies on the enemies-use flight climb / stand on it as in the base game.
+251. **Others:** an item drop (heart) landing on a player-only flight: note whether it rests or falls (falls is
+     expected, §5).
+252. **Room codes:** a room with both kinds and other shapes: the level starts (no kinds error), each cell behaves as
+     drawn.
+
+## One-way collision re-run (added 2026-12-03 after the fixes; nothing run in game yet)
+
+The fixes of ONE_WAY_COLLISION.md §6 (proxy stair support, `oneway-walls` walk hook). Kit and level:
+docs/start_here/level_editor_scripts/oneway_check/README.md. ONE launch when the user says so; then re-mark 239-252.
+
+253. (tested 2026-12-03: PASS) **Boot:** the features line lists `oneway-walls: 1 hooks`; the collshapes self-check equal; trace lines present.
+254. (tested 2026-12-03: FAIL, still drops at joints and mid-flight; see results) **Stairs, player:** every flight (stock-code 45°, player-only 45° / 2-cell / 4-cell) is walked up to its peak
+     (y 672) and down both ways without falling; the stock and player-only 45° y profiles match (cmp.py).
+255. (tested 2026-12-03: not judged; see results) **Stairs, drop:** down + jump on a stair drops through to the floor (not caught by the piece above). (Walking
+     under a flight is checked offline only: this level's flights stand on the floor, nothing walks under them.)
+256. (tested 2026-12-03: FAIL, enemies stuck / can't climb; see results) **Stairs, enemies:** the axe armor on the enemies-use peak stays on the stairs; the one on the player-only peak
+     falls (frames / memory).
+257. (tested 2026-12-03: FAIL, both walls pass both ways; see results) **Walls:** each 3-cell wall stops the player flush from its blocking side and lets it through from the other;
+     turning back inside a wall pushes the player out the way it came.
+258. (tested 2026-12-03: PASS) **Ceiling from above:** walking off the stock stairs' top onto the one-way ceiling falls through it.
+
+## One-way collision 2nd re-run (added 2026-12-04 after the second fixes; nothing run in game yet)
+
+The fixes of ONE_WAY_COLLISION.md §7 (stair support on every row + the ground class read, the wall walk check's
+direction) and the new one-way floor. Same kit (README "2nd re-run"); ONE launch when the user says so. 253-258 stay
+owed with it (they failed on the first re-run).
+
+259. **Boot:** a fresh proxy build boots (self-check equal, `hodkinds 4`, `oneway-walls: 1 hooks`).
+260. **Stairs:** each flight (stock-code 45°, player-only 45° / 2-cell / 4-cell) walks up and down both ways with no
+     drop and no stutter, like the filled stock stairs (`stairs_up`); Down + jump still drops through.
+261. **Walls:** blocked at the face from the blocking side, walked through from the other (steps wall_*).
+262. **One-way floor:** jumping from below passes up through it and lands on top (feet y 687); Down + jump there does
+     nothing; walking off its end falls to the floor.
+263. **Enemies, control pen:** the axe armor beside the stock filled flight (cols 103-118): does it climb? If not,
+     the axe AI never climbs stairs, and 256 / 250 are not the one-way kinds' fault.
+264. **Enemies, one-way pens:** the enemies-use peak armor stays on its stairs and climbs as the control one does;
+     the player-only peak armor falls through (stuck in the pen is fine).
+
+## Enemy-switch groups and switched mirrors (added 2026-12-04; docs/research/ENEMY_GATES.md §5)
+
+265. **Boot:** the log says `kinds: boss_rules on (... gate rows; hodgates 1)` and gimmick_tags on with 4 tags; no fingerprint warning for 8238F070 / 8238F0A8 / 823AF7D0.
+266. **Group door:** two penned enemies in group 1, a group-1 enemySwitch (send on) with a bossDoor under it: the door stays shut after the first kill and opens after the second (log `enemy switch group 1 fires`).
+267. **Switched mirror:** a SWON warpMirror under a group switch: not drawn and no prompt before the group is beaten; drawn and warps (RT) after.
+268. **Stock switch:** a plain enemySwitch (no group) on a penned enemy still opens its door when that enemy dies.
+269. **Retry:** retry the stage after the door opened: the door is shut again and the group waits again.
+270. **Online (needs two players):** the group door opens for both.
+
+## Enemy patrol paths (added 2026-12-04; docs/research/ENEMY_PATROL_PATHS.md §4)
+
+271. (tested 2026-12-04: PASS, see results) **Boot:** with a custom chapter whose enemies have paths, the log says `kinds: enemy_paths on (N placements on M paths)` and no fingerprint warning for 8224C478 / 82241F10; with no paths (or only default chapters) it says `enemy_paths off (no enemy_paths.txt)` and the two hooks are not installed.
+272. (tested 2026-12-04: PASS, see results) **Walkers:** a Skeleton (ya_skl) and an Axe Knight (axe_am) on ping-pong paths walk between the points at the path's speed while the player is away, turn at each end, play their walk animation, and stay on the floor.
+273. (tested 2026-12-04: PASS, see results) **Flyer:** a Peeping Eye (eye) on a looping box path flies the box.
+274. (tested 2026-12-04: PASS, see results) **Player seen:** walking up to each pathed enemy, it leaves the path and fights exactly as a stock one (log `left its idle state`); with resume on it goes back to its path once it is idle again.
+275. (tested 2026-12-04: PASS, see results) **Control:** an enemy of the same class with no path in the same level stands and acts as in a stock stage.
+276. (tested 2026-12-04: PASS, see results) **Default chapters stay vanilla:** with the patrol level's kind file still in place, start a default chapter: no `recorded on path` line in the log and its enemies act as usual.
+277. **Online (needs two players):** the host's enemies walk their paths; the guest sees what the host sends (only the host drives them).
+
+## Catacombs ("The Moonlight Within") online, tester report (added 2026-12-04; docs/research/ONLINE_COOP_REPORT_2026-12-04.md)
+
+278. **Single player, scripted CotM (0.6.1's `cotm-enemies` v4) in the real chapter:** the boss chest is NOT there before Cerberus dies; Cerberus is visible from the start, wakes in its room, read its HP and max HP (stand-in +152 / +156) right after spawn, before any hit (expected 300 if Legion's 25 % core share applies, 240 with placement flags 0, 1200 if not) and the placement's flags word; the chest comes after its death. Log: think thunks for pworm/sbomb/cerbs, no `first death` for cerbs before the fight.
+279. **Two players, same package and chapter file, host = player A (needs the user + the tester):** both start the Catacombs through the Mod Loader's Online. Before the boss room, B writes down whether Cerberus is in the boss room on B's screen (go in, look, leave). Expected with 0.6.1: it may stand in different places on A and B (the scripts run on each PC). Collect both `hodproxy.log` files.
+280. **Same, B fights alone:** A waits away from the boss room; B fights Cerberus. Does it die on A's screen at the same moment (type-9 death), and does the chest appear for A?
+281. **Same, A fights alone:** swap roles of 280.
+282. **Early chest:** at the stage start both players report whether the boss chest is already shown on their map/boss room; if yes, note who saw it first and whether `first dying` for cerbs is in that player's log.
+283. **Lag:** the same two players play stock Chapter 1 and then the Catacombs through the Mod Loader's Online with "Steadier connection" on; note where spikes happen (both maps, or only the Catacombs).
+
+## Scripted enemies online: the host's position record (added 2026-12-04; spec "Scripted enemies online", enemysync.h; dev DLL workehaviour_dev\out\enemysync_proxy\dxgi.dll)
+
+284. **Single player, no regression (lock, --no-mnk):** boot check (alive ~25 s), then a level with a scripted `instead` enemy (the CotM proof's pworm/sbomb or `cotm-enemies`) and a default chapter. Expected: the enemies act exactly as before; offline the log has no `online role` line and no `first enemy following` line (the role stays offline, and the default chapter never asks it).
+285. **Two players, same package and chapter (user + tester), host = A:** both start the Catacombs through the Mod Loader's Online. A's `hodproxy.log` must show `behaviour: online role host (scripted enemies: this machine sends their positions)`, B's `online role guest (... following the host's positions)` and, once a scripted enemy is near, `first enemy following the host's record (net id N)`.
+286. **Same place on both screens:** both stand in the Poison Worm / Skeleton Bomber rooms and in Cerberus's room, side by side on a voice call; each says where the enemy is (left/right wall, mid-air, which platform) for about 30 s. Expected: the same spot on both, at most a short lag (under ~0.3 s) and no lasting gap; a gap that keeps growing or an enemy teleporting back and forth every second is a FAIL (note which enemy).
+287. **Cerberus once, chest at the end:** at the stage start the boss chest is NOT shown on either PC. B fights Cerberus while A watches from inside the room: it is in the same place on both, its HP bar falls on both, it dies once on both at the same moment, and the chest appears only then on both. Then swap roles in a second run (A fights, B watches).
+288. **Guest without records (older build check):** B uses the 0.6.1 package's dxgi.dll while A uses the new one (or the other way round). Expected: no crash on either; the old side behaves as before (its enemies are its own), the new side logs its role. This only checks that the record is harmless to an old proxy.
+
+## Enemy patrol paths, more classes, copies and stairs (added 2026-12-04, patrol paths session)
+
+Tested 2026-12-04 (PASS, see results): the Minotaur, Imp, Witch, the DLC bat and Gaibon, a data-only Skeleton copy, an
+Axe Knight copy with a gravity setting, and stock walkers over filled, enemies-use and player-only stairs.
+2026-12-04 03:25: 289-294 tested (PASS; see results "phase 2"): the R. Medusa Head failed and is refused now, and copies with a `replace` AI follow paths through `move path`. Left owed: 302 and 303 (end of the file).
+
+289. **Peeping Eye after the rest_vy fix:** on a looping box path its y stays on the box (no slow drift down between
+    corners) and, after it sees the player, it flies as a stock one.
+290. **The other flyers:** Ghost (fu_he), Harpy, Ectoplasm (sf_bor) and the DLC Giant Bat, Crow, Medusa Head and
+    Ketsugan, each on its own path: each flies the path, faces the way it goes, and leaves it on seeing the player.
+    The Giant Bat waits while its gate is shut, as in its stock stage.
+291. **Yorick (succ):** walks a ping-pong path on the floor and leaves it on seeing the player.
+292. **Gaibon wakes:** with the player level with Gaibon's path (closer than 200 px in y), it leaves the path and fights.
+293. **Own-AI copy (extend):** an Enemy Maker copy with an `extend` AI whose first rule moves gives control back to its
+    AI at that first move (log `its AI has it now, the path lets go`), and walks the path until then.
+294. **Copies refused:** an Enemy Maker copy with a `replace` AI, and a scripted (Lua/WASM) enemy, linked to a path in
+    the editor: the level check warns and the game ignores the path (they act as their own AI says).
+
+## Untested-features sweep 2026-12-04 (local_de363c0a child; results in game-test-results.md)
+
+295. **Fuma host sword wave (GF12):** with the host built from fuma.json, X fires Getsu's sword wave as the real Getsu does. 2026-12-04: no wave (the own_weapon compares are patched and ctrl+0x34C goes to 1, but the shot request passes ctrl+312 = the package's weapon index, not 144). Next check: write `li r4,0x90` at module rva 0x114E4 / 0x11704 / 0x118AC (states 23-25's `lwz r4,0x138(r11)`) and see whether the wave appears.
+296. **Music zones (MUSIC_SWITCH owed 1, 2, 4), after the proxy fix:** the music manager plays stage music in state 2 (+76 = 0), and behaviour_game_music only acts in state 5, so no zone switches. Re-run zz_test_sw_music_zones once the HoD proxy accepts state 2.
+     2026-12-04 re-run with the fix (e3b52e7): checks 1, 2 and 6 PASS; check 4 FAIL by design of p.y (20.5 px above the feet: a thin floor-height zone is never entered); checks 3 and 5 still owed.
+     2026-12-04 04:10: check 4 PASS with the feet fields (Soma, Alucard, Jonathan); check 3 PASS for the boss's own music with zones (the 0.03-0.1 s in-switch race not hit; a known limit); only check 5 (online) still owed.
+297. **Character modifiers on Alucard / Axe Armor hosts, cast_fire, late art, chest remove / max_index:** not reached in the sweep.
+
+## Untested-features sweep 2026-12-04, second slot (results in game-test-results.md)
+
+298. **Fuma host sword hits (replaces the wave idea):** the host's sword (package weapon row 0x9E) swings but does no damage to a penned Axe Armor (5000 kept; stock Getsu 4978), and `li r4,0x90` at the three request sites gives no wave either. Find where the hit / wave path keys on the weapon row, fix the template, then GF12 again.
+299. **Modifiers on the Axe Armor host:** air_jumps / can_kick / air_backdash +1 change nothing on the seat-13 copy (stock Alucard: all three work). After a proxy fix: third jump, kick, air backdash log line.
+300. **cast_fire (R9-2) with a handled cast:** Simon's Bible (5) / Cross (3) answered "handled" (cast handler or claim_skill) still make the native object and send no cast_fire. After a proxy fix: no native object, one cast_fire per throw at the hand, dir = facing; then R9-3..R9-6.
+301. **Chest remove in the game:** with sw-chest-test (Ch1 normal gold chests = [7, 2, 1000] only), Alucard opens the chest at (3950, 2144) or (2998, 382): he gets dark magic 2. Needs a way to reach the chest (a test level start point or a working position write).
+
+## Enemy patrol paths phase 2, still owed (added 2026-12-04 03:30, patrol paths session)
+
+302. **Scripted enemy on a path:** a game mod's own enemy (e.g. a test mod's pworm) placed with a patrol path, its think calling `hod.enemy_path(e)` and passing vx, vy to `hod.enemy_move`: it walks the path, pauses at the points, and the WASM `enemy_path` does the same.
+303. **Own AI hands back:** an Enemy Maker copy whose AI chases when the player is near and says `move path` when they are far again: it walks back onto its path and on along it.
+
+## Untested-features sweep 2026-12-04, chest slot
+
+304. (tested 2026-12-04: PASS, see results) **Item 301, chest remove in the game:** Alucard opened the Ch1 gold chest with sw-chest-test on and got dark magic 2 (global 0x73D), the added entry.

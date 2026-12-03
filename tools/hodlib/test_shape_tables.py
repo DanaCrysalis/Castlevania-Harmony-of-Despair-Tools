@@ -115,8 +115,8 @@ try:
 
     # share packs and level formats
     saved = dict(level(), collision_shapes=want)
-    ok("a level with a table: share pack 7, level format 9", sharepack.pack_version_of(saved) == 7 == version.SHARE_PACK_VERSION
-       and sharepack._level_format(saved) == 9 == version.LEVEL_FORMAT)
+    ok("a level with a table: share pack 7, level format 9", sharepack.pack_version_of(saved) == 7 <= version.SHARE_PACK_VERSION
+       and sharepack._level_format(saved) == 9 <= version.LEVEL_FORMAT)
 
     # an Extended collision block at a code other than its default (the room's 0x11 held by another shape) keeps a table
     p = level()

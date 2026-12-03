@@ -22,7 +22,9 @@ in the clone, data patches only):
      paths); step 3 checks its stock word (image base + stock_rva) and both targets' two words, step 5 the new word.
      An imm16 patch writes a value into the 16-bit immediates of instructions the template names (Shanoa's six
      cmplwi r11,0xF: her weapon index compares): the seat, or a per-build value (`values`, template.host_values: the
-     host character's own weapon index, which playerhost reads from its installed package and host_key holds);
+     host character's own weapon index, which playerhost reads from its installed package and host_key holds).
+     A word patch replaces whole instructions with one fixed instruction (Getsu's three wave requests: lwz r4 ->
+     li r4,0x90), never a branch;
   5. the patched image is checked again with the seat's bytes (check_image(seat=)), and playermodule.id_function must
      find the id function answering the seat through the template's vtable.
 

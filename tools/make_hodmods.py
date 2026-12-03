@@ -806,13 +806,12 @@ def collision_shapes_manifest(icon, kinds_markup=KINDS_IN_MOD):
     m = {
         "format": "hodmod", "format_version": 1, "id": "collision-shapes", "version": 7,   # (raise it with any change)
         "title": "Enhanced Level Editor Features",   # (was "Extended collision (half and quarter blocks)" to version 2)
-        "summary": "What the level editor's extras need. Extended collision: half blocks (the left or right half of "
-                   "a cell) and quarter blocks (8 by 8 px), run by the HoD proxy with its own floor, wall and ceiling "
-                   "checks. Hidden warp mirrors: mirrors that warp but are not drawn (custom doors, teleporters). Jump "
-                   "Boots, Speed Boots: pickups to place in a level; each doubles the player's jump height, or "
-                   "walking speed, for 10 seconds, with an aura. Several bosses: Target tags at the stage start on any "
-                   "placed enemies (decoys too) and enemies that must all be beaten before the stage clears. Only in games started from the Mod Loader or Play; other stages don't change. Needs "
-                   "Wrexxial v0.6.0. Extended collision suggested by 尺🝗ᗪ尺ㄩ爪 (Discord: redrum0127).",
+        "summary": "What the level editor's extras need. Extended collision: half blocks (left or right half of a "
+                   "cell) and quarter blocks (8 by 8 px), run by the HoD proxy. Hidden warp mirrors: mirrors that "
+                   "warp but are not drawn (doors, teleporters). Jump Boots, Speed Boots: pickups; each doubles "
+                   "jump height, or walking speed, for 10 seconds. Several bosses: Target tags and enemies that "
+                   "must all be beaten before the stage clears. Only in games started from the Mod Loader or "
+                   "Play. Needs Wrexxial v0.6.0. Extended collision suggested by 尺🝗ᗪ尺ㄩ爪 (Discord: redrum0127).",
         "author": "HoD Map Editor", "made_with": MADE_WITH, "online": "safe",   # (no online rule by mods: user)
         "needs": ["collision-shapes", "hidden-warp", "item-slots", "behaviour", "file-overlay", "sprite-edit"],
         "touches": ["collision-checks"],
@@ -849,11 +848,12 @@ def collision_shapes_manifest(icon, kinds_markup=KINDS_IN_MOD):
         bh = m.setdefault("behaviour", {"api": 1, "families": ["wrexxial"]})
         bh["collision_shapes"] = [dict(s) for s in kinds.ELEF_SHAPES]
         bh["gimmick_tags"] = [dict(t) for t in kinds.ELEF_TAGS]
-        m["version"] = 8 if icon is not None else 7
+        m["version"] = 10 if icon is not None else 8   # (9: one-way walls, ceiling, floor, player-only stairs: kinds 4;
+        #  10: the SWON mirror tag, off until switched on, ENEMY_GATES.md)
         m["summary"] = ("What the level editor's extras need, as markup any mod can copy (engine kinds). Collision "
                         "shapes: half blocks (the left or right half of a cell) and quarter blocks (8 by 8 px) for "
-                        "levels to paint. Warp mirror tags: mirrors not drawn (HIDE), warping on touch (AUTO) or whose "
-                        "prompt reads Enter (DOOR)." + (
+                        "levels to paint. Warp mirror tags: mirrors not drawn (HIDE), warping on touch (AUTO), whose "
+                        "prompt reads Enter (DOOR) or off until switched on (SWON)." + (
                             " Jump Boots, Speed Boots: pickups, jump height or speed x2 for 10 s."
                             if icon is not None else "") +
                         " Only in games started from the Mod Loader or Play. Needs Wrexxial v0.6.0 and a HoD proxy "
@@ -2878,7 +2878,7 @@ def survival_arena():
 # file changes.
 MUSIC_ZONES_DIR = os.path.join(HERE, "modloader", "builtin", "music-zones")
 MUSIC_ZONES_SCRIPT = "files/behaviour/music_zones.lua"
-MUSIC_ZONES_TESTED = set()   # (not tried in the game yet)
+MUSIC_ZONES_TESTED = {WREXXIAL_060}   # (2026-12-04: zones, the feet on three characters, a boss fight's music)
 
 
 def music_zones():
@@ -2887,7 +2887,8 @@ def music_zones():
     with open(os.path.join(MUSIC_ZONES_DIR, "music_zones.lua"), "rb") as f:
         files = {MUSIC_ZONES_SCRIPT: f.read()}
     m = {
-        "format": "hodmod", "format_version": 1, "id": musiczones.MOD_ID, "version": 1,   # (raise it with any change)
+        "format": "hodmod", "format_version": 1, "id": musiczones.MOD_ID, "version": 2,   # (raise it with any change;
+        # 2: zones hold the player's feet, p.feet_x / p.feet_y, 2026-12-04)
         "title": "Music zones",
         "summary": "Lets a chapter made with the Level Editor change its music in places: when a player walks into "
                    "one of the level's music zones, the music switches to that zone's track (any track the game has: "

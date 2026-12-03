@@ -96,7 +96,7 @@
        {
         "opd": "p_rusty_bird.opd",
         "pages": "f_rusty_bird",
-        "col": "c_rusty_bird.col",
+        "col": "c_rbird.col",
         "to": "package:data/rusty/",
         "pack": "rows",
         "palettes": [

@@ -47,7 +47,8 @@ function slopeHelp(c) {
   return `${s.ceil ? 'Ceiling' : 'Floor'} slope going ${s.rise ? 'up' : 'down'} to the right, ${deg}°` +
     (s.n > 1 ? `, over ${s.n} cells: this is cell ${s.col + 1} of ${s.n} from the left (left to right: ` +
       [...Array(s.n).keys()].map((k) => '0x' + hex(c & 0x0F | (s.n === 2 ? 0x80 | (s.rise ? s.n - 1 - k : k) << 5 : 0xC0 | (s.rise ? s.n - 1 - k : k) << 4))).join(', ') + ')' : '') +
-    (s.water ? '; its open part is water' : '');
+    (s.water ? '; its open part is water' : '') +
+    (s.ceil ? '' : '. With nothing solid under it, it is one-way, like stairs: you jump up through it from below and walk under it');
 }
 function slopeEdges(s, X, Y) {   // the solid part of a slope cell at (X, Y), as polygon points
   return s.ceil ? [[X, Y], [X + CELL, Y], [X + CELL, Y + s.yr], [X, Y + s.yl]]
@@ -195,7 +196,17 @@ function status(msg, isError) {
 async function api(path, opts) {
   opts = opts || {};
   if (opts.body) opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
-  const r = await fetch(path, opts);
+  // A GET that never reached the server (a connection refused or dropped for a moment, e.g. while the PC is busy) is
+  // tried twice more: at start-up one such failure left the editor dead ("Startup failed: Failed to fetch").
+  const get = !opts.method || String(opts.method).toUpperCase() === 'GET';
+  let r;
+  for (let k = 0; ; k++) {
+    try { r = await fetch(path, opts); break; }
+    catch (e) {
+      if (!get || k >= 2 || e.name === 'AbortError') throw e;
+      await new Promise((res) => setTimeout(res, 400 * (k + 1)));
+    }
+  }
   const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
   if (!r.ok || j.error) throw Object.assign(new Error(j.message || j.error || 'HTTP ' + r.status), { code: j.error });
   return j;
@@ -397,7 +408,8 @@ const ceOwnUsed = (p) => ((p || {}).custom_enemies || []).some((c) => c && c.bas
 // Cells with a custom collision shape (Extended collision's half and quarter blocks, or any mod's shape: shapes.js)
 function extCells(p) { let n = 0; for (const e of shapesUsed(p).values()) n += e.n; return n; }
 // 9: a level with a shape table (a shape other than Enhanced Level Editor Features' six at their default codes)
-function levelFormatOf(p) { return shapesForSave(p) ? 9 : extCells(p) ? 8 : ownWallsUsed(p) || ceOwnUsed(p) ? 7 : ceNewerKinds(p) ? 6 : ceNewKinds(p) ? 5 : hasSpawners(p) ? 4 : (p.custom_enemies && p.custom_enemies.length) ? 3 : 2; }
+// 10: an enemy placement linked to a patrol path ("path" on the enemy, "paths" on its layer: an older editor drops both)
+function levelFormatOf(p) { return ptUsed(p) ? 10 : shapesForSave(p) ? 9 : extCells(p) ? 8 : ownWallsUsed(p) || ceOwnUsed(p) ? 7 : ceNewerKinds(p) ? 6 : ceNewKinds(p) ? 5 : hasSpawners(p) ? 4 : (p.custom_enemies && p.custom_enemies.length) ? 3 : 2; }
 // What a save writes: this editor's own number for what the level holds, or a newer editor's number (it keeps what it
 // did not understand).
 function savedFormat(p) { return (p.format | 0) > levelFormat() ? p.format | 0 : levelFormatOf(p); }
@@ -513,6 +525,7 @@ function sanitizeProject(json) {
   if (Array.isArray(json.same_level_as)) json.same_level_as = [...new Set(json.same_level_as.filter((n) => typeof n === 'string' && n).map((n) => n.slice(0, 64).toLowerCase()))].slice(0, 16);
   else delete json.same_level_as;
   if (json.collision_ext !== true) delete json.collision_ext;   // (Extended collision: on, or not there)
+  if (json.oneway_stairs !== true || !json.collision_ext) delete json.oneway_stairs;   // (drawn with the Stairs option: needs the game mod)
   const cs = shapesClean(json.collision_shapes);   // (custom collision shapes: shapes.js)
   if (cs) json.collision_shapes = cs; else delete json.collision_shapes;
   if (!(Number.isInteger(json.object_memory_mib) && json.object_memory_mib > 0)) delete json.object_memory_mib;   // (worked out again at each save)
@@ -543,6 +556,7 @@ function sanitizeProject(json) {
     m.enemies = arr('enemies').filter(named).map((o) => hexes(Object.assign(o, { x: int(o.x), y: int(o.y), flags: uint(o.flags) }), ['params']));
     m.spawners = arr('spawners').filter(named).map((o) => hexes(Object.assign(o, { x1: int(o.x1), y1: int(o.y1), x2: int(o.x2), y2: int(o.y2) }), ['params', 'tail']));
     m.gimmicks = arr('gimmicks').filter(named).map((o) => hexes(Object.assign(o, { x: int(o.x), y: int(o.y), flags: uint(o.flags) }), ['params', 'mid']));
+    ptClean(m);   // (patrol paths and the enemies' links to them)
   }
   // Custom enemies and their colours (hodlib/customenemies.py checks them again when building).
   const ceSeen = new Set();
@@ -706,6 +720,7 @@ async function openProject(json, file = null) {   // file: {name, id} of the sav
   fillLevelTab(); renderScript(); showProps(); fit();
   if (S.layer === 'rooms') renderRoomList();
   S.mzSel = null; renderZoneList();
+  S.ptSel = null; S.ptAdd = null; renderPathPanel();
   ceAfterChange();
   const others = S.compatNotes.filter((n) => !n.spawnerX), spx = S.compatNotes.length > others.length;
   const older = others.length ? ` — ${others.some((n) => n.sev === 'warn') || spx ? '⚠ ' : ''}saved by ${(json.format | 0) > levelFormat() ? 'a newer' : 'an older'} editor: Check level lists what changed`
@@ -811,7 +826,7 @@ async function loadFar() {
 
 // ---------------------------------------------------------------- undo
 const SETTINGS = ['name', 'title', 'titles', 'package', 'chapter', 'stage', 'far', 'far_image', 'far_fit', 'bgm', 'bgm_boss', 'area', 'flag34', 'boss_room', 'boss_rooms_more',
-                  'custom_enemies', 'enemy_art', 'chest_pools', 'own_walls', 'collision_ext', 'collision_shapes', 'custom_time_limit', 'time_limit_minutes',
+                  'custom_enemies', 'enemy_art', 'chest_pools', 'own_walls', 'collision_ext', 'oneway_stairs', 'collision_shapes', 'custom_time_limit', 'time_limit_minutes',
                   'music_zones'];
 // The Survival layer in an undo step: both blocks as JSON, or null without a layer.
 function survivalOf(p) { return p.survival ? JSON.stringify({ survival: p.survival, survival_hard: p.survival_hard }) : null; }
@@ -859,7 +874,7 @@ function restore(from, to) {
   if (S.area) { S.area = null; renderAreaBar(); }   // the level may have changed size
   fillLevelTab(); loadFar(); renderScript(); showProps(); collExtFollow(); draw();
   if (S.layer === 'rooms') renderRoomList();
-  renderZoneList();
+  renderZoneList(); renderPathPanel();
   ceAfterChange();
   if ($('dlg-pools').open) cpRender();
 }
@@ -1030,6 +1045,7 @@ function drawNow() {
   drawReach(ctx, z);
   drawCompare(ctx, z);
   drawZones(ctx, z);
+  drawPaths(ctx, z);
   drawEntities(ctx, z);
   drawGimmickGuides(ctx, z);
   drawPrefabInstances(ctx, z);
@@ -1853,7 +1869,8 @@ function slopeLine(ax, ay, bx, by, opt) {
   if (steep) by = ay + Math.sign(by - ay) * W;
   const end = [bx, by];
   if (bx < ax) [ax, ay, bx, by] = [bx, by, ax, ay];
-  const rise = by < ay, H = Math.abs(by - ay), ceil = !!opt.ceil, water = !!opt.water;
+  const rise = by < ay, H = Math.abs(by - ay), oneway = !!opt.oneway, ceil = !oneway && !!opt.ceil, water = !!opt.water;
+  const flatCode = oneway ? (water ? 0x09 : 0x01) : 0x03;   // (one-way: a ledge you jump up through, like the slope pieces)
   // (water ceilings: pieces over 1 or 2 cells only; the 4-cell water floor slopes were tried in game, the ceilings not)
   const lens = water && ceil ? [2, 1] : [4, 2, 1];
   const cells = [], count = { 1: 0, 2: 0, 4: 0, flat: 0 };
@@ -1878,13 +1895,13 @@ function slopeLine(ax, ay, bx, by, opt) {
     tryPiece(0);
     if (!best) break;   // (never: the start always has a way to the end)
     const L = best.L;
-    if (!L) { cells.push([ax + u, ceil ? b - 1 : b, 0x03]); u++; f++; count.flat++; continue; }
+    if (!L) { cells.push([ax + u, ceil ? b - 1 : b, flatCode]); u++; f++; count.flat++; continue; }
     const row = rise ? b - 1 : b;
     for (let c = 0; c < L; c++) cells.push([ax + u + c, row, slopeCode(L, c, rise, ceil, water)]);
     u += L; k++; count[L]++; b += rise ? -1 : 1;
   }
   // Optional: the cells between the line and its low end (floor) / high end (ceiling) made solid
-  if (opt.fill && cells.length) {
+  if (opt.fill && !oneway && cells.length) {
     const rows = cells.map((c) => c[1]), lo = Math.max(...rows), hi = Math.min(...rows);
     for (const [x, y] of cells.slice()) {
       if (!ceil) for (let yy = y + 1; yy <= lo; yy++) cells.push([x, yy, 0x03]);
@@ -1893,7 +1910,16 @@ function slopeLine(ax, ay, bx, by, opt) {
   }
   return { cells, count, steep, end, W, H };
 }
-function slopeOpts() { return { ceil: $('sl-ceil').checked, water: $('sl-water').checked, fill: $('sl-fill').checked }; }
+function slopeOpts() {   // (one-way stairs: a floor line, never filled, its flat cells jump-through ledges; Enhanced Level Editor Features only)
+  const ext = !!(S.project && S.project.collision_ext);
+  const player = !!(ext && $('sl-player') && $('sl-player').checked && slopePlayerShapes());   // (enemies ignore them: shapes)
+  const oneway = player || !!(ext && $('sl-oneway') && $('sl-oneway').checked);
+  return { ceil: $('sl-ceil').checked, water: $('sl-water').checked, fill: !oneway && $('sl-fill').checked, oneway, player };
+}
+// Player-only stairs (docs/research/ONE_WAY_COLLISION.md §5): each piece is Enhanced Level Editor Features' shape
+// player-only-<code> (kinds.py ELEF_SHAPES), which the HoD proxy gives the player as that code and enemies as air
+const slopePlayerKey = (code) => shapeKey(SHAPE_ELEF, 'player-only-' + code.toString(16).padStart(2, '0'));
+const slopePlayerShapes = () => !!shapeDef(slopePlayerKey(0x41));   // (the installed mod has them: version 9 on)
 function slopeSay(r) {
   const c = r.count, parts = [];
   if (c[1]) parts.push(`${c[1]} at 45°`);
@@ -1917,14 +1943,24 @@ function slopeClick(pt, clicks = 1) {   // (clicks: the mouse event's detail, 2 
     draw(); return;
   }
   if (x === ax) { status('A slope needs some width: click to the left or right of the start', true); return; }
-  const r = slopeLine(ax, ay, x, y, slopeOpts());
+  const opts = slopeOpts(), r = slopeLine(ax, ay, x, y, opts);
   const inside = r.cells.filter(([cx, cy]) => inBounds(cx, cy));
   if (!inside.length) { status('That line lies along the edge of the level: no cell of it is inside', true); return; }
   snapshot();
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  const hitWas = opts.player ? p.hit.slice() : null, tableWas = opts.player ? JSON.stringify(p.collision_shapes || null) : null;
   for (const [cx, cy, v] of inside) {
     const i = cy * p.width + cx;
-    p.hit[i] = (p.hit[i] & 0xFF00) | v;
+    if (opts.player) {   // (a room with 16 custom shapes already: nothing of the line is drawn)
+      if (!shapeSetCell(p, i, slopePlayerKey(v))) {
+        p.hit = hitWas; p.collision_shapes = JSON.parse(tableWas) || undefined;
+        if (!p.collision_shapes) delete p.collision_shapes;
+        S.undo.pop();
+        shapeRoomFull(p.hit[i] >> 8);
+        return;
+      }
+    } else p.hit[i] = (p.hit[i] & 0xFF00) | v;
+    if (opts.oneway && !opts.player) p.oneway_stairs = true;   // (the level then needs Enhanced Level Editor Features: build_package)
     x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
   }
   if (x1 >= 0) invalidate(x0, y0, x1, y1);
@@ -1934,6 +1970,14 @@ function slopeClick(pt, clicks = 1) {   // (clicks: the mouse event's detail, 2 
   S.slopeLast = { text: `Slope drawn: ${slopeSay(r)}${r.steep ? ' (steeper than 45°: drawn at 45°, so it ends ' + (Math.abs(y - ay) - r.H) + ' row(s) short)' : ''}`, err: r.steep };
   status(S.slopeLast.text + '. Click the next corner to go on from its end; double-click or Esc stops', r.steep);
   draw();
+}
+// A plain code's picture at (X, Y), as the Collision layer draws it (player-only shapes draw as the code they stand for)
+function drawStockCell(ctx, c, X, Y) {
+  ctx.fillStyle = COLL_COLOR[c] || '#fff';
+  const s = SLOPE[c];
+  if (!s) { fillCollCell(ctx, c, X, Y); return; }
+  fillPoly(ctx, slopeEdges(s, X, Y));
+  if (s.water) { ctx.fillStyle = COLL_COLOR[0x08]; fillPoly(ctx, slopeOpen(s, X, Y)); }
 }
 function fillRect(tool, x0, y0, x1, y1) {
   if (tool === 'stamp') {
@@ -2028,6 +2072,7 @@ view.addEventListener('mousedown', (e) => {
   }
   if (S.tool === 'slope') { slopeClick(pt, e.detail); return; }
   if (S.tool === 'zone') { zoneDown(pt, e); return; }
+  if (S.tool === 'path') { pathDown(pt, e); return; }
   if (S.tool === 'area') {
     const ax = Math.max(0, Math.min(S.project.width - 1, cx)), ay = Math.max(0, Math.min(S.project.height - 1, cy));
     S.area = { x0: ax, y0: ay, x1: ax, y1: ay };
@@ -2152,6 +2197,8 @@ window.addEventListener('mousemove', (e) => {
     S.ox = drag.ox - (e.clientX - drag.sx) * d / S.zoom; S.oy = drag.oy - (e.clientY - drag.sy) * d / S.zoom;
   } else if (drag && drag.zone) {
     zoneDrag(pt);
+  } else if (drag && drag.pathPt) {
+    pathDrag(pt);
   } else if (drag && drag.area && S.area) {
     S.area.x1 = Math.max(0, Math.min(S.project.width - 1, cx)); S.area.y1 = Math.max(0, Math.min(S.project.height - 1, cy));
     renderAreaBar();
@@ -2244,6 +2291,7 @@ window.addEventListener('mouseup', (e) => {
   if (drag && (drag.paint || drag.rect)) { S.roomsDirty = true; if (S.layer === 'rooms') renderRoomList(); }
   if (drag && drag.tpmove) S.tpEdits = null;   // pieces it was dropped onto are loose tiles now
   if (drag && drag.zone) renderZoneList();
+  if (drag && drag.pathPt) { renderPathPanel(); showProps(); }
   drag = null;
   draw();
 });
@@ -3052,6 +3100,10 @@ async function uploadFarPicture() {
 }
 
 // ---------------------------------------------------------------- catalog
+// Enemies a patrol path can move (record name -> flyer; walkers follow the path's x only, on their floor). Keep in step
+// with hodlib/enemypaths.py CLASSES and tools/hodproxy/enemypaths.h kClasses.
+const PATH_CLASSES = { ya_skl: false, axe_am: false, succ: false, minoHD: false, grasha: false, sakyu: false, sf_bor: true, eye: true, harpy: true, fu_he: true, imp: true, majo: true,
+  DLL_FCbat: true, DLL_FCbigbat: true, DLL_FCcrow: true, DLL_PSgaibon: true, DLL_FuKetsugan: true };
 // Common names from the Castlevania Wiki's Harmony of Despair bestiary, matched to the internal names by the chapters
 // each appears in (the stage data) and by look. Shown first, with the internal name beside it, and searchable.
 const ENEMY_NAMES = {
@@ -4650,7 +4702,7 @@ $('l-collext').onchange = (e) => {
     }
     snapshot();
     for (let i = 0; i < p.hit.length; i++) if (shapeKeyOfCell(p, p.hit[i])) p.hit[i] = (p.hit[i] & ~0xFF) | 0x03;   // (the room number stays)
-    delete p.collision_ext; delete p.collision_shapes;
+    delete p.collision_ext; delete p.collision_shapes; delete p.oneway_stairs;   // (drawn stairs stay: plain floor slopes)
     S.collShape = null;
     S.chunks.clear(); S.roomsDirty = true;
     status(n ? `Extended collision off: ${n} cell${n === 1 ? '' : 's'} became solid blocks` : 'Extended collision off');
@@ -4956,6 +5008,7 @@ function resizeLevel() {
       if (!g.x && !GY(g.y)) g.x = 1;   // (pulled into the corner: still a placed object, not a stage-wide one)
       g.params = shiftItemPositions(g, ox, oy, true, true);
     });
+    (pl.paths || []).forEach((q) => q.points.forEach((a) => { a[0] = c(a[0] + ox, mx); a[1] = c(a[1] + oy, my); }));   // (patrol path points: plain pixels)
   }
   // Music zones (stage pixels, whole cells) move too; a shrink clips them to the level and drops any left with no area.
   let zonesLost = 0;
@@ -5143,8 +5196,12 @@ function bossStageNotes(q, on, m) {
   const bossList = ens.filter((e) => isBossName(e.name));
   // (the stage clear 0x825950B0 sends message 533 to the level's boss chest, a treasureBox of style 4; the stage ends
   // when it is opened [game, 2026-11-29: with no such chest the boss died and nothing came])
-  if (bossList.length && !q.gimmicks.some((g) => on(g.flags || 0) && baseName(fullName(g)) === 'treasureBox' && (hexWords(g.params || '')[0] | 0) === 4))
+  const bossChests = q.gimmicks.filter((g) => on(g.flags || 0) && baseName(fullName(g)) === 'treasureBox' && (hexWords(g.params || '')[0] | 0) === 4);
+  if (bossList.length && !bossChests.length)
     out.push(`${m} mode has a boss but no boss chest (a treasureBox of style 4): beating the boss makes that chest appear, and opening it clears the stage; without one the stage never ends`);
+  // (the chest's setup 0x823A8B58 takes the gimmick manager's boss-chest slot +168 only while it is empty: the first
+  // style-4 chest in the list is the boss chest; the stage clear's message 533 goes to it alone)
+  if (bossChests.length > 1) out.push(`${m} mode has ${bossChests.length} boss chests (treasureBoxes of style 4, the first at x ${bossChests[0].x}, y ${bossChests[0].y}): the game uses only the first one in the list, so the others never appear and their contents are never given (keep one)`);
   if (bossList.length > 1) out.push(`${m} mode has ${bossList.length} bosses (${[...new Set(bossList.map((e) => enemyLabel(e.name)))].join(', ')}): only the first one the game creates (the first in the list) is the stage's boss, whose defeat clears the stage; for the others use mini-bosses (Custom enemies)`);
   return out;
 }
@@ -5356,6 +5413,47 @@ function checkLevel() {
     const chest = placeModes(p).some((m) => (p[m].gimmicks || []).some((g) => baseName(fullName(g)) === 'treasureBox' && (hexWords(g.params || '')[0] | 0) === 4));
     if (needs && !chest) add('warn', 'Enemies must be beaten to clear the stage, but the level has no boss chest (a treasureBox of style 4): nothing comes when they die');
     if (needs || placeModes(p).some((m) => (p[m].enemies || []).some((e) => e.boss_tag))) add('info', 'Boss tags and Must be beaten need the game mod Enhanced Level Editor Features (the level asks for it)');
+  }
+  // Enemy-switch groups (ENEMY_GATES.md): each layer's switches and the enemies that list their group
+  for (const mode of ['normal', 'hard'].filter((m) => p[m])) {
+    const sw = new Set(), en = new Map();
+    (p[mode].gimmicks || []).forEach((g) => { if (baseName(fullName(g)) === 'enemySwitch' && switchGroup(g)) sw.add(switchGroup(g)); });
+    (p[mode].enemies || []).forEach((e, i) => {
+      for (const g of Array.isArray(e.gates) ? e.gates : []) {
+        if (!en.has(g)) en.set(g, []);
+        en.get(g).push(i);
+        const only = (e.y >>> 0) & 0xC000;
+        if (only === 0x4000 || only === 0x8000) add('warn', `${e.name}${modeTag(mode)} is in switch group ${g} but placed only in ${only === 0x4000 ? 'co-op' : 'solo'}: in ${only === 0x4000 ? 'solo' : 'co-op'} the group never fires`, { x: e.x >> 1, y: e.y & 0x3FFF, mode, sel: { kind: 'enemy', i } });
+      }
+    });
+    for (const [g, list] of en) if (!sw.has(g)) add('warn', `Switch group ${g}${modeTag(mode)} has ${list.length} enem${list.length === 1 ? 'y' : 'ies'} but no enemy switch waits for it (set an enemySwitch's Waits for to group ${g})`, { mode, sel: { kind: 'enemy', i: list[0] } });
+    for (const g of sw) if (!en.has(g)) add('warn', `An enemy switch${modeTag(mode)} waits for group ${g}, but no enemy is in it: in the game it watches the nearest enemy instead`);
+    if (sw.size || en.size) add('info', `Enemy switch groups${modeTag(mode)} need the game mod Enhanced Level Editor Features (the level asks for it)`);
+  }
+  // Patrol paths (hodlib/enemypaths.py): each placement's link, its class and, for a walker, how far the path strays
+  {
+    let linked = false, moved = 0;
+    for (const mode of placeModes(p)) {
+      const ids = new Set(ptPaths(mode).map((q) => q.id));
+      (p[mode].enemies || []).forEach((e, i) => {
+        if (e.path === undefined) return;
+        const at = { x: e.x >> 1, y: e.y & 0x3FFF, mode, sel: { kind: 'enemy', i } }, tag = modeTag(mode);
+        if (!ids.has(e.path)) { add('error', `${e.name}${tag} is on patrol path ${e.path}, which does not exist`, at); return; }
+        linked = true;
+        const pc = ptClass(e.name);
+        if (!pc.cls) { add('warn', `${e.name}${tag} has a patrol path, but ${pc.why}: it stands as the game places it`, at); return; }
+        moved++;
+        const q = ptPaths(mode).find((r) => r.id === e.path);
+        if (pc.by === 'ai' && !ptAiSaysPath(customOf(e.name))) add('warn', `${e.name}${tag} has a patrol path, but its AI never says "move path": it won't follow it`, at);
+        if (PATH_CLASSES[pc.cls] === false && q.points.some((a) => Math.abs(a[1] - (e.y & 0x3FFF)) > 64)) {
+          add('warn', `${e.name}${tag}: patrol path ${e.path} has points more than 64 px above or below it; a walker follows the path's x only, on its floor`, at);
+        }
+      });
+    }
+    // (the game's tables hold 1024 paths and 4096 enemies on paths for every installed chapter together; the Mod Loader
+    // leaves out a level that doesn't fit: hodlib/enemypaths.py LEVEL_ROWS)
+    if (moved > PT_LINKS_MAX) add('warn', `${moved} enemies are on patrol paths: at most ${PT_LINKS_MAX} per level, so that several chapters fit in the game's 4096 together; past that the Mod Loader may leave this level's paths out`);
+    if (linked) add('info', 'Patrol paths need the game mod Enhanced Level Editor Features (the level asks for it)');
   }
   for (const mode of placeModes(p)) {
     const pl = p[mode], tag = modeTag(mode);
@@ -5915,12 +6013,296 @@ function renderZoneList() {
   $('cnt-music').textContent = zs.length || '';
 }
 
+// ---------------------------------------------------------------- patrol paths
+// Paths placed enemies walk or fly (tools/hodlib/enemypaths.py; docs/research/ENEMY_PATROL_PATHS.md). Each placement layer
+// (project.normal / project.hard) holds "paths": [{id 1-4999, name?, points [[x, y]...] (2-32, plain stage pixels), mode
+// loop|pingpong|once, speed px/s 1-480, pause s 0-10, resume}] (the key is left out when empty); an enemy placement
+// holds "path": id (a path of the same layer). Drawn on the Paths layer (key 0) with the Patrol path tool.
+const PT_MAX = 64, PT_POINTS = 32, PT_ID_MAX = 4999, PT_LINKS_MAX = 512;   // (per layer; per level, as hodlib/enemypaths.py)
+S.ptSel = null;   // {id, k}: the selected path and its selected point (k null: the whole path)
+S.ptAdd = null;   // id of the path new clicks add points to
+// The class a path moves for a placement name (hodlib/enemypaths.py path_class and path_by): {cls, by} or {why}. by
+// "hook": a stock class of PATH_CLASSES, or an Enemy Maker copy "@<id>" of one whose AI keeps the class's own (the HoD
+// proxy moves it while the class is idle); "ai": a copy of any base-game enemy (not a boss) with an AI, which follows
+// the path when its AI says `move path`; "script": a game mod's enemy ("mod:..."), whose script follows it with
+// hod.enemy_path. Never a module clone, an enemy made from scratch or a copy made a boss
+function ptClass(name) {
+  const has = (n) => Object.prototype.hasOwnProperty.call(PATH_CLASSES, n);
+  const list = () => Object.keys(PATH_CLASSES).map((n) => ENEMY_NAMES[n] || n).join(', ');
+  if (has(name)) return { cls: name, by: 'hook' };
+  if (typeof name !== 'string' || !name.startsWith('@')) return { why: `a path can't move this enemy (only ${list()}; Enemy Maker copies of them; copies of base-game enemies whose AI says "move path"; game mods' scripted enemies)` };
+  const ce = ((S.project && S.project.custom_enemies) || []).find((c) => c && '@' + c.id === name);
+  if (!ce) return { why: "its Enemy Maker enemy isn't in this level" };
+  const base = String(ce.base || '');
+  if (ce.boss === true) return { why: "this Enemy Maker copy is made a boss: bosses don't follow paths" };
+  if (base.startsWith('mod:')) return { cls: '*', by: 'script' };
+  if (ce.clone || ce.own || base.startsWith('DLL_')) return { why: 'a path can\'t move this Enemy Maker enemy: enemies made from DLC enemies or from scratch run their AI in their own module, which has no paths' };
+  const mode = ce.ai && typeof ce.ai === 'object' ? ce.ai.mode || 'original' : 'original';
+  if (has(base) && mode !== 'replace') return { cls: base, by: 'hook' };
+  if (ceIsBaseGame(base) && !MINI_BASE_GAME.includes(base) && (mode === 'replace' || mode === 'extend')) return { cls: base, by: 'ai' };
+  return { why: `a path can't move this Enemy Maker copy: a copy of ${list()} follows a path by itself, a copy of another base-game enemy only with an AI that says "move path"` };
+}
+// Does an Enemy Maker enemy's AI say `move path` (a script line, or a rule-list / state-machine action)
+function ptAiSaysPath(ce) {
+  const ai = ce && ce.ai;
+  if (!ai || typeof ai !== 'object') return false;
+  const lv = ai.level || 'rules';   // (only its active kind counts, as enemyai.check reads it)
+  if (lv === 'script') return typeof ai.script === 'string' && /^\s*move\s+path\b/m.test(ai.script);
+  return /"mode":"path"/.test(JSON.stringify((lv === 'graph' ? ai.graph : ai.rules) || null));
+}
+const ptCan = (name) => !!ptClass(name).cls;
+function ptPaths(m) { const l = S.project && S.project[m || S.mode]; return l && Array.isArray(l.paths) ? l.paths : []; }
+function ptById(id, m) { return ptPaths(m).find((q) => q.id === id) || null; }
+// Does the level have an enemy linked to a path of its own layer (what makes it format 10)
+function ptUsed(p) {
+  return placeModes(p).some((m) => { const l = p[m], ids = new Set((Array.isArray(l.paths) ? l.paths : []).map((q) => q && q.id)); return (l.enemies || []).some((e) => e.path !== undefined && ids.has(e.path)); });
+}
+// A layer from a file: every path made well-formed (as hodlib/enemypaths.clean_path), the enemies' links to paths that
+// are not there dropped
+function ptClean(m) {
+  const num = (v) => typeof v === 'number' && Number.isFinite(v), seen = new Set(), out = [];
+  for (const q of Array.isArray(m.paths) ? m.paths : []) {
+    if (!q || typeof q !== 'object' || !Number.isInteger(q.id) || q.id < 1 || q.id > PT_ID_MAX || seen.has(q.id)) continue;
+    const pts = (Array.isArray(q.points) ? q.points : []).filter((a) => Array.isArray(a) && a.length === 2 && num(a[0]) && num(a[1]))
+      .map((a) => [Math.round(a[0]), Math.round(a[1])]).filter((a) => a[0] >= -4096 && a[0] <= 65535 && a[1] >= -4096 && a[1] <= 65535).slice(0, PT_POINTS);
+    if (pts.length < 2) continue;
+    seen.add(q.id);
+    const o = { id: q.id };
+    if (typeof q.name === 'string' && q.name.trim()) o.name = q.name.trim().slice(0, 24);
+    o.points = pts;
+    o.mode = ['loop', 'pingpong', 'once'].includes(q.mode) ? q.mode : 'pingpong';
+    o.speed = Math.min(480, Math.max(1, num(q.speed) ? Math.round(q.speed) : 60));
+    o.pause = Math.min(10, Math.max(0, num(q.pause) ? q.pause : 0.5));
+    o.resume = q.resume !== false;
+    out.push(o);
+  }
+  if (out.length) m.paths = out; else delete m.paths;
+  for (const e of m.enemies || []) if (e.path !== undefined && !seen.has(e.path)) delete e.path;
+}
+function ptLabel(q) { return `#${q.id}${q.name ? ' ' + q.name : ''}`; }
+function ptNextId() { const ids = new Set(ptPaths().map((q) => q.id)); let i = 1; while (ids.has(i)) i++; return i; }
+function ptSegs(q) {   // [[a, b]...]: the segments, and the closing one of a loop
+  const s = []; for (let i = 1; i < q.points.length; i++) s.push([q.points[i - 1], q.points[i]]);
+  if (q.mode === 'loop' && q.points.length > 2) s.push([q.points[q.points.length - 1], q.points[0]]);
+  return s;
+}
+function ptNearest(q, x, y) {   // the point of the path closest to (x, y): {x, y, d}
+  let best = null;
+  for (const [a, b] of ptSegs(q)) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
+    const px = a[0] + t * dx, py = a[1] + t * dy, d = Math.hypot(x - px, y - py);
+    if (!best || d < best.d) best = { x: px, y: py, d };
+  }
+  return best;
+}
+function ptHandleAt(pt) {   // the point handle under pt (the selected path's first)
+  const r = 8 / S.zoom, qs = ptPaths().slice().reverse(), sel = S.ptSel && ptById(S.ptSel.id);
+  if (sel) qs.unshift(sel);
+  for (const q of qs) for (let k = q.points.length - 1; k >= 0; k--) if (Math.abs(pt.x - q.points[k][0]) <= r && Math.abs(pt.y - q.points[k][1]) <= r) return { q, k };
+  return null;
+}
+function ptSegAt(pt) { for (const q of ptPaths().slice().reverse()) { const n = ptNearest(q, pt.x, pt.y); if (n && n.d <= 6 / S.zoom) return q; } return null; }
+function ptClamp(pt) { const p = S.project; return [Math.max(0, Math.min(p.width * CELL - 1, Math.round(pt.x))), Math.max(0, Math.min(p.height * CELL - 1, Math.round(pt.y)))]; }
+function ptTidy() { const l = place(); if (l.paths && !l.paths.length) delete l.paths; }
+function pathDown(pt, e) {
+  if (e.button !== 0) return;
+  if (S.locked.has('paths')) { status('The Paths layer is locked', true); return; }
+  const p = S.project;
+  if (e.detail >= 2 && S.ptAdd != null) { ptEndAdd(); return; }   // (a double-click ends it; its first click already added the point)
+  let h = ptHandleAt(pt);
+  if (h && S.ptAdd != null) { ptEndAdd(); h = ptHandleAt(pt); if (!h) return; }
+  if (h) {   // select the point; moving it is one undo step from its first real move
+    S.ptSel = { id: h.q.id, k: h.k };
+    drag = { pathPt: true, id: h.q.id, k: h.k, snapped: false };
+    renderPathPanel(); draw();
+    return;
+  }
+  if (S.ptAdd != null) {
+    const q = ptById(S.ptAdd);
+    if (!q) { S.ptAdd = null; return; }
+    if (q.points.length >= PT_POINTS) { status(`A path has at most ${PT_POINTS} points`, true); return; }
+    snapshot();
+    q.points.push(ptClamp(pt));
+    S.ptSel = { id: q.id, k: q.points.length - 1 };
+    renderPathPanel(); draw();
+    return;
+  }
+  const hit = ptSegAt(pt);
+  if (hit) { S.ptSel = { id: hit.id, k: null }; renderPathPanel(); draw(); return; }
+  if (pt.x < 0 || pt.y < 0 || pt.x >= p.width * CELL || pt.y >= p.height * CELL) { status('Draw paths inside the level', true); return; }
+  if (ptPaths().length >= PT_MAX) { status(`A layer has at most ${PT_MAX} patrol paths`, true); return; }
+  snapshot();
+  const q = { id: ptNextId(), points: [ptClamp(pt)], mode: 'pingpong', speed: 60, pause: 0.5, resume: true };
+  const l = place(); if (!Array.isArray(l.paths)) l.paths = [];
+  l.paths.push(q);
+  S.ptAdd = q.id; S.ptSel = { id: q.id, k: 0 };
+  status(`Patrol path ${q.id}: click to add points; Enter, a double-click or Esc finishes it`);
+  renderPathPanel(); draw();
+}
+function pathDrag(pt) {
+  const q = ptById(drag.id);
+  if (!q || !q.points[drag.k]) return;
+  const np = ptClamp(pt), a = q.points[drag.k];
+  if (a[0] === np[0] && a[1] === np[1]) return;
+  if (!drag.snapped) { snapshot(); drag.snapped = true; } else touch();
+  q.points[drag.k] = np;
+  status(`Path ${q.id} point ${drag.k + 1} at ${np[0]},${np[1]}`);
+}
+function ptEndAdd() {   // done adding: a path left with one point is no path
+  const id = S.ptAdd, q = id != null && ptById(id);
+  S.ptAdd = null;
+  if (q && q.points.length < 2) { place().paths = ptPaths().filter((r) => r !== q); ptTidy(); if (S.ptSel && S.ptSel.id === id) S.ptSel = null; }
+  else if (q) S.ptSel = { id, k: null };
+  renderPathPanel(); draw();
+}
+function ptRemove(id) {   // a whole path, and its enemies' links
+  const l = place();
+  l.paths = ptPaths().filter((q) => q.id !== id); ptTidy();
+  for (const e of l.enemies) if (e.path === id) delete e.path;
+  if (S.ptAdd === id) S.ptAdd = null;
+  if (S.ptSel && S.ptSel.id === id) S.ptSel = null;
+}
+function ptDelete(whole) {   // Delete: the selected point (a path left with one goes); Shift+Delete: the whole path
+  if (S.locked.has('paths')) { status('The Paths layer is locked', true); return; }
+  const sel = S.ptSel, q = sel && ptById(sel.id);
+  if (!q) return;
+  snapshot();
+  if (whole || sel.k == null || q.points.length <= 2) { ptRemove(q.id); status(`Patrol path ${q.id} deleted`); }
+  else { q.points.splice(sel.k, 1); S.ptSel = { id: q.id, k: Math.min(sel.k, q.points.length - 1) }; }
+  renderPathPanel(); showProps(); draw();
+}
+function drawPaths(ctx, z) {
+  if (!S.project || !layerVisible('paths')) return;
+  const qs = ptPaths(), on = S.layer === 'paths';
+  if (!qs.length) return;
+  ctx.save();
+  ctx.font = `${12 / z}px sans-serif`; ctx.lineJoin = 'round';
+  for (const q of qs) {
+    const sel = on && S.ptSel && S.ptSel.id === q.id, col = sel ? '#ffffff' : '#9be564', pts = q.points;
+    ctx.globalAlpha = on ? 1 : 0.6;
+    ctx.strokeStyle = col; ctx.lineWidth = (sel ? 2.5 : 1.5) / z; ctx.setLineDash([]);
+    ctx.beginPath(); pts.forEach((a, i) => (i ? ctx.lineTo(a[0], a[1]) : ctx.moveTo(a[0], a[1]))); ctx.stroke();
+    if (q.mode === 'loop' && pts.length > 2) {   // the way back to the start, dashed
+      ctx.setLineDash([6 / z, 4 / z]); ctx.beginPath(); ctx.moveTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); ctx.lineTo(pts[0][0], pts[0][1]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.fillStyle = col;
+    for (const [a, b] of ptSegs(q)) {   // direction arrows
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+      if (len * z < 28) continue;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ux = dx / len, uy = dy / len, s = 5 / z;
+      ctx.beginPath(); ctx.moveTo(mx + ux * s, my + uy * s); ctx.lineTo(mx - ux * s - uy * s * 0.8, my - uy * s + ux * s * 0.8); ctx.lineTo(mx - ux * s + uy * s * 0.8, my - uy * s - ux * s * 0.8); ctx.closePath(); ctx.fill();
+    }
+    pts.forEach((a, k) => {   // point handles
+      const ps = sel && S.ptSel.k === k, r = (on ? (ps ? 6 : 4.5) : 3) / z;
+      ctx.fillStyle = ps ? '#ffd84f' : k === 0 ? '#2f8f2f' : '#1d2a1d';
+      ctx.strokeStyle = col; ctx.lineWidth = 1.5 / z;
+      ctx.beginPath(); ctx.arc(a[0], a[1], r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
+    if (z >= 0.25) {
+      ctx.fillStyle = '#d6f7b5'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3 / z;
+      ctx.strokeText(ptLabel(q), pts[0][0] + 8 / z, pts[0][1] - 8 / z); ctx.fillText(ptLabel(q), pts[0][0] + 8 / z, pts[0][1] - 8 / z);
+    }
+  }
+  // each linked enemy: a thin dashed line to the nearest point of its path
+  if (layerVisible('enemies')) {
+    ctx.globalAlpha = 0.75; ctx.strokeStyle = '#9be564'; ctx.lineWidth = 1 / z; ctx.setLineDash([3 / z, 3 / z]);
+    for (const e of place().enemies) {
+      const q = e.path !== undefined && qs.find((r) => r.id === e.path), n = q && ptNearest(q, e.x >> 1, e.y & 0x3FFF);
+      if (n) { ctx.beginPath(); ctx.moveTo(e.x >> 1, e.y & 0x3FFF); ctx.lineTo(n.x, n.y); ctx.stroke(); }
+    }
+  }
+  ctx.restore();
+}
+function ptFillSelect(o) {   // the enemy settings' Patrol path choice
+  const sel = $('pt-link'), can = ptCan(o.name), qs = ptPaths();
+  sel.innerHTML = '<option value="">None</option>' + qs.map((q) => `<option value="${q.id}">${esc(ptLabel(q))}</option>`).join('');
+  if (o.path !== undefined && !qs.some((q) => q.id === o.path)) sel.insertAdjacentHTML('beforeend', `<option value="${+o.path}">#${+o.path} (missing)</option>`);
+  sel.value = o.path !== undefined ? String(o.path) : '';
+  sel.disabled = !can;
+  const note = $('pt-note'), pc = ptClass(o.name);
+  const info = !can ? pc.why.replace(/^./, (c) => c.toUpperCase())
+    : pc.by === 'ai' ? 'Its own AI follows the path: give it "move path" (Enemy Maker, Behaviour); until then it acts as its AI says.'
+    : pc.by === 'script' ? "Its game mod's script follows the path with hod.enemy_path, if the script does; else it acts as before."
+    : pc.cls === 'sakyu' ? 'Only a Succubus placed with "No disguise" walks it; a disguised one waits as before.'
+    : pc.cls === 'grasha' ? 'Glasya Labolas slides along it in its idle pose (it has no walk), and once it notices a player it never goes back to it.' : '';
+  note.classList.toggle('hidden', !info);
+  note.textContent = info;
+}
+function renderPathPanel() {
+  const ul = $('pt-list');
+  if (!ul || !S.project) return;
+  if (S.ptSel && !ptById(S.ptSel.id)) S.ptSel = null;
+  if (S.ptAdd != null && !ptById(S.ptAdd)) S.ptAdd = null;
+  if (S.ptSel && S.ptSel.k != null && !(ptById(S.ptSel.id).points[S.ptSel.k])) S.ptSel.k = null;
+  const qs = ptPaths(), enemies = place().enemies;
+  ul.innerHTML = qs.length ? qs.map((q) => `<li data-id="${q.id}" class="${S.ptSel && S.ptSel.id === q.id ? 'active' : ''}">
+      <span class="item">${esc(ptLabel(q))}<span class="muted small" style="margin-left:6px">${q.points.length} points, ${{ loop: 'loop', pingpong: 'there and back', once: 'once' }[q.mode]}</span></span>
+      <button type="button" class="icon" data-frame="${q.id}" title="Show this path"><svg class="ic sm"><use href="#i-fit"/></svg></button>
+      <button type="button" class="icon danger" data-del="${q.id}" title="Delete this path (Shift+Delete)"><svg class="ic sm"><use href="#i-trash"/></svg></button></li>`).join('')
+    : '<li class="muted small"><span class="item">No paths yet: click on the map to start one</span></li>';
+  const q = S.ptSel && ptById(S.ptSel.id);
+  $('pt-edit').classList.toggle('hidden', !q);
+  if (q) {
+    $('pt-name').value = q.name || ''; $('pt-mode').value = q.mode; $('pt-speed').value = q.speed; $('pt-pause').value = q.pause; $('pt-resume').checked = q.resume !== false;
+    const linked = enemies.map((e, i) => ({ e, i })).filter((x) => x.e.path === q.id);
+    $('pt-enemies').innerHTML = linked.length ? linked.map((x) => `<span class="chip" data-j="${x.i}">${esc(enemyName(x.e.name) || x.e.name)}<span class="id">#${x.i}</span></span>`).join('')
+      : 'none: pick this path in an enemy\'s settings';
+  }
+  ul.onclick = (ev) => {
+    const d = ev.target.closest('[data-del]'), f = ev.target.closest('[data-frame]'), li = ev.target.closest('li[data-id]');
+    if (d) {
+      if (S.locked.has('paths')) { status('The Paths layer is locked', true); return; }
+      snapshot(); ptRemove(+d.dataset.del); renderPathPanel(); showProps(); draw(); return;
+    }
+    if (!li) return;
+    if (S.ptAdd != null && S.ptAdd !== +li.dataset.id) ptEndAdd();
+    S.ptSel = { id: +li.dataset.id, k: null };
+    if (f) {
+      const r = ptById(S.ptSel.id), xs = r.points.map((a) => a[0]), ys = r.points.map((a) => a[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      setZoom(Math.min(view.width / Math.max(64, x1 - x0), view.height / Math.max(64, y1 - y0)) * 0.6, false);
+      S.ox = (x0 + x1) / 2 - view.width / S.zoom / 2; S.oy = (y0 + y1) / 2 - view.height / S.zoom / 2;
+    }
+    renderPathPanel(); draw();
+  };
+  $('pt-enemies').onclick = (ev) => {
+    const c = ev.target.closest('.chip');
+    if (!c) return;
+    const e = enemies[+c.dataset.j];
+    if (!e) return;
+    setLayer('enemies'); S.sel = { kind: 'enemy', i: +c.dataset.j };
+    S.ox = (e.x >> 1) - view.width / S.zoom / 2; S.oy = (e.y & 0x3FFF) - view.height / S.zoom / 2;
+    showProps(); draw();
+  };
+  $('cnt-paths').textContent = qs.length || '';
+}
+// The panel's fields set the selected path (one undo step each)
+[['pt-name', (q, el) => { const v = el.value.trim().slice(0, 24); if (v) q.name = v; else delete q.name; }],
+ ['pt-mode', (q, el) => { q.mode = ['loop', 'pingpong', 'once'].includes(el.value) ? el.value : 'pingpong'; }],
+ ['pt-speed', (q, el) => { q.speed = Math.min(480, Math.max(1, Math.round(+el.value) || 60)); }],
+ ['pt-pause', (q, el) => { const v = +el.value; q.pause = Math.min(10, Math.max(0, Number.isFinite(v) && el.value !== '' ? Math.round(v * 10) / 10 : 0.5)); }],
+ ['pt-resume', (q, el) => { q.resume = el.checked; }]].forEach(([id, fn]) => $(id).addEventListener('change', () => {
+  const q = S.ptSel && ptById(S.ptSel.id);
+  if (!q) return;
+  if (S.locked.has('paths')) { status('The Paths layer is locked', true); renderPathPanel(); return; }
+  snapshot(); fn(q, $(id)); renderPathPanel(); draw();
+}));
+$('pt-del').addEventListener('click', () => ptDelete(true));
+$('pt-link').addEventListener('change', () => {   // an enemy's Patrol path
+  const o = S.sel && S.sel.kind === 'enemy' && getObj(S.sel);
+  if (!o || !ptCan(o.name)) return;
+  const v = parseInt($('pt-link').value, 10);
+  snapshot();
+  if (v >= 1) o.path = v; else delete o.path;
+  showProps(); renderPathPanel(); draw();
+});
+
 // ---------------------------------------------------------------- layers (LDtk-style: the active layer drives palette + tools)
-const LAYERS = ['far', 'bg', 'fg', 'hit', 'rooms', 'enemies', 'gimmicks', 'players', 'music'];   // keys 1-9, top to bottom
-const LAYER_TOOL = { far: 'pan', bg: 'stamp', fg: 'stamp', hit: 'collision', rooms: 'room', enemies: 'select', gimmicks: 'select', players: 'player', music: 'zone' };
+const LAYERS = ['far', 'bg', 'fg', 'hit', 'rooms', 'enemies', 'gimmicks', 'players', 'music', 'paths'];   // keys 1-9 and 0, top to bottom
+const LAYER_TOOL = { far: 'pan', bg: 'stamp', fg: 'stamp', hit: 'collision', rooms: 'room', enemies: 'select', gimmicks: 'select', players: 'player', music: 'zone', paths: 'path' };
 const KIND_LAYER = { enemy: 'enemies', spawner: 'enemies', gimmick: 'gimmicks', player: 'players' };
 const TOOL_NAME = { area: 'Select area', select: 'Select', stamp: 'Brush', pick: 'Pick tile', collision: 'Collision brush', slope: 'Slope line', room: 'Room brush', erase: 'Erase', rect: 'Rectangle',
-                    enemy: 'Place enemy', gimmick: 'Place gimmick', link: 'Link', player: 'Move starts', pan: 'Pan', zone: 'Music zone' };
+                    enemy: 'Place enemy', gimmick: 'Place gimmick', link: 'Link', player: 'Move starts', pan: 'Pan', zone: 'Music zone', path: 'Patrol path' };
 S.layer = 'fg';
 S.locked = new Set();
 S.opacity = { bg: 1, fg: 1, hit: 0.5 };
@@ -5953,6 +6335,8 @@ function setLayer(l) {
   if (l === 'hit') { $('show-hit').checked = true; renderCollisionList(); }
   if (l === 'rooms') { $('show-rooms').checked = true; renderRoomList(); }
   if (l === 'music') { $('show-music').checked = true; renderZoneList(); }
+  if (l === 'paths') { $('show-paths').checked = true; renderPathPanel(); }
+  if (l !== 'paths' && S.ptAdd != null) ptEndAdd();   // (leaving the layer finishes a path in the making)
   if (l === 'gimmicks') renderScript();
   const paints = { bg: 'stamp', fg: 'stamp', hit: 'collision', rooms: 'room' };
   if (paints[l]) S.lastPaint = S.lastPaint === 'erase' ? 'erase' : paints[l];   // what Rect fills with here
@@ -5982,6 +6366,11 @@ function collSwatch(v) {
 }
 function renderCollisionList() {
   const ul = $('coll-list');
+  // The Slope line's Stairs (one-way) option belongs to Enhanced Level Editor Features: shown with Extended collision on
+  const ext = !!(S.project && S.project.collision_ext), row = $('sl-oneway-row'), prow = $('sl-player-row');
+  if (row) row.classList.toggle('hidden', !ext);
+  if (prow) prow.classList.toggle('hidden', !ext || !slopePlayerShapes());
+  if (((!ext && $('sl-oneway') && $('sl-oneway').checked)) || ((!ext || !slopePlayerShapes()) && $('sl-player') && $('sl-player').checked)) $('sl-floor').checked = true;
   let html = '', group = null;
   COLLISION.forEach(([v, , , g], k) => {
     if (g === EXT_GROUP) return;   // (the half and quarter blocks are in Shapes below, as Enhanced Level Editor Features' shapes)
@@ -6002,7 +6391,9 @@ function renderCollisionList() {
   });
   // Custom collision shapes (shapes.js): the enabled and installed game mods' shapes, by mod. Each cell gets the code
   // the shape has in its room; the mod becomes one the level needs.
-  for (const { mod, shapes } of shapesSync()) {
+  for (const { mod, shapes: all } of shapesSync()) {
+    const shapes = all.filter((d) => !d.alias);   // (player-only stairs: drawn with the Slope line, not listed)
+    if (!shapes.length) continue;
     html += `<li class="grp" title="${esc(`Shapes from the game mod ${mod.title}${mod.on ? '' : ' (switched off in the Mod Loader: a level that uses them needs it on)'}`)}">` +
             `Shapes: ${esc(mod.title)}${mod.on ? '' : ' (off)'}</li>`;
     for (const d of shapes) {
@@ -6166,6 +6557,7 @@ function updateCounts() {
   $('cnt-gimmicks').textContent = pl.gimmicks.length || '';
   $('cnt-players').textContent = pl.players.length || '';
   $('cnt-music').textContent = mzZones().length || '';
+  $('cnt-paths').textContent = ptPaths().length || '';
   if (S.roomsDirty !== false) {   // recount rooms only after room edits
     const r = new Set(); for (const v of S.project.hit) if (v >> 8) r.add(v >> 8);
     $('cnt-rooms').textContent = r.size || ''; S.roomsDirty = false;
@@ -6337,7 +6729,10 @@ function renderInspectorExtras(o, k) {
   if (k === 'enemy') {
     $('br-tag').checked = o.boss_tag === true;
     $('br-need').checked = o.boss_need === true;
+    $('br-gates').value = Array.isArray(o.gates) ? o.gates.join(', ') : '';
   }
+  $('p-patrol').classList.toggle('hidden', k !== 'enemy');
+  if (k === 'enemy') ptFillSelect(o);
   // spawner params: total, at once, floor snap, child flags
   $('p-spawn').classList.toggle('hidden', k !== 'spawner');
   if (k === 'spawner') {
@@ -6407,6 +6802,15 @@ $('p-cond').addEventListener('click', (e) => {
   if ($(id).checked) o[key] = true; else delete o[key];
   showProps(); draw();
 }));
+// Enemy-switch groups: the placement's "gates" (1-255, each once; none: the key goes)
+$('br-gates').addEventListener('change', () => {
+  const o = S.sel && S.sel.kind === 'enemy' && getObj(S.sel);
+  if (!o) return;
+  const v = [...new Set(($('br-gates').value.match(/\d+/g) || []).map(Number).filter((n) => n >= 1 && n <= GATE_MAX))];
+  snapshot();
+  if (v.length) o.gates = v; else delete o.gates;
+  showProps(); draw();
+});
 // Position / type fields apply as you edit them (raw params keep an explicit Apply).
 ['p-name', 'p-x', 'p-y', 'p-x2', 'p-y2', 'p-flags'].forEach((id) => $(id).addEventListener('change', applyProps));
 
@@ -6532,7 +6936,7 @@ $('sel-mode').onchange = (e) => {
   if (isSurvivalMode(e.target.value) && S.project && !S.project.survival) {
     if (!survivalMake('layout')) { e.target.value = S.mode; return; }
   }
-  S.mode = e.target.value; S.sel = null; S.multi = []; S.linkFrom = null; renderScript(); showProps(); draw();
+  S.mode = e.target.value; S.sel = null; S.multi = []; S.linkFrom = null; S.ptSel = null; S.ptAdd = null; renderScript(); showProps(); renderPathPanel(); draw();
   if (S.compare) renderDiff();
 };
 $('btn-copy-mode').onclick = () => {
@@ -8302,7 +8706,14 @@ const MIN_WORDS = { bossDoor: 2, firePillar: 6, guillotine: 5, furiko: 5, Rock: 
                     ceilingEgypt: 1, ceilingGuillotine: 1, ceilingPocky: 1 };   // (a mode that needs more: its padFor)
 const HIDDEN_WARP_MAGIC = 0x48494445;   // (warpMirror word 3 "HIDE": the HoD proxy's hidden-warp, build_package.HIDDEN_WARP_MAGIC)
 const HIDDEN_WARP_AUTO = 0x4155544F, HIDDEN_WARP_DOOR = 0x444F4F52;   // ("AUTO", "DOOR": build_package's _AUTO, _DOOR)
+const HIDDEN_WARP_SWON = 0x53574F4E;   // ("SWON": off until the gimmick it is linked under sends on; ENEMY_GATES.md)
 const HIDDEN_WARP_LABELS = { [HIDDEN_WARP_MAGIC]: 'hidden mirror', [HIDDEN_WARP_AUTO]: 'auto warp', [HIDDEN_WARP_DOOR]: 'Enter door' };
+// Enemy-switch groups (hodlib/bossrules.py, ENEMY_GATES.md): an enemySwitch's word 1 = GATE_MAGIC | group (1-255) makes it
+// wait until every enemy placement listing that group in its "gates" is beaten (the HoD proxy's boss-rules rows).
+const GATE_MAGIC = 0x45470000, GATE_MAX = 255, GATE_MENU = 20;
+const switchGroup = (o) => { const v = hexWords(o.params || '')[1] >>> 0; return (v & 0xFFFF0000) >>> 0 === GATE_MAGIC && (v & 0xFFFF) >= 1 && (v & 0xFFFF) <= GATE_MAX ? v & 0xFFFF : 0; };
+const GATE_OPTIONS = Object.fromEntries([[0, 'the nearest enemy in its room (the game\'s own)'],
+  ...Array.from({ length: GATE_MENU }, (_, k) => [GATE_MAGIC + k + 1, `every enemy of group ${k + 1}`])]);
 const warpHidden = (o) => baseName(fullName(o)) === 'warpMirror' && HIDDEN_WARP_LABELS[hexWords(o.params || '')[3] >>> 0];   // (its label, or undefined)
 const GIMMICK_SPECS = {
   warpFrame: [
@@ -8317,8 +8728,9 @@ const GIMMICK_SPECS = {
     { w: 0, label: 'Partner mirror', kind: 'pos', here: true },
     { w: 2, label: 'Mode', kind: 'enum', options: { 0: 'inactive', 1: 'one way (enter here only)', 2: 'both ways' }, tip: '3 or more acts as 0' },
     { w: 3, label: 'Behaviour', kind: 'enum', options: { 0: 'normal: both mirrors drawn', [HIDDEN_WARP_MAGIC]: 'hidden: neither mirror drawn',
-      [HIDDEN_WARP_AUTO]: 'hidden, automatic (teleport on entry)', [HIDDEN_WARP_DOOR]: 'hidden "Enter" door' },
-      tip: 'Hidden: the mirrors still warp (stand in one, RT at the prompt) but are not drawn: custom doors and teleporters. Automatic: warps as soon as the player stands in this end, no prompt, one way (only this end; set Mode to one way). "Enter" door: the prompt reads "Enter" instead of "Enter mirror". Needs the game mod Enhanced Level Editor Features (the HoD proxy runs them); without it they are normal mirrors' }],
+      [HIDDEN_WARP_AUTO]: 'hidden, automatic (teleport on entry)', [HIDDEN_WARP_DOOR]: 'hidden "Enter" door',
+      [HIDDEN_WARP_SWON]: 'off until switched on (link it under a switch that sends on)' },
+      tip: 'Hidden: the mirrors still warp (stand in one, RT at the prompt) but are not drawn: custom doors and teleporters. Automatic: warps as soon as the player stands in this end, no prompt, one way (only this end; set Mode to one way). "Enter" door: the prompt reads "Enter" instead of "Enter mirror". Off until switched on: neither mirror is drawn or usable until the gimmick it is linked under sends "on" (an enemy switch set to send on: the mirror appears when its enemies are beaten); "off" hides it again. Needs the game mod Enhanced Level Editor Features (the HoD proxy runs them); without it they are normal mirrors' }],
   moveFloor: MOVE_FLOOR,
   moveFloor2: MOVE_FLOOR,
   turnFloor: [{ w: 0, label: 'Flip delay', kind: 'float', unit: 's', tip: 'Time after someone steps on it before it flips; 0 or less = 0.15 s' }],
@@ -8335,7 +8747,9 @@ const GIMMICK_SPECS = {
     { w: 0, label: 'Sends', kind: 'enum', options: { 0: 'a trigger when stepped on', 1: 'on while held, off when released' }, tip: 'Other values act as 1' },
     { w: 1, label: 'Stays down', kind: 'bool', on: 'after one press' }],
   enemySwitch: [{ w: 0, label: 'When its enemy dies', kind: 'enum', options: { 0: 'send a trigger', 1: 'send on', 2: 'send off' },
-                  tip: 'Watches the nearest enemy in its room (shipped: placed on a boss); with none there it fires after about 10 s. 3+ acts as 0' }],
+                  tip: 'Watches the nearest enemy in its room (shipped: placed on a boss); with none there it fires after about 10 s. 3+ acts as 0' },
+                { w: 1, label: 'Waits for', kind: 'enum', options: GATE_OPTIONS,
+                  tip: 'A group: it fires once every enemy placed with that group (an enemy\'s "Opens switch groups") is beaten, in any order, wherever they are; nothing happens before that (no 10 s give-up). Needs the game mod Enhanced Level Editor Features. Doors (bossDoor, shutters) and switched mirrors need "send on"; an eraseWall needs "send a trigger"' }],
   searchSwitch: [
     { w: 0, label: 'Zone width', kind: 'int', unit: 'px', min: 0, tip: 'Centred on it; 0 = 16 (negative: the zone ends up far away and never fires)' },
     { w: 1, label: 'Zone height', kind: 'int', unit: 'px', min: 0, tip: 'Centred on it; 0 = 16' },
@@ -8587,6 +9001,16 @@ function triggerNotes(list, i) {
   if (n === 'piano') out.push("Hard-wired to Chapter 2's piano room (its prize drops at 2162, 1400): it ignores where it is placed.");
   if (n === 'sluiceWater') out.push("Chapter 1's two pools (x 1104–1392, y 1408–1568 full; x 1296–1712, y 1776–1904 empty): each pool is water only inside the room at its centre. For water anywhere else, paint Water (0x08) collision.");
   if (n === 'warpFrame' && par >= 0 && baseName(fullName(list[par])) === 'light') out.push('Its light places the frame (on the beam); x/y are not used.');
+  if (n === 'warpMirror' && (w[3] >>> 0) === HIDDEN_WARP_SWON) {   // (a switched mirror: only "on" (522) turns it on)
+    const send = src && TRIG_SENDS[baseName(fullName(list[par]))] && TRIG_SENDS[baseName(fullName(list[par]))](hexWords(list[par].params || ''));
+    if (!src) out.push('⚠ Off until switched on, but nothing is linked above it: it never appears. Link it under a switch (an enemy switch set to send on).');
+    else if (send && !send.includes(522)) out.push(`⚠ ${baseName(fullName(list[par]))} sends a trigger, but a switched mirror turns on only with on/off: set it to send on.`);
+  }
+  if (n === 'enemySwitch' && switchGroup(o)) {
+    const g = switchGroup(o), k = (place().enemies || []).filter((e) => Array.isArray(e.gates) && e.gates.includes(g)).length;
+    out.push(k ? `Waits for the ${k} enem${k === 1 ? 'y' : 'ies'} of group ${g} (here), then sends to what is linked under it.`
+               : `⚠ No enemy here is in group ${g} (an enemy's "Opens switch groups"): in the game it watches the nearest enemy, as a plain enemy switch.`);
+  }
   return out;
 }
 function renderGimmickFields(i) {
@@ -9053,6 +9477,11 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') { e.preventDefault(); document.body.classList.toggle('compact'); resize(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.area && S.tool === 'area') { areaDelete(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.tpSel && ['bg', 'fg'].includes(S.layer) && tpDelete()) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && S.layer === 'paths') { ptDelete(e.shiftKey); return; }
+  if ((e.key === 'Enter' || e.key === 'Escape') && S.layer === 'paths' && (S.ptAdd != null || e.key === 'Escape' && S.ptSel)) {
+    if (S.ptAdd != null) ptEndAdd(); else { S.ptSel = null; renderPathPanel(); draw(); }
+    return;
+  }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.layer === 'music' && S.mzSel != null && mzZones()[S.mzSel]) { mzDelete(S.mzSel); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); return; }
   if (e.key === 'Escape' && S.layer === 'music' && S.mzSel != null) { S.mzSel = null; renderZoneList(); draw(); return; }
@@ -9094,11 +9523,11 @@ window.addEventListener('keydown', (e) => {
     if (c) { S.collValue = c[0]; S.collShape = null; setLayer('hit'); setTool('collision'); renderCollisionList(); }
     return;
   }
-  if (/^Digit[1-9]$/.test(e.code)) { setLayer(LAYERS[+e.code.slice(5) - 1]); return; }
+  if (/^Digit[0-9]$/.test(e.code)) { setLayer(LAYERS[(+e.code.slice(5) + 9) % 10]); return; }   // (0 is the tenth layer, Paths)
   const visible = (t) => !!document.querySelector(`#toolbar [data-tool="${t}"]:not(.hidden)`);
   const pick = (...ts) => { const t = ts.find(visible); if (t) setTool(t); };
   if (k === 'v') pick('select', 'player');
-  else if (k === 'b') pick({ hit: 'collision', rooms: 'room', music: 'zone' }[S.layer] || 'stamp', 'stamp');
+  else if (k === 'b') pick({ hit: 'collision', rooms: 'room', music: 'zone', paths: 'path' }[S.layer] || 'stamp', 'stamp');
   else if (k === 'e') pick('erase');
   else if (k === 'r') pick('rect');
   else if (k === 'i') pick('pick');

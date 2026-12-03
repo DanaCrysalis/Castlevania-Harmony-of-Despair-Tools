@@ -200,8 +200,11 @@ def one(name):
     sa = sigs.get("slotaccept")
     if sa and [struct.unpack_from(">I", image, sa[0] + 4 * k)[0] for k in range(2)] != [0x38600000, 0x4E800020]:
         raise SystemExit("%s: slotaccept 0x%X is not `li r3,0; blr`" % (name, sa[0]))
-    rows.append("   {0x%X, %d, 0x%016XULL}}, // slot_accept: the slot copy's accept answer (0: the donor's own)" % (
+    rows.append("   {0x%X, %d, 0x%016XULL}, // slot_accept: the slot copy's accept answer (0: the donor's own)" % (
         sa if sa else (0, 0, 0)))
+    sites = [num(x["lr"]) for x in t.get("base_id_sites", [])]   # (template.validate checked them: <= 16, exe code)
+    rows.append("   %d, %d, {%s}}, // base_id_sites: the module's id, answered at these exe return addresses" % (
+        num(m["character_id"]), len(sites), ", ".join("0x%08X" % a for a in sites) or "0"))
     return name, fields, offs, rows, free
 
 

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "hubcore.h"   // (handlers features share: the collision lock, the request guard; the SEH guest helpers)
+#include "musicstate.h"   // (hod.music: the game's music manager states)
 // K7 (the compiled ports' retirements, each after its side-by-side game check; PROXY_GENERIC_AUDIT C1-C4): Glyphs,
 // Shield Rod and Familiars are retired (C1-C3, 2026-12-01: their built-in mods are behaviour mods now). Nathan's port
 // (nathan.h, nathan-dss) and the legacy card-icon feature (cardicon.h's card-icon.txt, his last user) are left out by
@@ -22,6 +23,7 @@
 #include "cardicon.h"   // (menu-icons / card-icon: the Enchanted row's icon per character: the engine kind menu_icons)
 #include "hiddenwarp.h"   // (gimmick-tags / hidden-warp: warpMirror options by tag: the engine kind gimmick_tags)
 #include "bossrules.h"   // (boss-rules: Target tags and required enemies by placement: the engine kind boss_rules)
+#include "enemypaths.h"  // (enemy-paths: patrol paths for placed stock enemies while idle: the engine kind enemy_paths)
 #include "behaviour/bh_boxes.h"   // (Familiars G3/G11: the enemy hurt-box table, filled at 823C4C40)
 
 namespace features {
@@ -285,6 +287,7 @@ static bool behaviour_game_call(void* c, uint8_t* b, bh::GameFn fn, const uint64
     return false;   // (the stage collision probes need a stage, as shieldrod.h's probe)
   return hub::call(c, b, kFns[fn], args, n, r3, f1_in, f1_out);
 }
+static int charhost_seat_of_id_vt(uint32_t vt);   // (charhost.h: the seat whose id word is on the char_id thunk)
 static bool behaviour_game_field(uint8_t* b, uint32_t p, int field, double* out) {
   if (!(gc::rd(b, p + 8) & 2)) return false;   // (not a player object any more)
   uint32_t s = gc::stats_of(b, p);
@@ -297,6 +300,8 @@ static bool behaviour_game_field(uint8_t* b, uint32_t p, int field, double* out)
     case bh::PF_NUMBER: return *out = (double)(int32_t)gc::rd(b, p + 0x938), true;
     case bh::PF_X: return *out = gc::rdf(b, p + 0x8EC), true;   // (NaN when unreadable: the engine answers nil)
     case bh::PF_Y: return *out = gc::rdf(b, p + 0x8F0), true;
+    case bh::PF_FEET_X: return *out = gc::rdf(b, p + 0x8EC), true;   // (the box's bottom middle: bh_game.h)
+    case bh::PF_FEET_Y: return *out = gc::rdf(b, p + 0x8D8) + gc::rdf(b, p + 0x98C), true;
     case bh::PF_FACING: return gc::player_of(b, p) && (*out = gc::facing_left(b, p) ? -1 : 1, true);
     case bh::PF_SCALE_X:
     case bh::PF_SCALE_Y: {
@@ -316,6 +321,10 @@ static bool behaviour_game_field(uint8_t* b, uint32_t p, int field, double* out)
     case bh::PF_CHARACTER: {   // (its module's id function, vtable entry 144: `li r3,N; blr`, read, never called;
                                //  every official module and each host seat's clone has that shape, SIMON_TEMPLATE_RE R1)
       uint32_t pl = gc::player_of(b, p), vt = pl ? gc::rd(b, pl) : 0, fn = vt ? gc::rd(b, vt + 144 * 4) : 0;
+      if (fn && fn == hub::thunk("behaviour", "char_id")) {   // (a host seat's id word on the char_id thunk: charhost.h)
+        int seat = charhost_seat_of_id_vt(vt);
+        return seat >= 0 && (*out = seat, true);
+      }
       uint32_t w0 = fn ? gc::rd(b, fn) : 0, w1 = fn ? gc::rd(b, fn + 4) : 0;
       if ((w0 & 0xFFFF0000u) != 0x38600000u || w1 != 0x4E800020u) return false;
       int id = (int16_t)(w0 & 0xFFFF);
@@ -395,7 +404,8 @@ static bool behaviour_game_camera(uint8_t* b, double* r) {
 // track at +76, else fades the cue out (state 3); the per-frame sub_825994D0 then loads that track's bank (which first
 // unloads the music group's banks: one track in memory) and plays its cue. hod.music borrows the extra slot (+48) for
 // the switch and puts the stage's own value back once the updater has taken the track (state 3 left); while it waits
-// it answers "not now". Only state 5 is taken (2 is before the stage's music has begun: the intro).
+// it answers "not now". Fixed 2026-12-04 (the sweep: stage music plays in state 2): the stage flow starts the stage's
+// cue itself and leaves the state at 2, so a switch is taken in 5 or in 2 once +76 >= 0 (musicstate.h: the states).
 constexpr uint32_t kBhMusicMgr = 0x8291D9D0, kBhStageList = 0x8291D9C8;
 constexpr uint32_t kFnMusicKey = 0x825992C0, kFnMusicTrack = 0x82599228, kFnMusicSwitch = 0x82599F08;
 static SRWLOCK g_bh_music_lk = SRWLOCK_INIT;
@@ -422,10 +432,10 @@ static bool behaviour_music_settle(uint8_t* b) {
   if (!g_bh_music_held) return true;
   uint32_t m = gc::rd(b, kBhMusicMgr);
   if (m != g_bh_music_held) return g_bh_music_held = 0, true;   // (another stage's manager: nothing to put back)
-  uint32_t st = gc::rd(b, m + 4);
-  if (st == 3) return false;
-  if (st != 2) gc::wr(b, m + 48, g_bh_music_saved);   // (2: a stage (re)started and set its own slots: keep them)
-  g_bh_music_held = 0;
+  musicstate::Settle what = musicstate::settle(gc::rd(b, m + 4));
+  if (what == musicstate::kWait) return false;
+  if (what == musicstate::kPutBack) gc::wr(b, m + 48, g_bh_music_saved);   // (else 0-2: cleared or a stage (re)started
+  g_bh_music_held = 0;                                                        // and set its own slots: keep them)
   return true;
 }
 // 1 switching to the cue's track, or it is already playing (nothing done); 0 no track of that name in the game;
@@ -443,7 +453,7 @@ static int behaviour_game_music(void* c, uint8_t* b, const char* cue) {
     else if (!(uint32_t)key) r = 0;
     else if (a[0] = (uint32_t)key, !hub::call(c, b, kFnMusicTrack, a, 1, &track)) r = -1;
     else if ((int32_t)(uint32_t)track < 0 || !behaviour_music_entry(b, m, (int32_t)(uint32_t)track)) r = 0;
-    else if (gc::rd(b, m + 4) != 5) r = -1;
+    else if (!musicstate::can_switch(gc::rd(b, m + 4), (int32_t)gc::rd(b, m + 76))) r = -1;
     else if (gc::rd(b, m + 76) == (uint32_t)track) r = 1;   // (playing it already: the game's own test, ahead of it)
     else {
       uint32_t saved = gc::rd(b, m + 48);
@@ -466,15 +476,14 @@ static void behaviour_music_keep(uint8_t* b) {
   behaviour_music_settle(b);
   ReleaseSRWLockExclusive(&g_bh_music_lk);
 }
-// The cue name of the track playing (state 5) or being switched to (3: the borrowed slot's or +52's; 4: +76); false
-// none (no manager, the intro, a jingle)
+// The cue name of the track playing (2 once the stage's cue has begun, 5) or being switched to (3: +52's slot, the
+// borrowed one included; 4: +76); false none (no manager, the intro, a jingle)
 static bool behaviour_game_music_now(uint8_t* b, char* out, size_t n) {
   out[0] = 0;
   uint32_t m = gc::rd(b, kBhMusicMgr);
   if (m < 0x10000 || !hubcore::block_ok(b, m, 80)) return false;
-  uint32_t st = gc::rd(b, m + 4), slot = gc::rd(b, m + 52);
-  int32_t track = st == 4 || st == 5 ? (int32_t)gc::rd(b, m + 76)
-                  : st == 3 && (int32_t)slot >= -1 && (int32_t)slot <= 1 ? (int32_t)gc::rd(b, m + 44 + 4 * (int32_t)slot) : -1;
+  int32_t track = musicstate::now_track(gc::rd(b, m + 4), (int32_t)gc::rd(b, m + 76), (int32_t)gc::rd(b, m + 52),
+                                        (int32_t)gc::rd(b, m + 40), (int32_t)gc::rd(b, m + 44), (int32_t)gc::rd(b, m + 48));
   uint32_t e = behaviour_music_entry(b, m, track);
   return e && behaviour_guest_str(b, e + 36, out, n);
 }
@@ -1212,6 +1221,62 @@ static void behaviour_enemy_death_beside(void* c, uint8_t* b, uint32_t obj, int 
   }
   if (keep != re) gc::wr(b, obj + 0x1D0, keep);
 }
+#include "enemysync.h"   // (scripted enemies online: the position record)
+// Scripted enemies online (enemysync.h; spec "Scripted enemies online"): after an `instead` enemy's script think, the
+// host notes its position for the record and a guest steers its copy to the host's record through the module's
+// velocity (+0xAC/+0xB0, what hod.move writes). Offline (or before the role is known): nothing.
+static void behaviour_enemy_sync(uint8_t* b, uint32_t obj, uint32_t standin, double dt) {
+  int role = esync::g_role.load(std::memory_order_relaxed);
+  if (role == esync::ROLE_OFFLINE || !hubcore::block_ok(b, standin, 556) || !hubcore::block_ok(b, obj, 0xB4)) return;
+  uint32_t id = hubcore::rd16(b, standin + 552), gen = bh::g_stage_gen.load(std::memory_order_relaxed);
+  if (!id) return;   // (0: no net id)
+  if (id >= (uint32_t)esync::kMaxId) {
+    static volatile LONG s_said = 0;
+    if (!InterlockedExchange(&s_said, 1)) logf("behaviour: enemy net id %u is above %d: not kept in step online", id, esync::kMaxId - 1);
+    return;
+  }
+  float x = gc::rdf(b, standin + 88), y = gc::rdf(b, standin + 92);
+  uint64_t now = GetTickCount64();
+  if (role == esync::ROLE_HOST) return esync::note(id, gen, x, y, now);
+  double vx = 0, vy = 0;
+  if (!esync::steer(id, gen, x, y, now, dt, &vx, &vy)) return;
+  gc::wrf(b, obj + 0xAC, (float)vx), gc::wrf(b, obj + 0xB0, (float)vy);
+  static volatile LONG s_first = 0;
+  if (!InterlockedExchange(&s_first, 1)) logf("behaviour: first enemy following the host's record (net id %u)", id);
+}
+// Any declared enemy line with think "instead" (shot lines aside): the records' work is skipped without one
+static bool behaviour_enemy_any_instead() {
+  for (int i = 0; i < bh::g_nenemy_decls; i++)
+    if (bh::g_enemy_decls[i].instead && !bh::g_enemy_decls[i].shot) return true;
+  return false;
+}
+// A local player's update, after the game's (r3 was owner): ask the role every 500 ms (esync::role_of, the game's own
+// check: 8243F6D0, 82441B00, 82441F48; read-only calls, for hod.is_host too); on the host, while a declared `instead` enemy line
+// exists, send up to 2 due records on this player's spawn-event channel
+static void behaviour_enemy_sync_send(void* c, uint8_t* b, uint32_t owner) {
+  if (!owner || gc::rd(b, owner + 0x930) != 1) return;
+  uint64_t now = GetTickCount64(), asked = esync::g_role_asked.load(std::memory_order_relaxed);
+  if (!asked || now - asked >= 500) {
+    esync::g_role_asked.store(now ? now : 1, std::memory_order_relaxed);
+    int role = esync::role_of([&](uint32_t fn, uint64_t arg, uint64_t* ret) {
+      uint64_t a[1] = {arg};
+      return hub::call(c, b, fn, a, 1, ret);
+    });
+    int was = esync::g_role.exchange(role, std::memory_order_relaxed);
+    bh::g_net_role.store(role, std::memory_order_relaxed);   // (hod.is_host, bh_net.h)
+    if (was != role)
+      logf("behaviour: online role %s (scripted enemies: %s)", role == esync::ROLE_HOST ? "host" : role == esync::ROLE_GUEST ? "guest" : "offline",
+           role == esync::ROLE_HOST ? "this machine sends their positions" : role == esync::ROLE_GUEST ? "following the host's positions" : "not synced");
+  }
+  if (esync::g_role.load(std::memory_order_relaxed) != esync::ROLE_HOST || !behaviour_enemy_any_instead()) return;
+  esync::Out out[2];
+  int n = esync::pick(bh::g_stage_gen.load(std::memory_order_relaxed), now, out, 2);
+  for (int i = 0; i < n; i++) {
+    esync::Packed p = esync::pack(out[i].id, out[i].x, out[i].y, out[i].still);
+    uint64_t args[8] = {owner, p.r4, 11, 1, p.r7, p.r8, 0, esync::kRecordTag};
+    hub::call(c, b, gc::kFnSpawnEvent, args, 8, nullptr, &p.f1);
+  }
+}
 static void behaviour_enemy_think(void* c, uint8_t* b) {
   uint32_t obj = (uint32_t)reg(c, 3), standin = 0;
   if (!obj || !hubcore::block_ok(b, obj, 0x44)) return;
@@ -1283,7 +1348,10 @@ static void behaviour_enemy_think(void* c, uint8_t* b) {
     bh::GameScope scope(c, b);   // (its handlers may probe the stage and play sounds)
     bh::ev_enemy_think(standin, d, dt);
   }
-  if (decl.instead) behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_AFTER_THINK, bhtmpl::FS_BOTH);
+  if (decl.instead) {
+    behaviour_enemy_sync(b, obj, standin, dt);   // (online: the host's position record, before the after_think lines)
+    behaviour_apply_fields(b, obj, d, cp.tmpl_ok, bhtmpl::FM_AFTER_THINK, bhtmpl::FS_BOTH);
+  }
 }
 // A declared enemy's state for the hurt hook and the fields: its map entry's (under g_bh_enemy_lk)
 static int behaviour_enemy_state_of(uint8_t* b, uint32_t standin) {
@@ -2104,6 +2172,7 @@ struct BehaviourMove {
   const ::charhost::Template* ajt = nullptr;   // (its module's template: the air-jump, take-off and reset states)
   int abd = 0;                  // air_backdash: the chain's count for a base-game player
   const ::charhost::Template* abt = nullptr;   // (its module's template, the hurt states; null: none)
+  bool kgate = false;           // air_jumps: ctrl+598 written 1 before the update for a Down + Jump kick
 };
 // air_jumps (bh_move.h): per player ctrl, the state its last module update ended in and the air jumps counted since
 // the last reset state. A state change between two updates (outside the module update) is seen at the next one
@@ -2135,6 +2204,17 @@ static int behaviour_air_jumps_rec(uint32_t ctrl, int cur, bool entered, int n, 
   ReleaseSRWLockExclusive(&g_air_jumps_lk);
   return w;
 }
+// A host character's player whose air jumps an air_jumps modifier counts (its record seen in the last 250 ms: this
+// update's): charhost_after's move.air_jumps_max counter leaves the byte to it
+static bool behaviour_air_jumps_owned(uint32_t ctrl) {
+  bool own = false;
+  AcquireSRWLockShared(&g_air_jumps_lk);
+  uint64_t now = GetTickCount64();
+  for (auto& e : g_air_jumps)
+    if (e.ctrl == ctrl && now - e.seen_ms <= 250) own = true;
+  ReleaseSRWLockShared(&g_air_jumps_lk);
+  return own;
+}
 // kick (bh_move.h move_kick_follow): per player ctrl, the speed its kick was given on the update that entered it, so
 // the later updates of that kick can put it back after the game's fall cap (w 0: no kick of ours). Same table rules
 // as the air jumps' (a full table takes the record seen longest ago)
@@ -2164,14 +2244,62 @@ static float behaviour_kick_rec(uint32_t ctrl, bool set, float w) {
   ReleaseSRWLockExclusive(&g_kicks_lk);
   return out;
 }
-// A base-game player's module template (null: a host character's seat, whose own rules apply, or no template)
-static const ::charhost::Template* behaviour_base_tmpl(uint8_t* b, uint32_t ctrl) {
-  const ::charhost::Template* t = chg::base_template(b, ctrl);
-  if (!t) return nullptr;
+// The module template the movement modifiers (air_jumps, can_kick, air_backdash) read their states from (null: none,
+// logged). A base-game player: its module's (charhost.h base_template, which logs a module no template matches). A
+// host character (ids 12-15; FAIL #299 2026-12-04, the Axe Armor host: all three skipped it without a word): its
+// seat's template once charhost's seat check passed for the clone behind this ctrl (the same ctrl vtable at the
+// template's rva and the template's fingerprints: the clone runs the template module's code, so its air-jump, landing
+// and hurt states and its entry-150 word are the template's). *seat: the host seat, else -1. Each refusal is logged
+// once per (ctrl vtable, stat) while the table has room.
+static const int kMoveSaidRecs = 16;
+struct BehaviourMoveSaid {
+  uint32_t vt;
+  uint32_t stats;   // (bit per bh stat id said)
+};
+static BehaviourMoveSaid g_move_said[kMoveSaidRecs];
+static SRWLOCK g_move_said_lk = SRWLOCK_INIT;
+static void behaviour_move_say(uint32_t vt, int stat, const char* fmt, ...) {
+  bool say = false;
+  AcquireSRWLockExclusive(&g_move_said_lk);
+  BehaviourMoveSaid* r = nullptr;
+  for (auto& e : g_move_said)
+    if (e.vt == vt || (!r && !e.vt)) r = &e;
+  if (r && !(r->vt == vt && (r->stats >> stat) & 1)) {
+    if (r->vt != vt) *r = {vt, 0};
+    r->stats |= 1u << stat, say = true;
+  }
+  ReleaseSRWLockExclusive(&g_move_said_lk);
+  if (!say) return;
+  char msg[256];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(msg, sizeof msg, fmt, ap);
+  va_end(ap);
+  logf("%s", msg);
+}
+static const char* behaviour_stat_name(int stat) {
+  return stat == bh::MS_AIR_JUMPS ? "air_jumps" : stat == bh::MS_CAN_KICK ? "can_kick" : "air_backdash";
+}
+static const ::charhost::Template* behaviour_move_tmpl(uint8_t* b, uint32_t ctrl, int stat, int* seat) {
+  *seat = -1;
+  uint32_t vt = hubcore::block_ok(b, ctrl, 4) ? gc::rd(b, ctrl) : 0;
+  int id = vt ? chg::character_id(b, ctrl) : -1;
+  if (id < 12 || id > 15) return chg::base_template(b, ctrl);
+  const ::charhost::Template* t = bh::char_seat_template(id);
   AcquireSRWLockShared(&chg::g_lk);
-  bool host = chg::player_by_ctrl(b, ctrl) != nullptr;
+  const chg::SeatClone& sc = chg::g_seat[id - 12];
+  bool ok = t && sc.base && sc.ok && vt - t->vtable_rva == sc.base;
+  bool unchecked = t && vt - t->vtable_rva != sc.base;   // (charhost's set-up hasn't checked this clone yet: no line)
   ReleaseSRWLockShared(&chg::g_lk);
-  return host ? nullptr : t;
+  if (!ok && unchecked) return nullptr;
+  if (!ok) {
+    behaviour_move_say(vt, stat, "behaviour: %s modifier: host character seat %d (ctrl vtable %08X): %s: no effect on "
+                       "its players", behaviour_stat_name(stat), id, (unsigned)vt,
+                       !t ? "no loaded mod names this seat" : "its clone did not pass charhost's check");
+    return nullptr;
+  }
+  *seat = id;
+  return t;
 }
 // can_kick (bh_move.h): the base modules' ctrl vtable word 150 points at the thunk below once a can_kick modifier
 // is live for one of its players (when the word holds a stock `li r3,0|1; blr`; the image page through wr_image, as
@@ -2317,6 +2445,60 @@ static uint32_t behaviour_pressed(uint8_t* b, uint32_t ctrl) {
   return in && hubcore::block_ok(b, in, 8) ? gc::rd(b, in + 4) : 0;
 }
 static const uint32_t kBackdashButton = 0x200;
+// Down + Jump with an air jump left (air_jumps > the native count; FAIL #299's side effect on Alucard: the extra air
+// jump was taken instead of the dive kick). Every caller of TryJumpKick tries it before TryDoubleJump, and both read
+// the air-jump byte ctrl+598: the kick needs it set ("the double jump was used"), the air jump needs it clear. The
+// engine writes 0 after an air jump while more are allowed, so the kick could never start before the last one. Decided
+// 2026-12-04 (Opus, copy the engine): the stock rule stands for the gate, "after an air jump, Down + Jump kicks", for
+// as many air jumps as the character has; Jump without Down takes the next air jump. So on an update where the local
+// player has used at least one air jump since its last reset state, the byte is 0, Down is held and Jump pressed, the
+// kick isn't blocked (+724, the infinite-double-jump / water flag), it isn't attacking (+608 6, as the callers check)
+// and its character may kick (entry 150's answer, the can_kick modifier's included), the byte is set to 1 for this
+// update; after it, 0 again unless the kick started (state 22). No air jump used yet: the byte stays 0 and Down +
+// Jump air jumps, as stock before the double jump. A character that can't kick: nothing changes.
+static const uint32_t kHeldDown = 8, kPressedJump = 0x10;
+static int behaviour_air_jumps_count(uint32_t ctrl) {   // (the air jumps counted since the last reset, -1: no record)
+  int n = -1;
+  AcquireSRWLockShared(&g_air_jumps_lk);
+  uint64_t now = GetTickCount64();
+  for (auto& e : g_air_jumps)
+    if (e.ctrl == ctrl && now - e.seen_ms <= kAirJumpsStaleMs) n = e.count;
+  ReleaseSRWLockShared(&g_air_jumps_lk);
+  return n;
+}
+static int behaviour_kick_answer(uint8_t* b, uint32_t ctrl) {   // (entry 150's answer for ctrl, -1 unknown)
+  uint32_t vt = hubcore::block_ok(b, ctrl, 4) ? gc::rd(b, ctrl) : 0, word = vt + 4 * kCanKickEntry;
+  uint32_t fn = vt && hubcore::block_ok(b, word, 4) ? gc::rd(b, word) : 0, th = hub::thunk("behaviour", "can_kick");
+  if (!fn) return -1;
+  if (th && fn == th) {
+    uint64_t now = GetTickCount64();
+    int ans = -1;
+    AcquireSRWLockShared(&g_kick_lk);
+    for (auto& e : g_kick_ans)
+      if (e.ctrl == ctrl && now - e.seen_ms <= kKickAnsStaleMs) ans = e.ans;
+    for (auto& e : g_kick_words)
+      if (ans < 0 && e.word == word) ans = e.native;
+    ReleaseSRWLockShared(&g_kick_lk);
+    return ans;
+  }
+  if (hubcore::block_ok(b, fn, 8) && (gc::rd(b, fn) & 0xFFFFFFFEu) == 0x38600000u && gc::rd(b, fn + 4) == 0x4E800020u)
+    return (int)(gc::rd(b, fn) & 1);
+  return -1;   // (not a stock answer: the air jump, as before)
+}
+static void behaviour_kick_gate(uint8_t* b, uint32_t ctrl, BehaviourMove* m) {
+  if (!hubcore::block_ok(b, ctrl, 728) || gc::rd(b, ctrl + 556) != 1 || gc::rd(b, ctrl + 608) != 6 ||
+      hubcore::rd8(b, ctrl + 724) != 0 || hubcore::rd8(b, ctrl + 598) != 0)
+    return;
+  uint32_t vt = gc::rd(b, ctrl), fn = vt && hubcore::block_ok(b, vt + 4 * 271, 4) ? gc::rd(b, vt + 4 * 271) : 0;
+  uint32_t w0 = fn && hubcore::block_ok(b, fn, 8) ? gc::rd(b, fn) : 0;
+  if ((w0 & 0xFFFF0000u) != 0x80630000u || gc::rd(b, fn + 4) != 0x4E800020u || !hubcore::block_ok(b, ctrl, (w0 & 0xFFFF) + 4))
+    return;
+  uint32_t in = gc::rd(b, ctrl + (w0 & 0xFFFF));
+  if (!in || !hubcore::block_ok(b, in, 8) || !(gc::rd(b, in) & kHeldDown) || !(gc::rd(b, in + 4) & kPressedJump)) return;
+  if (behaviour_air_jumps_count(ctrl) < 1 || behaviour_kick_answer(b, ctrl) != 1) return;
+  hubcore::wr8(b, ctrl + 598, 1);
+  m->kgate = true;
+}
 // The take-off fields seen per player (state object + 28 / +36 that a take-off came from): while the player stays in
 // that state, the field holds k x its value during each module update, since the state's own update may load it into
 // vy again (Simon's air jump: every update while jump is held and the time is under +24, exe 835B970C), which would
@@ -2373,17 +2555,23 @@ static void behaviour_move_before(uint8_t* b, uint32_t owner, double dt, Behavio
   if (bh::ev_modifiers(bh::MS_KICK, h, -1, &kv)) m->kk = bh::move_kick_k(kv);
   double a = 1;   // (air_jumps: every player's copy, as speed and jump, so a copy that runs the same update counts the
   if (bh::ev_modifiers(bh::MS_AIR_JUMPS, h, -1, &a)) {   //  same; a probe first, then the chain from the native count)
-    const ::charhost::Template* t = chg::base_template(b, ctrl);
-    AcquireSRWLockShared(&chg::g_lk);
-    bool host = chg::player_by_ctrl(b, ctrl) != nullptr;   // (a host character's seat: its move.air_jumps_max)
-    ReleaseSRWLockShared(&chg::g_lk);
-    a = t ? t->aj_native : 1;   // (the chain from the module's native count)
-    if (t && !host && bh::ev_modifiers(bh::MS_AIR_JUMPS, h, -1, &a))
+    int seat = -1;
+    const ::charhost::Template* t = behaviour_move_tmpl(b, ctrl, bh::MS_AIR_JUMPS, &seat);
+    int own = seat >= 0 ? bh::char_air_jumps(seat) : -1;   // (a host's move.air_jumps_max: the chain starts there)
+    if (t && t->aj_state <= 0) {
+      behaviour_move_say(gc::rd(b, ctrl), bh::MS_AIR_JUMPS, "behaviour: air_jumps modifier: character %d (template %s) "
+                         "has no air-jump state in its code: no effect", chg::character_id(b, ctrl), t->name);
+      t = nullptr;
+    }
+    a = own >= 0 ? own : t ? t->aj_native : 1;   // (the chain from the character's own count)
+    if (t && bh::ev_modifiers(bh::MS_AIR_JUMPS, h, -1, &a)) {
       m->aj = bh::move_air_jumps_n(a, t->aj_max), m->ajt = t;
+    }
   }
   double ck = 0;   // (can_kick: a probe, then the chain from the module's own answer; the thunk reads the result)
   if (bh::ev_modifiers(bh::MS_CAN_KICK, h, -1, &ck)) {
-    int nat = behaviour_base_tmpl(b, ctrl) ? behaviour_kick_native(b, ctrl) : -1;
+    int seat = -1;
+    int nat = behaviour_move_tmpl(b, ctrl, bh::MS_CAN_KICK, &seat) ? behaviour_kick_native(b, ctrl) : -1;
     ck = nat;
     if (nat >= 0 && bh::ev_modifiers(bh::MS_CAN_KICK, h, -1, &ck))
       behaviour_kick_ans_set(ctrl, bh::move_can_kick(ck) ? 1 : 0);
@@ -2392,9 +2580,14 @@ static void behaviour_move_before(uint8_t* b, uint32_t owner, double dt, Behavio
   } else {
     behaviour_kick_ans_set(ctrl, -1);
   }
-  double ab = 0;   // (air_backdash: from 0, base-game characters)
-  if (bh::ev_modifiers(bh::MS_AIR_BACKDASH, h, -1, &ab))
-    if (const ::charhost::Template* t = behaviour_base_tmpl(b, ctrl)) m->abd = bh::move_air_jumps_n(ab, 3), m->abt = t;
+  if (m->ajt && m->aj > 0) behaviour_kick_gate(b, ctrl, m);   // (Down + Jump with air jumps left: the dive kick
+                                                             //  first; after can_kick's answer for this update)
+  double ab = 0;   // (air_backdash: from 0; base-game characters and checked host clones)
+  if (bh::ev_modifiers(bh::MS_AIR_BACKDASH, h, -1, &ab)) {
+    int seat = -1;
+    if (const ::charhost::Template* t = behaviour_move_tmpl(b, ctrl, bh::MS_AIR_BACKDASH, &seat))
+      m->abd = bh::move_air_jumps_n(ab, 3), m->abt = t;
+  }
   double ka = behaviour_attack_k(owner);   // (attack_speed A3: time in state runs k x faster while attacking)
   if (ka != 1 && behaviour_attacking(b, ctrl)) {
     float t = gc::rdf(b, ctrl + 568);   // (dt: the module's own ctrl+564, read around 82447D40)
@@ -2445,6 +2638,9 @@ static void behaviour_move_after(uint8_t* b, uint32_t owner, double dt, const Be
       }
     }
   }
+  if (m.kgate && hubcore::block_ok(b, m.ctrl, 712) && gc::rd(b, m.ctrl + 572) != 22 &&
+      hubcore::rd8(b, m.ctrl + 598) == 1)
+    hubcore::wr8(b, m.ctrl + 598, 0);   // (the gate's byte back: no kick started, the air jumps left stay)
   if (m.ajt && gc::player_of(b, owner) == m.ctrl && hubcore::block_ok(b, m.ctrl, 712)) {   // (air_jumps)
     int cur = (int)gc::rd(b, m.ctrl + 572);
     bool entered = (uint32_t)cur != m.state || gc::rdf(b, m.ctrl + 568) < m.time;
@@ -2618,6 +2814,7 @@ static void behaviour_anchor(uint8_t* b, uint32_t owner, double dt) {
 // seconds, read before the game's update clobbers it). Implied when behaviour mods loaded (hodproxy.cpp): the hub's
 // entry patch also catches the update's direct callers, which a dispatcher hook does not (game test 2026-11-29: the
 // SetFunction hook on 8244FFF8 never ran). Order 5: outside the ports' handlers (Familiars 10, Glyphs 60/61), so their update work is done first.
+static void behaviour_ability_keep(void* c, uint8_t* b, uint32_t owner);   // (equipment abilities, below)
 static void behaviour_player_update(const hub::Next& next, void* c, uint8_t* b) {
   // (game scopes, bh_game.h: only around the engine's calls, never across next(): a hook nested in the game's update
   //  must not call the game with this entry's context, whose stack frames are live below it)
@@ -2636,6 +2833,7 @@ static void behaviour_player_update(const hub::Next& next, void* c, uint8_t* b) 
   behaviour_art_keep(c, b, owner, dt);   // (the mods' sprites with the stage: the proxy's own calls, outside the scope)
   if (owner && (gc::rd(b, owner + 8) & 2)) behaviour_banks_keep(c, b);   // (the mods' sound banks: the same)
   if (owner) behaviour_music_keep(b);   // (hod.music's borrowed music slot back once the switch has begun)
+  behaviour_enemy_sync_send(c, b, owner);   // (scripted enemies online: the role, and the host's position records)
   bh::GameScope scope(c, b);   // (its handlers, timers and drains may call the game: heal, mastery, skill power)
   // HP after the update (player +0x924 -> stats +88 -> HP float +4, glyphs.h; NaN when unreadable): the engine
   // turns its >0 -> <=0 and <=0 -> >0 changes into death and revive (no game function marks either, research
@@ -2655,6 +2853,7 @@ static void behaviour_player_update(const hub::Next& next, void* c, uint8_t* b) 
     rd.frame = (int16_t)hubcore::rd16(b, body + 86), rd.motion = (int32_t)gc::rd(b, owner + 56);
   }
   bh::ev_player_update(dt, owner, owner ? (int32_t)ld32(b, owner + 0x938) : -1, hp, &rd);   // (+0x938: the player number)
+  behaviour_ability_keep(c, b, owner);   // (equipment abilities: after the handlers, so a grant made there sums now)
 }
 
 // 824495E8: the player's input builder (r3 = the player object; research 2026-11-29): after it, the character's input
@@ -2778,6 +2977,7 @@ static void behaviour_enemy_hp(const hub::Next& next, void* c, uint8_t* b) {
       uint32_t owner = gc::rd(b, src + 0x194);   // (a mod's strike: its owner is the attacker)
       if (owner && gc::entity_of(b, gc::rd(b, src + 0xA4)) == owner && (gc::rd(b, owner + 8) & 2))
         strike = gc::rd(b, src + 0x184), src = owner, sk = bh::K_PLAYER;
+    if (strike) bh::strike_touch(strike);   // (its hit took HP: touched, as the hit event's strike says)
     }
     bh::ev_obj_hit(src, sk, e, bh::K_ENEMY, before - after, gc::rd(b, desc + 4) & 0xFFE0, strike);
   }
@@ -2999,12 +3199,18 @@ static void behaviour_enemy_kill(const hub::Next& next, void* c, uint8_t* b) {
 // 824474D8 drains the queue through 8244CE88 into 8244CA98 (r3 player, r4 index in its item type, r5 spawn kind, r6
 // sub, r7 cast slot 1..4, the level at the caller's r1+100), which makes the launcher (kept at player +(641+slot)*4)
 // and, for a local player online, the network record; a remote player's replay comes through the packet drain into the
-// same function. The launcher later fires the skill factory 82487EF8 (return address kLauncherReturn, r6 = launcher
-// +0x48) and sets its fired byte +0x9C when the factory made something.
+// same function. The launcher fires the skill factory 82487EF8 at once, inside 8244CA98: 8246C4B0 makes it (for every
+// kind, r4 = 0: the class with vtable 0x821E9B18), 8244CA98 calls its vtable +88 = 8246FB18, which calls 824881C8
+// (the kind table) -> tail call 82487EF8 (so the factory's lr is kLauncherReturn, r6 = launcher +0x48), stores the
+// result handle at +0x98 (8244CA98 copies that into the player's slot word +(641+slot)*4) and sets its fired byte +0x9C
+// when the factory made something. (Re-read 2026-12-04, owed #300: the factory call was taken to come later, so
+// "handled" marked the slot after 8244CA98 and never skipped anything; Simon's Bible and Cross still flew.)
 //   refuse = 8244CA98 not called (no launcher, no packet); a local player gets back the MP of this late update
 //   (the difference to the MP saved before it: two spends in one update share it);
-//   handled = 8244CA98 runs (the launcher and the packet stay, so other machines see the cast and ask their own mods),
-//   then that launcher's factory call is skipped with r3 = 0 and fired = 1 (as the glyph ports end DLC indexes).
+//   handled = 8244CA98 runs (the launcher and the packet stay, so other machines see the cast and ask their own mods);
+//   the factory call its launcher makes inside it, on this thread, for this player, is skipped with r3 = 0 and
+//   fired = 1 (as the glyph ports end DLC indexes), and cast_fire is queued there. The MP the game spent stays spent
+//   (spec: "MP and throw pose kept"; a claim's own cost comes on top).
 // Not covered: held items (824501D0 / 824504F0) and enemy casts (82252A68).
 static uint64_t lr_of(void* c) { return *(uint64_t*)((uint8_t*)c + 0x100); }
 struct BehaviourMp {
@@ -3038,38 +3244,54 @@ static void behaviour_late_update(const hub::Next& next, void* c, uint8_t* b) {
   next(c, b);
 }
 
-// The launchers whose factory call a "handled" cast skips: {launcher, its player, cast slot, stage generation}. The
-// factory skips one only while it is still the launcher in that player's slot this stage (a launcher freed before it
-// fired, and its address reused by another path, is not skipped).
-struct BehaviourHandled {
-  uint32_t launcher, player, slot, gen;
+// The "handled" casts running 8244CA98 right now: {thread, player}. Its launcher's factory call comes inside that call
+// on the same thread, so the factory skips a launcher's call only while its thread is in a handled cast of the
+// launcher's owner (+0x2C: the handle 8246FB18 resolves for the point and the player component, i.e. the player
+// object 8244CA98 got). No thread_local (proxy rule): a small table of thread ids.
+struct BehaviourHandling {
+  std::atomic<DWORD> tid;
+  uint32_t player;
 };
-static BehaviourHandled g_bh_handled[64];
-static SRWLOCK g_bh_handled_lk = SRWLOCK_INIT;
-static std::atomic<int> g_bh_handled_n{0};
-// After 8244CA98: the slot's launcher before and after it (no new launcher: nothing to mark)
-static void behaviour_launcher_mark(uint32_t p, uint32_t slot, uint32_t before, uint32_t after, bool handled) {
-  if (!after || after == before || (!handled && !g_bh_handled_n.load(std::memory_order_relaxed))) return;
-  uint32_t gen = bh::g_stage_gen.load();
-  AcquireSRWLockExclusive(&g_bh_handled_lk);
-  BehaviourHandled* free_ = nullptr;
-  int n = 0;
-  for (auto& x : g_bh_handled) {
-    if (x.launcher && (x.launcher == after || x.gen != gen)) x = {};   // (a new launcher there, or another stage's)
-    if (!x.launcher && !free_) free_ = &x;
-    n += x.launcher != 0;
+static BehaviourHandling g_bh_handling[16];
+static std::atomic<int> g_bh_handling_n{0}, g_bh_handled_logged{0};
+static BehaviourHandling* behaviour_handling_begin(uint32_t p) {
+  DWORD me = GetCurrentThreadId();
+  for (auto& x : g_bh_handling) {
+    DWORD free_ = 0;
+    if (x.tid.compare_exchange_strong(free_, me)) {
+      x.player = p;
+      g_bh_handling_n.fetch_add(1);
+      return &x;
+    }
   }
-  if (handled) {
-    if (!free_) free_ = &g_bh_handled[after >> 4 & 63];   // (full: one old entry is forgotten; it fires natively)
-    else n++;
-    *free_ = {after, p, slot, gen};
-  }
-  g_bh_handled_n.store(n);
-  ReleaseSRWLockExclusive(&g_bh_handled_lk);
+  return nullptr;   // (16 threads in handled casts at once: never; this one then fires natively)
+}
+static void behaviour_handling_end(BehaviourHandling* x) {
+  if (!x) return;
+  x->player = 0;
+  x->tid.store(0);
+  g_bh_handling_n.fetch_sub(1);
+}
+// The player whose handled cast this thread is in, if the launcher is that player's (0: none)
+static uint32_t behaviour_handling_player(uint8_t* b, uint32_t launcher) {
+  DWORD me = GetCurrentThreadId();
+  uint32_t owner = gc::entity_of(b, gc::rd(b, launcher + 0x2C));
+  for (auto& x : g_bh_handling)
+    if (x.tid.load() == me && x.player && owner == x.player) return x.player;
+  return 0;
 }
 static void behaviour_cast(const hub::Next& next, void* c, uint8_t* b) {
   uint32_t p = (uint32_t)reg(c, 3), index = (uint32_t)reg(c, 4), kind = (uint32_t)reg(c, 5), sub = (uint32_t)reg(c, 6),
            slot = (uint32_t)reg(c, 7);
+  if (kind == 11 && sub == 1 && p && !((uint32_t)reg(c, 9) & 0xFFFF) && ((uint32_t)reg(c, 10) & 0xFFFF) == esync::kRecordTag) {
+    uint32_t id = 0;   // (an enemy position record, enemysync.h: kept from a remote player's copy; the game's own
+    float x = 0, y = 0;   //  call queues it for sending on the sender's machine)
+    bool still = false;
+    if ((gc::rd(b, p + 8) & 2) && gc::rd(b, p + 0x930) != 1 &&
+        esync::unpack(index, (uint32_t)reg(c, 7), (uint32_t)reg(c, 8), behaviour_f1(c), &id, &x, &y, &still))
+      esync::receive(id, bh::g_stage_gen.load(std::memory_order_relaxed), x, y, still, GetTickCount64());
+    return next(c, b);
+  }
   if (kind == 11 && sub == 1 && p && bh::ev_wants(bh::EV_NET) && (gc::rd(b, p + 8) & 2))   // (a mod message,
     bh::ev_net_seen(p, index & 0xFFFF, (uint32_t)reg(c, 9) & 0xFFFF, (uint32_t)reg(c, 10) & 0xFFFF);   //  bh_net.h)
   if (kind == 11 && sub == 1 && p && !((uint32_t)reg(c, 10) & 0xFFFF) && ((uint32_t)reg(c, 9) & 0x8000) &&
@@ -3109,35 +3331,36 @@ static void behaviour_cast(const hub::Next& next, void* c, uint8_t* b) {
         }
     return;   // (r3 out is not used by its callers)
   }
-  bool slotted = slot >= 1 && slot <= 4;
-  uint32_t before = slotted ? gc::rd(b, p + (641 + slot) * 4) : 0;
+  (void)slot;
+  if (ans != bh::CAST_HANDLED) return next(c, b);
+  BehaviourHandling* h = behaviour_handling_begin(p);   // (the launcher fires inside: behaviour_factory skips it)
   next(c, b);
-  if (slotted) behaviour_launcher_mark(p, slot, before, gc::rd(b, p + (641 + slot) * 4), ans == bh::CAST_HANDLED);
+  behaviour_handling_end(h);
 }
-// 82487EF8 the skill factory (before): a handled cast's launcher makes nothing and stops retrying
+// 82487EF8 the skill factory (before): the factory call of a handled cast's launcher, made inside its 8244CA98 on this
+// thread, makes nothing (r3 = 0, so the launcher's +0x98 and the player's slot word get 0: 8244CE88's and the reset's
+// later vtable +88 calls through 82487E90 go to the slot words' objects and skip a 0 word). The fired byte +0x9C is set
+// as the game sets it for a made object (no reader of it was found; kept from the earlier code).
 static void behaviour_factory(const hub::Next& next, void* c, uint8_t* b) {
-  if (g_bh_handled_n.load(std::memory_order_relaxed) && (uint32_t)lr_of(c) == gc::kLauncherReturn) {
+  if (g_bh_handling_n.load(std::memory_order_relaxed) && (uint32_t)lr_of(c) == gc::kLauncherReturn) {
     uint32_t launcher = (uint32_t)reg(c, 6) - 0x48;
-    bool skip = false;
-    uint32_t player = 0;
-    AcquireSRWLockExclusive(&g_bh_handled_lk);
-    for (auto& x : g_bh_handled)
-      if (x.launcher == launcher) {
-        skip = x.gen == bh::g_stage_gen.load() && gc::rd(b, x.player + (641 + x.slot) * 4) == launcher;
-        if (skip) player = x.player;
-        x = {};
-        g_bh_handled_n.fetch_sub(1);
-      }
-    ReleaseSRWLockExclusive(&g_bh_handled_lk);
-    if (skip) {
+    uint32_t player = behaviour_handling_player(b, launcher);
+    if (player) {
       // cast_fire: the launcher's (8246FB18) own record of the call: +0x8C cast kind, +0x88 index (its r3 / r4 into
-      // 824881C8), +0x48 / +0x4C the point (r6; from 82448730), +0x58 dir (r7), +0x94 level from 1 (r9 = max(it - 1, 0))
+      // 824881C8), +0x48 / +0x4C the point (r6; from 82448730), +0x58 the facing flag (r7; 8244CA98 stores the
+      // player ctrl's vt+648: 0 right, 1 left; game-tested 2026-12-04, cast_fire's dir 1 / -1), +0x94 level from 1
+      // (r9 = max(it - 1, 0))
       int32_t lv = (int32_t)gc::rd(b, launcher + 0x94) - 1;
+      uint32_t flip = gc::rd(b, launcher + 0x58);
       bh::ev_cast_fire(player, (int32_t)ld32(b, player + 0x938), (int32_t)gc::rd(b, launcher + 0x8C),
                        (int32_t)gc::rd(b, launcher + 0x88), lv > 0 ? lv : 0, gc::rdf(b, launcher + 0x48),
-                       gc::rdf(b, launcher + 0x4C), (int32_t)gc::rd(b, launcher + 0x58));
+                       gc::rdf(b, launcher + 0x4C), flip ? -1 : 1);
       hubcore::wr8(b, launcher + 0x9C, 1);
       reg(c, 3) = 0;
+      if (g_bh_handled_logged.fetch_add(1) < 8)
+        logf("cast handled: the launcher's skill object not made (player %d, kind %d, index %d, at %.1f, %.1f, flip %u)",
+             (int)ld32(b, player + 0x938), (int)gc::rd(b, launcher + 0x8C), (int)gc::rd(b, launcher + 0x88),
+             (double)gc::rdf(b, launcher + 0x48), (double)gc::rdf(b, launcher + 0x4C), flip);
       return;
     }
   }
@@ -3523,7 +3746,8 @@ static void behaviour_stat_after(uint8_t stat, void* c, uint8_t* b, uint32_t p, 
   static std::atomic<uint64_t> s_last[bh::MS_LAST + 1];
   static const char* const kName[bh::MS_LAST + 1] = {"?", "MP gain", "STR", "INT", "DEF", "LCK", "ATK", "speed",
                                                                 "jump", "attack speed", "MP regen", "air jumps",
-                                                                "backdash", "kick", "can kick", "air backdash"};
+                                                                "backdash", "kick", "can kick", "air backdash",
+                                                                "ability"};
   uint64_t now = GetTickCount64(), last = s_last[stat].load(std::memory_order_relaxed);
   if (now - last >= 3000 && s_last[stat].compare_exchange_strong(last, now))
     logf("behaviour: %s total of player %d: game %.2f, with modifiers %.2f", kName[stat],
@@ -3610,6 +3834,128 @@ static void behaviour_status_summary(const hub::Next& next, void* c, uint8_t* b)
     if (std::isfinite(was) && bh::ev_stat_chain(s.stat, h, &now) && std::isfinite(now) && now != was)
       gc::wrf(b, out + s.at, (float)now);
   }
+}
+
+// ---- Equipment abilities (bh_ability.h; docs/research/EQUIPMENT_ABILITIES.md; spec "Equipment abilities")
+// A local player's granted abilities go into the game's own equipment sum: 8245ABE8 (r3 = the equipment object, player
+// +0x9C8) sums the worn armour into a record on its stack and hands it to 8245AD10 (r3 the same object, +104 its
+// player's handle; r4 the record), which applies the stats and copies the ability part (+96, 220 bytes) into the
+// status object (8245B008 -> vt+332), where every reader finds it. behaviour_ability_sum adds each grant there first,
+// by 8245E2B0's rule for that id; behaviour_ability_keep has the game sum again when the grants change. The chests and
+// the heart pickups count worn rings themselves (823AAC68 / 823AAD18 / 82382AF8 / 82382BA0): behaviour_ability_count.
+static const uint32_t kBhEquipSum = 0x8245ABE8, kBhDayNight = 0x8245ECE8;
+struct BehaviourAbilityApplied {
+  std::atomic<uint32_t> owner;
+  std::atomic<uint32_t> gen;   // the stage generation it was noted in (another stage's counts as nothing applied)
+  std::atomic<uint64_t> sig;   // the grants' signature the last sum used (0: none)
+};
+static BehaviourAbilityApplied g_bh_ability[8];
+static std::atomic<bool> g_bh_ability_any{false};   // (a grant was ever summed: the sum hook then always looks)
+static uint64_t behaviour_ability_applied(uint32_t owner) {
+  uint32_t gen = bh::g_stage_gen.load();
+  for (auto& x : g_bh_ability)
+    if (x.owner.load() == owner) return x.gen.load() == gen ? x.sig.load() : 0;
+  return 0;
+}
+static void behaviour_ability_note(uint32_t owner, uint64_t sig) {
+  uint32_t gen = bh::g_stage_gen.load();
+  for (auto& x : g_bh_ability)
+    if (x.owner.load() == owner) return x.gen.store(gen), x.sig.store(sig);
+  if (!sig) return;
+  g_bh_ability_any.store(true);
+  for (auto& x : g_bh_ability) {   // (a free slot, else one from another stage: its player object is gone)
+    uint32_t v = x.owner.load();
+    if ((!v || x.gen.load() != gen) && x.owner.compare_exchange_strong(v, owner)) return x.gen.store(gen), x.sig.store(sig);
+  }
+  BehaviourAbilityApplied& x = g_bh_ability[owner >> 4 & 7];   // (full: a slot is reused; at worst one extra sum later)
+  x.owner.store(owner), x.gen.store(gen), x.sig.store(sig);
+}
+// The status object's special state (vt+168, the flag 8245ABE8 checks before summing: then no armour counts, and no
+// grant either); true when it can't be asked
+static bool behaviour_ability_special(void* c, uint8_t* b, uint32_t p) {
+  uint32_t st = gc::rd(b, p + 0x924), vt = st && hubcore::block_ok(b, st, 4) ? gc::rd(b, st) : 0;
+  if (!vt || !hubcore::block_ok(b, vt + 168, 4)) return true;
+  uint64_t a[1] = {st}, r3 = 0;
+  if (!hub::call(c, b, gc::rd(b, vt + 168), a, 1, &r3)) return true;
+  return (r3 & 0xFF) != 0;
+}
+// The local player behind an equipment object, and its engine handle (0: none)
+static uint64_t behaviour_ability_player(uint8_t* b, uint32_t eq, uint32_t* owner) {
+  *owner = 0;
+  if (!eq || !hubcore::block_ok(b, eq, 108)) return 0;
+  uint32_t p = gc::entity_of(b, gc::rd(b, eq + 104));
+  if (!p || !hubcore::block_ok(b, p, 0x9CC) || !(gc::rd(b, p + 8) & 2) || !gc::local(b, p) || gc::rd(b, p + 0x9C8) != eq)
+    return 0;
+  *owner = p;
+  bh::Kind k = bh::K_NONE;
+  uint64_t h = bh::obj_find(p, &k);
+  return h && k == bh::K_PLAYER ? h : 0;
+}
+static void behaviour_ability_sum(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t eq = (uint32_t)reg(c, 3), rec = (uint32_t)reg(c, 4), owner = 0;
+  if (bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) <= 0 && !g_bh_ability_any.load())
+    return next(c, b);   // (no modifier, nothing ever granted: the common case)
+  uint64_t h = behaviour_ability_player(b, eq, &owner);
+  if (!owner) return next(c, b);
+  double v[bh::kAbilities] = {};
+  uint64_t mask = h ? bh::ev_ability_grants(h, v) : 0;
+  uint64_t sig = bh::ability_signature(v, mask);
+  if (mask && rec && hubcore::block_ok(b, rec, 96 + bh::kAbilityRecord) && !behaviour_ability_special(c, b, owner)) {
+    int told = 0;
+    for (int id = 1; id < bh::kAbilities; id++) {
+      if (!(mask >> id & 1)) continue;
+      bh::AbilitySlot s = bh::ability_slot(id);
+      if (s.rule == bh::AR_DAYNIGHT) {   // (8245E2B0's call for a worn stone: r3/r4 the hours, r6 1, r7 the record)
+        double dv = 0;
+        uint64_t a[5] = {id == 24 ? 6u : 18u, id == 24 ? 18u : 6u, 0, 1, rec};
+        if (bh::ability_daynight_value(v[id], &dv)) hub::call(c, b, kBhDayNight, a, 5, nullptr, &dv);
+        told++;
+        continue;
+      }
+      uint32_t at = rec + 96 + s.at;
+      float out = 0, cur = gc::rdf(b, at);
+      if (bh::ability_apply(s, v[id], cur, &out)) gc::wrf(b, at, out), told++;
+    }
+    static std::atomic<uint64_t> s_last{0};
+    uint64_t now = GetTickCount64(), last = s_last.load();
+    if (told && now - last >= 3000 && s_last.compare_exchange_strong(last, now))
+      logf("behaviour: equipment abilities: %d granted to player %d (object %08X) in the equipment sum", told,
+           (int)(int32_t)ld32(b, owner + 0x938), (unsigned)owner);
+  }
+  behaviour_ability_note(owner, sig);
+  next(c, b);
+}
+// After a local player's update: the grants changed since the last sum (made, changed, withdrawn, expired, or dropped
+// with the stage): the game sums the equipment again, as after an equip change
+static void behaviour_ability_keep(void* c, uint8_t* b, uint32_t owner) {
+  if (!owner || !hubcore::block_ok(b, owner, 0x9CC) || !(gc::rd(b, owner + 8) & 2) || !gc::local(b, owner)) return;
+  bool live = bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) > 0;
+  uint64_t applied = behaviour_ability_applied(owner), sig = 0;
+  if (!live && !applied) return;
+  if (live) {
+    bh::Kind k = bh::K_NONE;
+    uint64_t h = bh::obj_find(owner, &k);
+    double v[bh::kAbilities] = {};
+    if (h && k == bh::K_PLAYER) sig = bh::ability_signature(v, bh::ev_ability_grants(h, v));
+  }
+  if (sig == applied) return;
+  uint32_t eq = gc::rd(b, owner + 0x9C8);
+  uint64_t a[1] = {eq};
+  if (!eq || !hub::call(c, b, kBhEquipSum, a, 1)) return;
+  if (behaviour_ability_applied(owner) != sig) behaviour_ability_note(owner, sig);   // (no sum hook: once, not every frame)
+}
+// The worn-ring counters (r3 the player; the count out in r3): 823AAC68 Thief Rings and 823AAD18 Soul Eater Rings for
+// a chest's loot weights (the game holds them at 2), 82382AF8 Heart Brooches and 82382BA0 Gold Rings for a heart
+// pickup (no cap): a grant of that ability adds its count
+template <int Id, int Cap> static void behaviour_ability_count(const hub::Next& next, void* c, uint8_t* b) {
+  uint32_t p = (uint32_t)reg(c, 3);
+  next(c, b);
+  if (!p || bh::g_rules_live[bh::RT_MODIFIER].load(std::memory_order_relaxed) <= 0) return;
+  bh::Kind k = bh::K_NONE;
+  uint64_t h = bh::obj_find(p, &k);
+  double v = 0;
+  if (h && k == bh::K_PLAYER && bh::ev_modifiers(bh::MS_ABILITY, h, Id, &v))
+    reg(c, 3) = bh::ability_count_answer((uint32_t)reg(c, 3), v, Cap);
 }
 
 // menu: the menu footer 823E4AB0 is drawn once per frame by each menu screen; its return address names the screen
@@ -3746,7 +4092,10 @@ static void behaviour_strike_prepare(void* c, uint8_t* b) {
   hub::call(c, b, gc::kFnColliderSubmit, args, 2);
   gc::wr(b, col + 0x18C, 1);
 }
-// +0x24 attack (r3 collider): the game's resolve 823C4E00 once; an enemy hurt record met = strike_touched
+// +0x24 attack (r3 collider): the game's resolve 823C4E00 once; an enemy hurt record met = strike_touched. In the
+// game this marks nothing for a strike made at once (game-tested 2026-12-04): the collider's +0x10 step 82482128
+// sets the registration id +0xAC back to -1 each frame, before this thunk, and a resolve made right after the
+// submit met nothing either. strike_touched comes from behaviour_enemy_hp (an enemy's HP taken by its collider).
 static void behaviour_strike_attack(void* c, uint8_t* b) {
   uint32_t col = (uint32_t)reg(c, 3);
   if (!behaviour_strike_ours(b, col)) return;
@@ -3880,6 +4229,53 @@ static bool behaviour_lock_when() {
 #include "colview.h"   // (the debug view's capture rows and shape-mask bridge: hod.collision_boxes, hod.cell_mask)
 #endif
 
+// ---- One-way walls on the player's walk (implied feature "oneway-walls": the proxy names it when the kind file
+// holds a one-way wall; ONE_WAY_COLLISION.md §6, the 2026-12-03 game check). A one-way wall's cells read as air
+// (stand-in 0x00), and the walk/step check 82455AD0 (the player's: what stops a walking body; COLLISION_SHAPES.md
+// §7.1) reads raw cells, so the wall probes alone let the player walk through. After the game's own answer, the same
+// leading-edge column it samples is looked up in the stage's shapes. The game's column (sub_82455AD0, 82455C00..
+// 82455D40): x = f1, step = f3, side = r6 low byte, v = [player +2340]'s vt+648 (its r3 low word == 1); with
+// v == (side != 0): floor(x + ([+2440] + f3)), else floor(x + ([+2432] - f3)), in float; rows floor(f2 + [+2436]) by
+// 16 to floor(f2 + [+2444]) (before a ground step's shift). (§6 took the direction from the edge's own move; that
+// rule never fired, see below.)
+// Re-run 2026-12-03 (walls never blocked) [code, 2026-12-04]: the player's horizontal move (sub_824571B0, 82457A48)
+// walks 1 px at a time and asks this check with f1 = the next position and f3 = 0.0 (0x821030C4), so the column never
+// differed from floor(x + edge) and the hook returned before looking. So now: the edge the game samples is the moving
+// side (+2440 exactly when the body moves right: 82457A00..82457A48 picks r6 from the move's sign and the vt+648
+// answer), and the columns from floor(x + edge) to the sampled one (one column with f3 = 0; the lookahead callers
+// 824470B8 / 82456EF8 pass f3 > 0) are searched for an entry column: a body pixel of a wall that stops this
+// direction whose neighbour behind it (left of it going right) is not one. The walk moves at most 1 px a step, so the
+// edge meets the entry column before any other column of the wall; an edge past it (a body that came in from the open
+// side and turns) is not stopped.
+static void oneway_walk_check(const hub::Next& next, void* c, uint8_t* b) {
+  using namespace collshapes;
+  const uint32_t self = (uint32_t)reg(c, 3);
+  const bool side = (reg(c, 6) & 0xFF) != 0;
+  const float fx = (float)*(double*)((uint8_t*)c + 0x158), fy = (float)*(double*)((uint8_t*)c + 0x160),
+              fs = (float)*(double*)((uint8_t*)c + 0x168);   // f1 x, f2 y, f3 step
+  next(c, b);
+  if ((uint32_t)reg(c, 3) == 1) return;   // (already blocked)
+  const Table* t = g_table;
+  const uint32_t stage = hubcore::rd(b, collshapes::kStageVar);
+  if (!t || !stage || !self || !hubcore::guest_object(self) || !hubcore::block_ok(b, self, 2448)) return;
+  const uint32_t ctrl = hubcore::rd(b, self + 2340), vt = ctrl ? hubcore::rd(b, ctrl) : 0,
+                 m = vt && hubcore::block_ok(b, vt, 652) ? hubcore::rd(b, vt + 648) : 0;
+  if (m < 0x82000000 || m >= 0x90000000) return;
+  uint64_t a[1] = {ctrl}, v = 0;
+  if (!hub::call(c, b, m, a, 1, &v)) return;   // (the game's own getter, as the walk check calls it; context kept)
+  const bool right = ((uint32_t)v == 1) == side;   // (edge +2440 and + step: the body moves right; else +2432, - step)
+  const float edge = hubcore::rdf(b, self + (right ? 2440 : 2432));
+  const int64_t X = (int64_t)std::floor(fx + (right ? edge + fs : edge - fs)), X0 = (int64_t)std::floor(fx + edge);
+  const int64_t y0 = (int64_t)std::floor(fy + hubcore::rdf(b, self + 2436)),
+                y1 = (int64_t)std::floor(fy + hubcore::rdf(b, self + 2444));
+  int64_t px = 0, py = 0;
+  if (walk_wall_blocks(t, b, stage, X0, X, y0, y1, right, &px, &py)) {
+    if (g_trace) g_trace(right ? "walk check (one-way wall, going right)" : "walk check (one-way wall, going left)",
+                         right ? kWallRight : kWallLeft, (uint64_t)px, (uint64_t)py, 1, LR(c));
+    reg(c, 3) = 1;
+  }
+}
+
 static const hub::Spec kSpecs[] = {
 #ifdef HOD_FEATURE_BEHAVIOUR
     {"behaviour", 0x8244FFF8, 0xB60, 0x9C97FCE4040584BCull, 5, &behaviour_player_update, "player update"},
@@ -3922,6 +4318,12 @@ static const hub::Spec kSpecs[] = {
     {"behaviour", 0x822300F0, 0x360, 0x5CDC7B28D1C971CCull, 5, &behaviour_stat_total<bh::MS_LCK>, "LCK total"},
     {"behaviour", 0x824519C8, 0x6C0, 0x5CFAB0E6778996FAull, 5, &behaviour_stat_total<bh::MS_ATK>, "weapon attack value"},
     {"behaviour", 0x8245D9A0, 0x2B00, 0x51BAB8A207D70602ull, 5, &behaviour_status_summary, "status summary"},
+    // (equipment abilities: the equipment sum's apply, the worn-ring counters; bh_ability.h)
+    {"behaviour", 0x8245AD10, 0x1D10, 0x878ABF74B80967DFull, 5, &behaviour_ability_sum, "equipment sum apply (abilities)"},
+    {"behaviour", 0x823AAC68, 0x390, 0xF9E1EA85CE5AEE84ull, 5, &behaviour_ability_count<14, 2>, "chest Thief Rings (abilities)"},
+    {"behaviour", 0x823AAD18, 0x390, 0x0BB3881FA5197D89ull, 5, &behaviour_ability_count<10, 2>, "chest Soul Eater Rings (abilities)"},
+    {"behaviour", 0x82382AF8, 0x350, 0xC5283797BA1C4FA4ull, 5, &behaviour_ability_count<18, -1>, "heart Heart Brooches (abilities)"},
+    {"behaviour", 0x82382BA0, 0x350, 0x7C801685470CF37Dull, 5, &behaviour_ability_count<11, -1>, "heart Gold Rings (abilities)"},
     {"behaviour", 0x823E4AB0, 0x10B0, 0x66507802B263956Aull, 5, &behaviour_menu_footer, "menu footer"},
     {"behaviour", 0x82412880, 0x15E0, 0x1A1E62DAD576B48Dull, 5, &behaviour_select_draw, "Character Select draw"},
     {"behaviour", 0x823C90C0, 0xC20, 0xC49E480E91A38729ull, 5, &behaviour_item_text, "item description (item_text)"},
@@ -4052,10 +4454,19 @@ static const hub::Spec kSpecs[] = {
     {"gimmick-tags", 0x823AEBF8, 0x5B30, 0xE243D7A787734FF2ull, 50, &hiddenwarp::draw, "warp mirror draw", &hiddenwarp::boot_tags},
     {"gimmick-tags", 0x82461BF8, 0x6F0, 0x6A8FBD997589DC29ull, 50, &hiddenwarp::prompt, "warp mirror prompt", &hiddenwarp::boot_tags},
     {"gimmick-tags", 0x825A0E88, 0x3F0, 0xE1455B417D1AC985ull, 50, &hiddenwarp::prompt_text, "button prompt text", &hiddenwarp::boot_tags},
+    {"gimmick-tags", 0x823AF7D0, 0x90, 0x1C91E909276A8C4Bull, 50, &hiddenwarp::message, "warp mirror messages (switched)", &hiddenwarp::boot_tags},
     // the engine kind boss_rules (bossrules.h, MULTI_BOSS.md §5): Target tags and required enemies by placement
     {"boss-rules", 0x8224C478, 0x13F0, 0x5FB2612296D9556Bull, 50, &bossrules::spawn, "enemy spawn (placements)", &bossrules::boot},
     {"boss-rules", 0x825950B0, 0x1C50, 0x594A5F9465CED50Aull, 50, &bossrules::stage_update, "stage update (clear)", &bossrules::boot},
     {"boss-rules", 0x82479998, 0xB210, 0x57DEC369C96F9A07ull, 50, &bossrules::hud, "HUD flow (intro tags)", &bossrules::boot},
+    {"boss-rules", 0x8238F070, 0x100, 0xDF83BD9375A8AC2Eull, 50, &bossrules::switch_params, "enemy switch parameters (groups)", &bossrules::boot},
+    {"boss-rules", 0x8238F0A8, 0xBF0, 0x07409B515ED56232ull, 50, &bossrules::switch_update, "enemy switch update (groups)", &bossrules::boot},
+    // the engine kind enemy_paths (enemypaths.h, ENEMY_PATROL_PATHS.md): patrol paths while the class is idle; no rows,
+    // no hook (enemypaths::boot)
+    {"enemy-paths", 0x8224C478, 0x13F0, 0x5FB2612296D9556Bull, 51, &enemypaths::spawn, "enemy spawn (path placements)", &enemypaths::boot},
+    {"enemy-paths", 0x82241F10, 0x1380, 0x496D7C6F2A810A84ull, 50, &enemypaths::integrate, "enemy integrate (patrol paths)", &enemypaths::boot},
+    // one-way walls on the player's walk (oneway_walk_check above; implied by the proxy when the kind file has one)
+    {"oneway-walls", 0x82455AD0, 0x2A70, 0xE55C2DB405AD438Aull, 50, &oneway_walk_check, "walk check (one-way walls)"},
 };
 
 static const hub::ThunkSpec kThunks[] = {
@@ -4074,6 +4485,7 @@ static const hub::ThunkSpec kThunks[] = {
     {"behaviour", "char_update", &charhost_thunk_update},   // (vt 1)
     {"behaviour", "char_exit", &charhost_thunk_exit},       // (vt 2)
     {"behaviour", "char_command", &charhost_thunk_command},   // (the martial query's ctrl vtable word)
+    {"behaviour", "char_id", &charhost_thunk_id},   // (a host seat's id word: base_id_sites, charhost.h)
     {"behaviour", "char_setstate", &charhost_thunk_setstate},   // (setState's ctrl vtable word: `held` rules)
     {"behaviour", "can_kick", &behaviour_thunk_can_kick},   // (base modules' ctrl vtable word 150: can_kick)
 #endif

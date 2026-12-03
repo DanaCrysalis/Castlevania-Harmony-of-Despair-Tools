@@ -9,7 +9,7 @@
   const sleep = async (ms) => { await new Promise((r) => setTimeout(r, ms)); if (S.project) drawNow(); };
   const open = async (name) => {
     S.dirty = false; S.edits = 0;
-    const sel = $('sel-project'); sel.value = name; sel.dispatchEvent(new Event('change'));
+    const sel = $('sel-project'); sel.value = name; await openNamed(name);   // (awaited: the page may have opened it already)
     for (let k = 0; k < 100 && !(S.project && S.project.name === name && S.savedAs === name); k++) await sleep(100);
     await sleep(300);
   };
@@ -18,9 +18,10 @@
   try {
     document.querySelectorAll('dialog[open]').forEach((d) => d.close());
     await open(LEVEL);
-    const p = S.project, rows = () => document.querySelectorAll(`#coll-list li[data-shape^="${SHAPE_ELEF}/"]`).length;   // (Shapes: Enhanced Level Editor Features)
+    const p = S.project, rows = () => document.querySelectorAll(`#coll-list li[data-shape^="${SHAPE_ELEF}/"]:not([data-shape*="/oneway-"])`).length;   // (Shapes: Enhanced Level Editor Features)
     renderCollisionList();
     ok('off by default, yet the six are under Shapes (painting one turns the setting on)', !p.collision_ext && rows() === 6, rows());
+    ok('… with the four one-way shapes (walls both ways, ceiling, floor: Enhanced Level Editor Features v9)', ['oneway-wall-right', 'oneway-wall-left', 'oneway-ceiling', 'oneway-floor'].every((id) => document.querySelector(`#coll-list li[data-shape="${SHAPE_ELEF}/${id}"]`)));
     ok('the shapes are drawn as their part of the cell', COLL_BOX[0x11].x1 === 8 && COLL_BOX[0x12].x0 === 8 && COLL_BOX[0x14].y1 === 8 && COLL_BOX[0x15].y0 === 8 && COLL_BOX[0x03] === null,
        [COLL_BOX[0x11], COLL_BOX[0x14]]);
     ok('older drawings keep their full width', COLL_BOX[0x33] && COLL_BOX[0x33].x0 === 0 && COLL_BOX[0x33].x1 === CELL);

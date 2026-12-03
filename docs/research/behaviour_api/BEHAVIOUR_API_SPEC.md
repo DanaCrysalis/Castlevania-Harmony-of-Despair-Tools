@@ -3161,6 +3161,19 @@ first user.
 - Game checks owed (need the user's OK): the proxy boot check; a zone switch; the "already playing" no-op; a boss
   fight starting during a zone's switch (the game ignores a switch while one is under way); `p.y` at the feet or the
   centre; two machines online.
+- **2026-12-04 (game-checked; reserve session for the coordinator, Opus):** the switch now acts while the stage's own
+  music plays (the game leaves its manager in state 2 then; `tools/hodproxy/musicstate.h`, MUSIC_SWITCH.md
+  "States"): zone switch and the "already playing" no-op PASS in the game. `p.x` / `p.y` are the player's body
+  box's centre (`sub_82448730`: the position +0x8D4 / +0x8D8 plus the middle of the box, +2432 left, +2436 top,
+  +2440 right, +2444 bottom), and where the position sits differs per character (on a floor at 736: Soma 736,
+  Alucard 711), so a thin zone along a floor missed. New player fields **`feet_x`, `feet_y`** (also
+  `hod.get(p, "feet_y")`, WASM `get_num`): the middle of the box's bottom edge, the point the player stands on, the
+  Level Editor's frame (`feet_x` = `p.x`; `feet_y` = position y + the box's bottom: 735 for Soma, Alucard and
+  Jonathan in the game). The Music zones script (version 2) tests the feet, and falls back to `p.x` / `p.y` on a
+  proxy without them (`hod.get` raises on an unknown field; `p.feet_x` would only be nil). A boss fight's own music
+  starts with zones in the level (game-checked); walking into another zone during the fight switches it away.
+  Tests: test_bh_game `test_music_zones_script` (a thin floor zone holds the feet, one at the centre's height does
+  not), `test_music_zones_old_proxy`.
 
 # Dana's request 9: sub-weapons as Lua actors, `cast_fire` (HoD proxy session, 2026-12-02; `DANA_REQUESTS_START_HERE.md` item 9, third bullet; Opus; built)
 
@@ -3192,14 +3205,18 @@ art (`PC98_RUSTY_FORMATS.md` 4: PAGE1 17-28 the bird, PAGE2 38-50 bursts, 51 the
   or a `cast` handler) reaches the skill-factory call its launcher makes (8246FB18, the call the factory hook skips
   for it: features.h `behaviour_factory`), the engine queues `cast_fire` to that player's drain. `kind` / `index` the
   launcher's (+0x8C, +0x88: the cast event's numbers), `level` 0-based (launcher +0x94 - 1, the factory's r9), `x`,
-  `y` the launcher's point (+0x48, +0x4C: 82448730's point for the player, with the y shift the launcher applies while the player component's state is 16), `dir`
-  1 or -1 (+0x58). Every machine that ran the cast gets it (a remote player's copy too: its replay makes the same
-  launcher). None when the launcher went before firing (the cast was cut short), for a native cast (its object's own
+  `y` the launcher's point (+0x48, +0x4C: 82448730's point for the player, with the y shift the launcher applies while the player component's state is 16:
+  in the air, game-tested R9-4), `dir` 1 or -1 (+0x58 is the facing flag 8244CA98 stores from the player ctrl's
+  vt+648: 0 right, 1 left; before 2026-12-04 it came out 1 both ways). The game makes the object inside the cast
+  (8244CA98 runs the launcher's factory call at once), so `cast_fire` comes in the cast's own frame. Every machine
+  that ran the cast gets it (a remote player's copy too: its replay makes the same launcher). None for a native cast (its object's own
   `spawn` event is there), for a point that isn't finite, or for an object the engine has no handle for. Filter `kind`
   (1-11 or a name) and `index`, as `cast`; no `miss=` (not blocking). Class DC_NOTE; a notice of an ended stage is not
   delivered. WASM `v(iiiiFFi)`. Deferred notices now carry up to 7 arguments (`kDeferArgs` 5 → 7).
   The native object is already skipped when the notice is queued: a notice that never arrives (the stage ends
   first, a full queue, a lock busy past the stage) means that throw makes nothing. Rare; no retry.
+  A handled cast still costs its MP, like the sub-weapon it replaces; a script that wants it free refunds it with
+  `hod.restore_mp` (coordinator 2026-12-04).
   Every player cast goes through this launcher: the factory's other callers are enemy casts (82252A68) and held items
   (824501D0 / 824504F0), which the `cast` event doesn't cover either.
 - **Worked example:** `examples/lua/thrown_subweapon/` (main.lua + README.md): a spinning star from PAGE2 thrown at
@@ -3208,11 +3225,19 @@ art (`PC98_RUSTY_FORMATS.md` 4: PAGE1 17-28 the bird, PAGE2 38-50 bursts, 51 the
 - Tests: `work/behaviour_dev/test_bh_castfire.cpp` (24: delivery at the drain, the arguments, the filter, nothing for
   a NaN point / unknown object / a mod that is off / an ended stage, WASM signature and arguments, the claim's kind
   names, the example script loaded and run 70 updates); `run_all.ps1` suite `castfire`.
-- **Game checks owed** (need the user's OK; none run): R9-1 boot check of a proxy with the change; R9-2 a host
-  character's handled sub-weapon: `cast_fire` arrives once per throw, at the throw frame, `x`, `y` at her hand, `dir`
-  her facing; R9-3 the throw cut short by a hit before the frame: no `cast_fire`; R9-4 what state 16 is (a
-  crouch?) and its throw point; R9-5 two machines: the remote copy's `cast_fire` and the blade drawn on both, hits only
-  from the thrower's machine; R9-6 the example's blade: terrain stops, one hit per enemy, mastery rises.
+- **Game checks** (2026-12-04, stock Simon, Ch1; game-test-results.md): R9-1, R9-2 PASS (after the proxy fix
+  ac10d45: no native object, one `cast_fire` per throw at the player's point). R9-3 PASS by construction: `cast` and
+  `cast_fire` came in the same frame on all 11 casts, so there is no frame for a hit to cut. R9-4: state 16 is the
+  air (a jump: 11 take-off, 14 rising, 16 in the air, 17 landing; crouching is 7/8, and a crouch cast stands up
+  into the throw state 23); the point is the player's own `p.x`, `p.y` in all three (dy 0). R9-6 PASS after two
+  fixes: `dir` (left throws flew right) and the example's hit test (`hod.strike_touched` stayed false on every
+  strike although the strikes hit; the example now uses the `hit` event's strike). A wall stops it, each enemy is
+  hit once per throw, `add_mastery` fires the `mastery` event. Still owed: R9-5 (two machines).
+- **`hod.strike_touched` fixed (2026-12-04):** it was never set in the game: the attack thunk's resolve read the
+  registration id +0xAC after the collider's +0x10 step (82482128) had set it back to -1 (and a resolve right after
+  the submit met nothing either). Now the proxy's enemy-HP hook marks the strike whose collider took HP (the hit
+  event's strike): `strike_touched` is true from the script's next update while the strike's slot lives. A contact
+  that takes no HP (a guard, the repeat window) doesn't count. Game-tested on a penned enemy; test_bh_char.
 
 # Equipment moves: `air_jumps`, `backdash` and `kick` modifiers (equip-move session, 2026-12-03; Dana's equip/de-equip question; Opus; built)
 
@@ -3331,6 +3356,55 @@ Two more `hod.modifier` stats, generic (no character named), the game's own code
   backdash); EM14 `air_backdash` with `backdash scale = 1.5`: a 1.5x push; EM15 two machines: the remote copy
   follows.
 
+# Equipment moves 3: host characters, and Down + Jump with air jumps left (2026-12-04, Opus; built)
+
+The sweep's #299 (game test 2026-12-04) found that `air_jumps`, `can_kick` and `air_backdash` did nothing on the Axe
+Armor host (seat 13), and logged nothing. The same modifiers pass on stock Alucard. They did nothing because the
+three skipped host seats on purpose: the sections above say "a host character's seat is left alone". This section
+replaces that rule.
+
+- **Host characters get all three.** A host's clone runs its template module's code. charhost's seat check proves
+  this: the ctrl vtable sits at the template's rva, and the constructor, TryHurt, no-floor and martial-query
+  fingerprints match. So the template's air-jump, take-off, landing and hurt states and its entry-150 word are the
+  clone's own. `features.h behaviour_move_tmpl` returns the base template for a base-game player and the seat's
+  template for a host whose clone passed the check, then runs the same code as for base-game players. The checks:
+  same ctrl vtable, the clone's base recorded by the check, `ok`.
+  - `air_jumps`: the chain starts from the host's own `move.air_jumps_max` when its mod sets one, else from the
+    template's native count. While the modifier is live, `charhost_after`'s own counter stays out of the way
+    (`behaviour_air_jumps_owned`), so only one counter writes ctrl+598.
+  - `can_kick`: the clone's own entry-150 word goes to the thunk, as a base module's does.
+  - `air_backdash`: uses the template's hurt and death states.
+- **Never silent.** Each case below logs one line per (ctrl vtable, stat): `behaviour: <stat> modifier: host
+  character seat N (ctrl vtable X): ...: no effect on its players`.
+  - A host whose seat no loaded mod names.
+  - A host whose clone failed the check.
+  - A template without an air-jump state (`air_jumps`; none of the 12 today).
+  - A base module that no template matches: `base_template` already logs this.
+  - A word that isn't a stock `li r3,N; blr` (`can_kick`).
+- **Down + Jump with an air jump left (decided, Opus, copy the engine).** In every module, TryJumpKick runs before
+  TryDoubleJump. The kick needs ctrl+598 set ("the double jump was used"); the air jump needs it clear. `air_jumps`
+  writes 0 after each air jump while more are allowed, so the kick could never start until the last air jump
+  (#299's side effect on Alucard). Stock rule: after the double jump, Down + Jump kicks; before it, Down + Jump
+  double jumps (598 is still 0). That rule is kept for any number of air jumps:
+  - **No air jump used yet:** Down + Jump takes the air jump, as stock.
+  - **At least one air jump used (counted since the last reset state):** Down + Jump kicks whenever the character may
+    kick. Jump without Down takes the next air jump.
+  - **Implementation:** `behaviour_kick_gate`, before the module update. Conditions: the local player (+556 1), not
+    attacking (+608 6), +724 clear, the byte 0, Down held (input +0 bit 8), Jump pressed (+4 bit 0x10), at least one
+    air jump counted, and entry 150 answering 1 (the can_kick modifier's answer included; a non-stock word: no).
+    The gate writes 598 = 1 for that update. After the update the byte goes back to 0 unless state 22 (the kick)
+    started, so the air jumps left stay for after the bounce.
+  - **Rejected: "Down + Jump always kicks when the character can kick".** It changes stock play: with no air jump
+    used, it would kick before the double jump, which the game never allows.
+  - **`air_jumps` = 0:** 598 is 1 from take-off, so Down + Jump kicks on the first jump. That is the engine's own
+    gate, with no double jump to wait for.
+- **Game checks owed:**
+  - EM16: the Axe Armor host with `air_jumps add 1`, `can_kick` and `air_backdash`: a third jump, the kick, one air
+    backdash, and the install lines in hodproxy.log.
+  - EM17: Alucard with `air_jumps add 1`. Down + Jump before any air jump: an air jump. After one: the kick. Jump
+    alone after one: the second air jump.
+  - EM18: a host whose clone fails the check: the log line, nothing else changes.
+
 # Debug view: `hod.key`, `hod.collision_boxes`, `hod.cells`, `hod.cell_runs`, `hod.cell_mask` (2026-12-03, Opus; built, not tried in game)
 
 Generic calls for mods and tools that show what the game is doing (the built-in Hitbox overlay is the first user).
@@ -3446,10 +3520,11 @@ item id in that slot) and turns effects on and off. What such a script can do to
 | Stats | `hod.modifier{player, stat = "str" \| "int" \| "def" \| "lck" \| "atk", add, scale}` | one per stat: lowering "all stats" is one modifier each (the Prismatic Plodders example) |
 | MP | `stat = "mp_regen"`, `"mp_gain"` (by source); the `mp_gain` and `subweapon_cost` events | no `subweapon_cost` modifier stat: the event only |
 | Movement | `stat = "speed"`, `"jump"`, `"attack_speed"`, `"backdash"`, `"kick"`, `"air_jumps"`, `"can_kick"`, `"air_backdash"` | percent of stock, or a count; "Equipment moves" 1 and 2 |
+| The game's armour abilities | `stat = "ability.<name or 1-43>"` (`ability.thief_ring`, `ability.master_ring`, `ability.spiked_boots`, ...) | stacks with what is worn; "Equipment abilities" below |
 | Damage taken | `hod.damage_rule{target = p, when = {elements, status}, cancel \| scale \| set, strip_status}`; the `hurt` answer `{amount, cancel, strip_status}` | resistances, immunities, status protection; healing on an element is a `hurt` handler with `cancel` + `hod.heal` (the answer's `absorb` is for a mod's own enemies only) |
 | Damage dealt | `hod.attack_rule{player, add_elements, hits, seconds}`; the `attack` answer `{add_elements, scale, cancel}` | elemental weapons, damage scaling |
 | On hit / on hurt | `hit` event (attacker, target, hp lost, elements), `hurt` with `by` | life steal (`hod.heal`), mastery (`hod.add_mastery`), MP on hit (`hod.restore_mp`) |
-| Status | `hod.has_status`, `hod.cure_status` (poison, curse, stone) | no "add status to the wearer" call |
+| Status | `hod.has_status`, `hod.cure_status`, `hod.add_status` (poison, curse, stone; players, owner-only); on enemies a hit's status bits: `hod.attack_rule{add_elements = {"poison"}}`, `hod.strike` `elements` | the game's checks hold (immunity `ability.38`-`40`, each enemy's own table); always poisoned / cursed while worn: `ability.fools_tablet` / `skull_ring`; "Statuses inflicted" below |
 | Own attacks and objects | `hod.strike`, `hod.spawn_shot`, `hod.cast_skill`, `hod.solid_box` | auras, retaliation, platforms |
 | Looks | `hod.draw` (sprites before / after the body, tint, additive), `hod.body_override` (frame map, palette row, `palette_of`, hide, **`tint`**: below), `hod.draw_quads` | glows, trails, recolours |
 | Sound | `hod.sound`, `hod.sound_bank`, `hod.mute_native_voice` | |
@@ -3482,3 +3557,269 @@ row the character's `.col` has) or draw extra sprites, but not tint the body its
 - **Owed in game:** the boot check of a proxy with it, then the Prismatic Plodders example
   (`examples/silly_soma_item`) on Soma: the pulse shows, the jump is about half as high, the stats drop by 1 on the
   status screen, all back when the boots come off, still on after a stage change.
+
+# Scripted enemies online: the position record and `hod.is_host()` (online-sync session, 2026-12-04; `ONLINE_COOP_REPORT_2026-12-04.md` §2; Opus; answers E.2 for `instead` enemies)
+
+**The problem [code].** The game runs every DLC enemy's think on every machine (`82252E88` -> s7 `vt+28`, no host
+gate) and tells the module whether it is the host (`82254F80` -> s86 `vt+344`). The stock class code splits the work:
+the host decides and sends type 10 (bosses) or type 15 (ordinary enemies: net id, time, packed position, action), and
+the others apply it. A declared enemy with `"think": "instead"` drops the template's think, so that split is gone:
+each machine runs its own copy of the script (its own wake, target, `hod.rand`), and only HP deltas (type 3) and
+deaths (type 9) are shared. Position drifts apart, an enemy can fall or leap out of the arena on one machine only, and
+a boss's local death there clears the stage early.
+
+**Options weighed.**
+1. `hod.is_host()` alone. Correct for a script written for it (decide on the host, send the choice with `hod.net`, as
+   type 10 does), but it fixes no existing mod, and `hod.net`'s 4 sends a second can't carry positions.
+2. A host-only `instead` think with nothing on the guests. Positions could be copied, but the guests' scripts would
+   spawn no shots and make no strikes, and each machine decides the hits on its own player (type 0/1 records), so a
+   scripted boss would be harmless to every guest.
+3. The guest runs the template's stock think. Legion's guest half waits for type-10 messages that the host's script
+   never sends, and its layers show Legion's animation numbers: Cerberus invisible (report §3a.2).
+4. **Chosen: the host's position record, with the script still running everywhere.** The engine copies the type-15
+   model's one shared part, the position, for every `instead` enemy. Each machine keeps running the script, so its
+   attacks, shots, strikes and sounds still happen on every machine and still hit each machine's own player. The
+   engine only steers the guest's copy to where the host has it. Plus `hod.is_host()`, so a mod that wants identical
+   decisions can make them on the host and send them with `hod.net` (option 1 on top). This is the smallest change
+   that makes position agree. Alive state then agrees through the game's own type 3 and type 9.
+
+**OE-1 Who is host.** The game's own check (the enemy-switch update `sub_8238F0A8` at 8238F1D0-8238F1F4), three
+read-only calls, each result's low byte tested as the game's `clrlwi.` does: `8243F6D0()` (non-zero: an online session
+with more than one member; offline and solo give 0) and, only then, `me = 82441B00()` (the local session member's id,
+non-zero on every machine in a session) and, only when `me & 0xFF`, `82441F48(me)` (1 when that member hosts; it
+doesn't check the member lookup, so never without both guards). The proxy asks every 500 ms from a local player's
+update (whether or not any mod has enemies) and keeps one role: `offline` (not online), `host`, `guest`
+(`esync::role_of`). Until the first answer the role is `offline`, which behaves like the host. (Fixed 2026-12-04 after
+the release review: the first build took `82441B00()` alone as "host", so every machine was the host.)
+
+**OE-2 `hod.is_host() -> bool`** (Lua; WASM `is_host() -> i32`): true offline and on the host, false on a guest.
+Anywhere, no scope needed (it reads the kept role).
+
+**OE-3 The record on the wire.** The spawn-event channel (`bh_net.h`'s carrier, kind 11 / sub 1, which spawns
+nothing). The game queues it as a 20-byte entry in the player's vector `+2548` (`8244CA98`: r4 u16, r9 u16, r10 u16,
+kind u8, sub u8, r7 u8, r8 u8, f1 as f32) and sends it in that player's record [code]. Fields:
+- r4 = the enemy's net id (stand-in `+552`; the type-3/9 key; below 4096) | `0x8000` when the host's copy didn't move
+  since its previous think ("still": the guest drops the old velocity, so a stopping charge doesn't overshoot);
+- r7 = y's low byte, r8 = y's high byte (y in whole pixels, int16);
+- f1 = x (pixels, f32);
+- r9 = 0, r10 = `0x0E01`. A mod message's and a state record's r9 is a mod tag (bit 15 set), a held record's r10 has
+  bit 15 set, and the compiled ports use ASCII pairs, so the pair (0, 0x0E01) belongs to this record only. An older
+  proxy or an unmodded machine passes it to the game, where kind 11 / sub 1 spawns nothing.
+
+**OE-4 The host sends.** Only while a declared `instead` enemy line exists. Every live (not dying) `instead` enemy line whose mod is on has its position noted by its
+think on the host. A local player's update then sends at most **2 records a frame** (well under the 31 records
+a packet holds), picking first the enemies that moved more than 2 px since their last record and were last sent at
+least 100 ms ago, then any not sent for 2 s, oldest first. A still enemy costs one record every 2 s; Catacombs-sized
+stages (59 scripted enemies) stay at 120 records a second at most, about 2.4 KB/s. Net ids above 4095 are not sent
+(one log line).
+
+**OE-5 The guest follows.** The record is kept per net id, stamped with this machine's time; the last two give the
+host's velocity (when they are at most 1 s apart, a busy stage sending each enemy about twice a second; none after a
+still record). In a guest's think thunk, after the script's think and before the
+`after_think` lines, for an `instead` enemy that is not dying and whose record is at most 2.5 s old (a still enemy is resent every 2 s):
+- the target is the record's position moved on by its velocity for the record's age (at most 0.25 s);
+- error = target - the stand-in's position (`+88`, `+92`);
+- over 160 px: the module's velocity (`+0xAC`, `+0xB0`, what `hod.move` writes) is set to error / dt (the think's
+  frame time), clamped to 12000 px/s, so the game's own movement carries it there in one frame (walls still apply);
+- otherwise velocity = the host's velocity + error x k, k = 8 a second or 1/dt if smaller (closes most of the gap in
+  about 0.2 s, and never steps past it on a slow frame).
+- So the game moves the enemy, as `hod.move` does: no position write, the template's own movement and collision.
+  The script's own `hod.move` that frame is overridden. Its animation, facing, layers, shots and sounds are not.
+- No record yet (the host lacks the mod, or the enemy was never sent): the script's own movement stands.
+- Records are dropped at a stage change (the stage generation), and from a sender that isn't a remote player.
+
+**OE-6 Unchanged.** Offline play, the host's own enemies, `beside` enemies (the template's own host/guest split
+runs), shot lines, stock enemies and default chapters: no record is sent or applied. Dying enemies are left alone
+(type 9 carries deaths).
+
+**OE-7 Mods.** Nothing to change for existing mods; positions now agree. For identical attacks too, a script can
+decide on `hod.is_host()` and send its choice with `hod.net` (at most 4 a second). Payloads stay untrusted.
+
+**Owed (game):** the single-player regression check (no records offline; the CotM proof enemies as before), and the
+two-machine check in `owed-game-tests.md` (Cerberus in the same place on both, one death, the chest only at the end).
+
+# Equipment abilities: the game's own armour abilities by script (ability-grants session, 2026-12-04; the user: "Add this and any other accessory effects to be scriptable"; Opus; built)
+
+**The gap.** A mod's item could change stats and moves, but not carry one of the game's own armour abilities (the
+Thief Ring's drop boost, the Master Ring's mastery boost, the Spiked Boots' kick damage, ...) beyond the one its
+guardset row names, and no script could add one. Research: `docs/research/EQUIPMENT_ABILITIES.md` (every ability id,
+where the game sums it, where it is read).
+
+**EA-1 The call.** `hod.modifier{player = p, stat = "ability.<name>" | "ability.<1-43>", add = n [, scale, at_least,
+at_most, seconds, order]}` -> handle, like any modifier (`hod.set_modifier`, `hod.withdraw`). The chain starts from 0;
+its result is the amount granted. WASM: `modifier(player, 16, id, add, scale, seconds, order)` (stat 16, source = the
+ability id 1-43; another source traps). A name that isn't in the table, `ability.0` or `ability.44` raises.
+
+**EA-2 What it does.** The grant goes into the game's own equipment sum (`8245AD10`, before the record is applied), by
+the rule the game uses for a worn row of that id, so it stacks with what the player wears and every reader of the
+total sees it (`82452ED0`, the status object's vt+340 in every character module, the record fields `8245B008` reads):
+- **counts** (ids 10-14, 18: the rings and the Heart Brooch): `floor(n)` more, as that many more worn rings; the total
+  is held at 6;
+- **highest / lowest** (1 run speed, 2 slide, 36 backdash: the highest of worn and granted; 30 Heavy Armor's slowdown:
+  the lowest);
+- **day/night stones** (24, 25): the engine calls the game's own `8245ECE8`, which adds n to the five stats while the
+  clock is in the stone's hours;
+- **every other id**: n is added to the total.
+- A value total is held at -127..127. A grant the game would skip for a worn row (0, NaN, the wrong sign: ids 20-22,
+  27, 30 take negative values only, the others positive) is skipped.
+- The worn-ring counters that don't read the total are hooked too: chests (`823AAC68` Thief Rings, `823AAD18` Soul
+  Eater Rings; the game's cap of 2 kept) and heart pickups (`82382AF8` Heart Brooches, `82382BA0` Gold Rings).
+
+**EA-3 When.** The engine has the game sum the equipment again (`8245ABE8`, as an equip change does) after a local
+player's update in which that player's grants changed (made, changed, withdrawn, expired, or dropped with the stage).
+Nothing is added in the special state (the game adds no worn armour then). Local players only: a grant on another
+machine's copy is ignored (its owner's sum carries it). A stage rule like the other modifiers: the "Equipment moves"
+§1 pattern applies.
+
+**EA-4 Decisions (Opus).** (a) The boots' character mask (0x63F) is an equip permission, not part of the ability, and
+no reader checks the character: a grant applies to whoever the script names (a Spiked Boots grant strengthens
+Charlotte's kick). (b) The game's caps are kept where it has them (chests 2); counts get 6 (one per armour slot) and
+values +-127 (another machine's copy of the record is filled from signed bytes) so a script can't push a total the
+game never sees from armour. (c) Copy the engine: no reader is re-implemented; the grant is one more worn row.
+
+| Name (`ability.<name>`) | Id | Kind |
+| --- | --- | --- |
+| `winged_boots` | 1 | highest (running speed) |
+| `slick_boots` | 2 | highest (slide) |
+| `spiked_boots` | 3 | value (kick damage) |
+| `combo_boots` | 4 | value (kick damage per bounce) |
+| `gambler_glasses` | 5 | value (no reader found) |
+| `chaos_ring` | 6 | value (MP recovery) |
+| `healing_mail` | 9 | value (HP while walking) |
+| `soul_eater_ring` | 10 | count |
+| `gold_ring` | 11 | count |
+| `master_ring` | 12 | count |
+| `miser_ring` | 13 | count (no reader found) |
+| `thief_ring` | 14 | count |
+| `astral_ring` | 15 | value |
+| `astral_brooch` | 17 | value |
+| `heart_brooch` | 18 | count |
+| `hercules_ring` | 19 | value |
+| `fools_tablet` | 20 | negative value |
+| `skull_ring` | 21 | negative value |
+| `tough_ring` | 23 | value |
+| `sunstone` / `moonstone` | 24 / 25 | stats by the clock |
+| `staurolite` | 26 | value |
+| `feather_gear` | 27 | negative value |
+| `impervious_mail` | 28 | value |
+| `ancient_armor` | 29 | value |
+| `heavy_armor` | 30 | lowest (negative) |
+| `benten_raiment` | 31 | value |
+| `spiked_mail` | 32 | value |
+| `brilliant_mail` | 33 | value |
+| `fury_plate` | 34 | value |
+| `cape_of_invisibility` | 35 | value |
+| `moonwalkers` | 36 | highest (backdash) |
+| `blessed_ankh` | 37 | value |
+| `dragon_helm` | 41 | value |
+| `bloodstone` | 42 | value |
+| `berserker_mail` | 43 | value |
+
+Ids without a name (7, 8, 16, 22, 38-40) take `ability.<id>`; no base item has them. The value each worn item uses
+(Spiked Boots 50, Astral Ring 30, ...) is in the research note's table.
+
+**Can't be granted (or not shown to work):** Gambler Glasses and the Miser Ring: the total rises, but no reader of it
+was found (the drop-chance display and the money-based attack may count worn items in code not found); owed a game
+check.
+
+**Code:** `bh_ability.h` (the rules, names, caps), `bh_events.h` `ev_ability_grants`, `bh_rules_api.h` (Lua, WASM
+stat 16), `features.h` `behaviour_ability_sum` / `_keep` / `_count`. Tests: test_bh_rules (Lua, WASM, the rules).
+Example: `examples/script_features/fused_ring` (a ring with Thief Ring + Master Ring).
+**Owed (game):** the boot check; the fused ring on a local player: `82452ED0(player, 14)` and `(player, 12)` read 1
+while worn (2 with a real Thief Ring) and 0 after it comes off; a penned enemy's drop roll and the mastery gain
+`8245D008` read it.
+
+---
+
+# Statuses inflicted: `hod.add_status`, and poison / curse / stone on enemies by hits (status-infliction session, 2026-12-04; coordinator's brief, the Equipment effects gap; Opus; built; S1-S4 passed in the game 2026-12-04)
+
+**RE (v0.6.0 TU2, generated code).**
+- **Players: `8244DCA0(player, status 0-2, flag; f1)`** is one function for both directions. Flag 0 is the cure (the
+  Remedy item, `hod.cure_status`). Flag 1 is the add path, which the game's incoming damage `8244BF10` calls for each
+  status bit of a hit (0x4000 poison -> 0, 0x2000 curse -> 1, 0x8000 stone -> 2; f1 the hit's amount). The add path
+  checks, in order: the player component's vt+168 and vt+156 refusals; the armour ability 38 + status (`82452ED0`: any
+  non-zero total refuses, so `ability.38` / `.39` / `.40` are poison / curse / stone immunity); for stone the extra
+  checks `82451E70`, the component state 30 and `82455910` (a place where stone can stand). Then it sets the timers
+  (player +2812 + 4 x status, a float in seconds: poison **30 s** (TU2 constant `821BFA84`), curse **10 s**
+  (`82103B00`); +2824 the poison tick period 1 s), makes the status effect (`8222D7B8`, kind 2 + status), plays the voice (323 poison,
+  181 otherwise) when the player didn't already have it and the motion 15 (`82453960`), and calls the component's
+  set (vt+320). `8244DF80` counts the
+  timers down by the frame's seconds and cures poison and curse at 0; stone has no timer (the player breaks out).
+- **Permanent statuses already exist:** `8244DF80` keeps poison on while ability 20 (Fool's Tablet) is worn and curse
+  while 21 (Skull Ring) is, by refreshing the timer each frame and bypassing the immunity. So a wearer's permanent
+  drawback is `hod.modifier{stat = "ability.fools_tablet" | "ability.skull_ring", add = -10}` ("Equipment abilities").
+- **Enemies: no add call; hits carry it.** The enemy hit path `82246DF0` passes the hit's attribute word (the attack's
+  +4: the same word `attack_rule` and `hod.strike`'s `elements` write) through the damage formula `82227B70`, which
+  keeps a status bit only by the enemy's own table (enemy +196: s16 at +16 curse, +18 stone, +20 poison; -100 or less
+  always; other values a chance from the hit's random number, read in the code but not measured). The bits kept then
+  poison (+524 flag, +528 timer, the 168 effect), curse (+536) or stone the enemy. This block runs inside the
+  local-apply branch (`8224E700`): **only the attacker's machine applies an enemy's status**, as it does the HP.
+
+**Decisions (Opus).**
+1. **Enemies (a poison dagger, a cursing aura):** no new call. `hod.attack_rule{player = p, add_elements = {"poison"}}`
+   adds the bit to the player's own weapon hits (the `attack` answer's `add_elements` does the same per hit), and
+   `hod.strike{..., elements = hod.elements.poison | ...}` to a script's own strikes. The game's table decides
+   whether each enemy is affected (most bosses refuse), its timer, effect and damage. A status on a base-game enemy is
+   a gameplay interaction (allowed); nothing of the enemy's AI is touched. `hod.add_status` on an enemy is an error
+   (copying the enemy block would be own code and would skip the enemy's table).
+2. **Players: `hod.add_status(p, status [, seconds or {seconds = n}]) -> bool`.** Queued like `hod.cure_status`
+   (a deferred character action, `CO_STATUS`): at p's drain, for this machine's live player only (false for a remote
+   or dead one), the game's add path runs (`8244DCA0(p, status, 1; f1 1)`, a positive hit amount as
+   the damage path passes), with every check above: an immune player (ability 38-40) stays clean, a player already
+   poisoned is poisoned again (the timer restarts at 30 s, no second voice). `seconds` (1/60 s to 1 hour) is written
+   to the timer afterwards, only if the status took (a refused status gets no write). nil keeps the game's 30 s /
+   10 s, and for stone none (the player mashes out). Stone with seconds also ends by itself ("Timed stone" below).
+   `status` "poison", "curse", "stone" or 0-2.
+3. **Online:** players' statuses are owner-only, like heal and cure (§3): the call runs on the player's own machine,
+   the same function the game's damage path runs there for a hit's status, so whatever the game sends other machines
+   about a status from a hit, it sends here (not traced further; INFERRED). Enemies: the attacker's machine, by the
+   game (above). A script that wants another machine's player cursed sends a `net:` message and that machine's script
+   calls `hod.add_status` for its own player.
+4. **Budget:** two game calls (`kGameCallCost * 2`), as `cure_status`.
+
+**WASM:** `add_status(p, status, f64 seconds) -> i32` (1 queued, 0 not; seconds 0 = the game's time; a bad status,
+player, or seconds (not 0 and outside 1/60-3600) traps). `tools/hodlib/wasmcheck.py` `"i(iiF)"`.
+
+**Code:** `bh_skill_api.h` `api_add_status`, `wapi_add_status`; `bh_game_api.h` `CO_STATUS` in `char_action_run`
+(the call through `GF_CURE_STATUS` with flag 1, the timer by `game_host_wr` on the player object, `kStatusTimerAt`).
+No new hook, no `features.h` change. **Tests:** test_bh_game (`test_add_status_lua`, `test_add_status_wasm`: queued, the
+drain's arguments, the timer writes, a refused status gets none, the errors, the WASM trap).
+**Game (2026-12-04, `game-test-results.md` "Statuses inflicted"; Soma, a penned zombie):** S1 `hod.add_status(p,
+"curse", 5)`: +2816 read 5.0 and counted down to 0, then cured. S2 poison with no seconds: +2812 30.0, 3 HP a second.
+S3 `ability.39` granted: a curse add was refused. S4 an `attack_rule` with `add_elements = {"poison"}`: the first whip
+set the zombie's +524 to 1 and +528 to 30, and its HP fell 1 a second (its +216 set to -100 for the test). All PASS.
+**Stone (game, 2026-12-04):** `hod.add_status(p, "stone")` petrifies; no timer (+2820 counts down from 0,
+never cures): a player who presses nothing stays stone for good (34 s measured), mashing frees them in about 1 s;
+`ability.40` refuses it; a stone whip stones an enemy (+544). Scripts that stone a player should cure it
+(`hod.cure_status`) if a soft-lock matters, or give it seconds (below). **Owed:** two machines online.
+
+**Timed stone (2026-12-04, the coordinator's follow-up; Opus):** a script writing `hod.add_status(p, "stone", 5)`
+expects the stone to end after 5 s, so with seconds the engine ends it. At the drain, once the add took, `seconds` is
+written to stone's own slot +2820 (the one the game counts down each frame and never acts on) and the player's stone
+end is armed (`bh_game_api.h` `g_stone_end`, one per player number). `stone_end_tick`, at the end of the player's
+update right after its drain (`bh_events.h` `ev_player_update`), cures the stone with the Remedy call
+(`8244DCA0(p, 2, 0)`, as `hod.cure_status`) once +2820 reaches 0: the game's clock (it stops when the game does) and
+the game's cure path. It is withdrawn when the stone ends first (mashing, a cure), and dropped at stage start / end,
+when the player object changes, or when the mod that armed it goes off. A later timed add re-arms it; an untimed one
+(nil, or a hit's stone) keeps the game's behaviour. Known edge (minor): a stone that ends and comes back between two
+updates is cured at once. WASM: seconds now allowed for stone. **Tests:** test_bh_game `test_add_status_stone_end`
+(the write, not cured above 0, cured once at 0, withdrawn, stage drop, mod off) and the WASM stone with 3 s.
+**Timed stone, game (2026-12-04 03:30-03:35, `game-test-results.md` "Timed stone"):** `hod.add_status(p, "stone", 3)`
+at script t 12.01 with no input: +2820 read 3.0 and counted down to 0 in 3.0 s; `has_status(p, "stone")` true at
+t 12.04-14.84 and false from t 15.09 on, the player not moving and no pad pressed. PASS.
+
+## Addendum (2026-12-04): `hod.enemy_path` (enemy patrol paths, phase 2)
+
+- **Lua:** `hod.enemy_path(e [, speed [, flying]]) -> vx, vy, state` or nil. `e` must be one of the calling mod's
+  own live enemies (as `hod.enemy_move`); `speed` px/s, 0..4800 (0 or nil: the path's own speed; others raise);
+  `flying` true: the step heads for the point in y too (else vy is 0). `state` is `"walk"` (vx, vy toward the next
+  point), `"wait"` (pausing at a point, 0, 0) or `"end"` (a "once" path is over, 0, 0). nil: the enemy has no path
+  record, isn't the mod's own or isn't alive, or the proxy has no path file. kGetCost.
+- **WASM:** `enemy_path(e i32, speed f64, flying i32, dst i32) -> i32` (`i(iFi*)`): 1 walk, 0 wait, 2 end, -1 none;
+  always writes vx, vy as two f64 at dst (0 unless walking). A bad speed traps.
+- **Semantics:** one call = one frame of the path (`enemypaths.h path_step`: the same step the HoD proxy's integrate
+  hook and the Enemy Maker's `move path` use; pauses count calls). The script moves the enemy itself with
+  `hod.enemy_move`. The record comes from the level's kind file: a game mod's enemy is the row `*` (any name at its
+  placement's spot), recorded AI-only, so the proxy never steers it (docs/research/ENEMY_PATROL_PATHS.md §8).
+- **Build:** bh_game_api.h `api_enemy_path` / `wapi_enemy_path` ask `bh_path_step`, which hodproxy.cpp points at
+  `g_ep_path_step` (`BH_ENEMY_PATH_STEP`); the offline harnesses have none and answer nil / -1.

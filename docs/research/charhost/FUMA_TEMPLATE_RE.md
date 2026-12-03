@@ -23,7 +23,12 @@ file repeats them only where Getsu differs.
    States 23-25's updates fire the wave (a shot request) once per kind-0 swing when the swing's weapon index is 144;
    ctrl entry 261 answers the exe's weapon object a variant for 144. The four `cmplwi rX,0x90` are three **`imm16`
    patches** (`own_weapon_r4`, `own_weapon_r10`, `own_weapon_r11`) taking `package_weapon_index`, as Shanoa's
-   `own_weapon`: the host's own copy of the sword (index ≥ 145) keeps the wave.
+   `own_weapon`: the host's own copy of the sword (index ≥ 145) keeps the wave. **The request itself must still name
+   144** (fixed 2026-12-04, §6 "The wave's shot"): the wave is DLC 16's shot DLL `dllshotFChadouken`, found by
+   (type 10, id 144), so the three requests' `lwz r4,0x138(r11)` become `li r4,0x90` (`word` patch `wave_request`).
+   **The wave also needs ctrl+752, the wave's level** (`word` patch `wave_level`, same section): the exe sets it only
+   for character ids 10-11, so a host kept the init's -1 and its wave never showed. Stock Getsu's damage is the
+   wave's, not the blade's.
 5. **He is silent.** The module names no voice bank (entry 274 is the shared `li r3,0`) and his 114-word cue table is
    all 0. The template has no voice patches; a mod can't give a Getsu host a voice through the module (check GF13).
 6. **ctrl is 848 bytes** (Simon 844): +0x348 the wave timer (f32), +0x34C the wave-fired flag (u8).
@@ -166,6 +171,44 @@ update), 0x116B8 and 0x11860 `cmplwi r11,0x90` (24's and 25's updates). The 17 c
 sub-weapon index (kinds 2-5), left as they are. The `imm16` patches write the host character's own weapon index
 (`package_weapon_index`, read from its installed package at each host build, `playerhost.host_values`) into the four;
 Getsu's own sword (144), if a host equips it through his bit, then swings without the wave.
+
+**The wave's shot (2026-12-04, Opus) [code], game run before the fix.** With only the compares patched, the host's
+swing queued the request (ctrl+0x34C 0 → 1) with r4 = ctrl+312 = the package's index (0x9E) and no wave came; a
+penned Axe Armor kept 5000 HP (stock Getsu: 4978). The path, in `generated/default` and `generated/dllshotfchadouken`:
+- The module's request (rva 0x1CCA0) pushes a 44-byte record (+0 the index, +4 kind 1) on ctrl+420. The exe drains
+  it (`8244CE88` → `8244CA98` → `8246C4B0`, kind 1: a 164-byte weapon-shot object, vtable 0x821E9B18; it preloads
+  `8248D998(10, index)` for an index outside the built-in list `8248B3F0`). Its launch (vt+88 `8246FB18` →
+  `824881C8`, kind 1 → type 10) calls `82487EF8(10, index, …)`: the built-in type-10 shots (`8248A0E0`, a switch over
+  base weapon indexes 6 … 142, no 144), then the DLC shot registry (`82486AB0(type, id)`, ENEMY_AI.md §2.3).
+- DLC 16's `dllshotFChadouken.dll` registers as **(10, 144)** (its vt+96 info, rva 0x119B0: `li r6,10; li r9,144`).
+  So the registry has no (10, 0x9E): the package's index finds no shot. Nothing in the path reads the owner's
+  character id as a gate (`8246FB18` only moves the start point for character 16).
+- **Fix:** the template's `word` patch `wave_request` writes `li r4,0x90` (0x38800090) over the three
+  `lwz r4,0x138(r11)` (0x808B0138) at rvas **0x114E4, 0x11704, 0x118AC**, each just before its `bl` to the request.
+  The compares (`own_weapon_r10`/`r11`) still decide whether a swing fires; the request then names 144. Row 144
+  (DLC 16) is there whenever the host is (the template needs DLC 16).
+- **Stock Getsu's sword blade does no damage of its own** [game, timing]: his first HP drop on a penned Axe Armor comes
+  at ctrl+568 ≈ 0.20 s, after the wave leaves at 0.1 s (sweep run `hit2_fuma_stock`, 2026-12-04). His row's +28 is
+  0 (weapon rows' +28 feeds the swing's extra effect in `82469D18` → `8246C840`). So a host with the wave hits as
+  he does; without it, it hits nothing.
+- **The sweep's live `li r4,0x90` check was not valid:** on this runtime a seat's clone is recompiled code (the clone
+  kit builds it on the PC), so writing guest code bytes at run time changes nothing. Code changes go through the
+  template's patches and a host rebuild (the build key holds the template's patches).
+- **`wave_request` alone was not enough: ctrl+752, the wave's level** [code + game, 2026-12-04]. Rebuilt with
+  `wave_request` (li r4,0x90 at the three sites in the clone), the swing still made no wave and Axe Armor kept 5000.
+  A probe of the object list showed stock Getsu's swing makes a weapon-shot object (vtable 0x821E9B18) and a second
+  object (0x821EA188) about 0.09 s in; the host's made neither, though its queued record was stock's but for **+12**:
+  0 for Getsu, 0xFFFFFFFF for the host. +12 is ctrl+752 (the request's `lwz r6,752(r11)`), which `8246C4B0` stores
+  at the shot's +160. The module's init (rva 0x118E0) sets it to -1 (`li r5,-1` at **rva 0x11A50**, used only by
+  `stw r5,0x2F0(r3)` at 0x11ACC); its setter is vt+544 (rva 0x147B8). In the exe, `8244D4E8` calls the setter only
+  when the owner's vt+576 (the character id) is 10 or 11: 0, 1 or 2 from his sword's level (`8245D320`: below 20
+  → 0). `82450658` also calls it (ctrl+2660, when ctrl+2352 = 1). A host (ids 12-16) kept -1. Writing ctrl+752 = 0
+  at run time (data, so it takes effect) gave the wave and 4-5 HP a swing on a penned Axe Armor.
+- **Fix 2:** `word` patch `wave_level`: `li r5,-1` (0x38A0FFFF) → `li r5,0` (0x38A00000) at rva 0x11A50: a host
+  starts at stock Getsu's first wave. Game run after the rebuild (`fix2`, seat 13 test character): ctrl+752 = 0,
+  the wave shows on each standing swing and a penned Axe Armor goes 5000 → 4996 → 4991 → 4987 → 4982, as stock
+  Getsu's (5000 → 4996 → 4991 → 4987). Limit: the host's wave doesn't grow with the sword's level (the exe's
+  level pick is for ids 10-11 only).
 
 ## 8. R6: boxes and the equipment (design 12g)
 

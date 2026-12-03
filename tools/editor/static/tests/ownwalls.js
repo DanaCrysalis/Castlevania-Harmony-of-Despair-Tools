@@ -17,7 +17,7 @@
     {   // (always the suites' test level: never the player's own)
       const LEVEL = await (await fetch('/static/tests/testlevel.js', { cache: 'no-store' })).text().then((t) => (0, eval)(t));
       S.dirty = false; S.edits = 0;
-      const sel = $('sel-project'); sel.value = LEVEL; sel.dispatchEvent(new Event('change'));
+      const sel = $('sel-project'); sel.value = LEVEL; await openNamed(LEVEL);   // (awaited: the page may have opened it already)
       await until(() => S.project && S.project.name === LEVEL, 20000);
       if (!S.project || S.project.name !== LEVEL) throw new Error('the test level did not open');
     }
