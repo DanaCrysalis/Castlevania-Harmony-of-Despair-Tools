@@ -1,6 +1,6 @@
 """Offline test of the character save move at the Mod Loader's start (modloader.remap_saves with hodlib/charsave.py,
 CHARACTER_SLOTS_DESIGN §5, piece S6), on a temporary loader data folder and content root (never the real ones):
-Nathan off moves his rows to his mod's save folder, on again brings them back byte for byte, and a start whose
+Nathan off (a save with a record from before S6) moves his rows to his mod's save folder, on again brings them back byte for byte, and a start whose
 numbers can't be read is refused while a character is seated.
 
   .venv/Scripts/python.exe -I tools/modloader/test_charsave_start.py
@@ -46,6 +46,9 @@ def main():
         cs.write_rows(d, 12, nathan)
         with open(save, "wb") as f:
             f.write(d)
+        # a C2 record from before S6 (no character kind): seat 12's rows are the compiled Nathan's (pinned there up to
+        # 0.7.1); with no record at all they would be parked as unclaimed (pooled after 0.7.1: test_charsave)
+        sr.write_snapshot(sr.snapshot_path(data, XUID, save), {"glyph": {}}, sr.sha256(bytes(d)))
         cfg = {"exe": "", "content_root": root}
         ml.DATA = data
         ml.HODMODS = types.SimpleNamespace(slots_path=os.path.join(data, itemslots.REGISTRY_FILE), start_seats=None)

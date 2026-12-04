@@ -48,7 +48,9 @@ a built-in character host (tools/charhost/templates/<host>.json): it names the m
 (its script ids), "motions" (a data name: named motions, check_motions), "commands" (a data name: answers to the
 template's command query, check_commands), "states" (its script-state ids, at most the template's slots),
 "native_off" (the template's groups), "move" (the template's movement fields, range-checked), "voice_bank" (a sound
-asset id) and "held" (spec v0.29: hold-to-continue rules on native states, check_held).
+asset id), "held" (spec v0.29: hold-to-continue rules on native states, check_held) and "select_voice" ({"bank": a
+sound asset id, "cue": a cue of that bank, optional "cue_ja" for the game's Japanese voices}: played when the character
+is confirmed on Character Select, as the game's own select voices; the bank counts as one of the block's 4).
 Its data file entry gets those keys too, and behaviour.txt a character line.
 
 "enemies" (COTM_ENEMIES_BEHAVIOUR_PLAN parts A, C, F, G): the mod's enemies, each a clone of a DLC enemy module at its
@@ -146,7 +148,9 @@ BANK_PATH_RE = re.compile(r"^data/sound/([A-Za-z0-9_]{1,40})\.(xsb|xwb)\Z")   # 
 MAX_CHARACTERS = 16                                  # (character references in one block)
 MAX_HOSTS = 4                                        # (host characters in one block: the seats, spec v0.23 B)
 HOST_KEYS = ("host", "scripts", "motions", "commands", "states", "native_off", "move",
-             "voice_bank", "held")                   # (a host entry's own keys)
+             "voice_bank", "held", "select_voice")   # (a host entry's own keys)
+SELECT_VOICE_KEYS = ("bank", "cue", "cue_ja")        # (select_voice: bh_character_api.h char_select_voice)
+CUE_RE = re.compile(r"^[A-Za-z0-9_]{1,63}\Z")        # (a cue name: bh_sound.h sound_name_ok, kCueMax)
 MAX_HELD = 4                                         # (a host entry's held rules: bh_mod.h kMaxCharHeld)
 HELD_KEYS = ("state", "release", "swing", "motion", "button")
 HELD_OPTIONAL = ("phase",)   # (a held rule's phase field, spec v0.29 addendum: {"field", "held", "release"})
@@ -1046,7 +1050,7 @@ def _number(v):
 
 def _host(r, w, scripts, data, sounds):
     """A host entry's own keys checked against its template and the block -> {key: value} for HOST_KEYS (defaults
-    filled: motions, commands and voice_bank None, states and native_off [], move {})."""
+    filled: motions, commands, voice_bank and select_voice None, states and native_off [], move {})."""
     t = host_template(r["host"])
     out = {"host": r["host"]}
     sc = r.get("scripts")
@@ -1104,6 +1108,16 @@ def _host(r, w, scripts, data, sounds):
             w, ", ".join(sounds) or "none"))
     out["voice_bank"] = vb
     out["held"] = check_held(r.get("held", []), t, "%s.held" % w)
+    sv = r.get("select_voice")
+    if sv is not None:
+        if not isinstance(sv, dict) or set(sv) - set(SELECT_VOICE_KEYS) or not isinstance(sv.get("bank"), str) or \
+                sv["bank"] not in sounds or \
+                "cue" not in sv or \
+                any(k in sv and (not isinstance(sv[k], str) or not CUE_RE.match(sv[k])) for k in ("cue", "cue_ja")):
+            raise BehaviourError("%s.select_voice: {\"bank\": one of the block's sound banks (assets.sounds: %s), \"cue\": "
+                                 "its cue name ([A-Za-z0-9_], 1-63), optional \"cue_ja\"}" % (w, ", ".join(sounds) or "none"))
+        sv = dict(sv)
+    out["select_voice"] = sv
     return out
 
 
@@ -1551,8 +1565,10 @@ def loader_data(block):
     if block.get("characters") is not None:
         if block.get("characters_data") is None:
             raise BehaviourError("the characters' seats of this start are missing (a check without seats)")
-        # (a host entry without a commands or motions file has no such key: the proxy reads a null as a bad name)
-        out[CHARACTERS_DATA] = {k: {a: x for a, x in e.items() if not (a in ("commands", "motions") and x is None)}
+        # (a host entry without a commands or motions file, or a select_voice, has no such key: the proxy reads a null
+        # as a bad name)
+        out[CHARACTERS_DATA] = {k: {a: x for a, x in e.items()
+                                    if not (a in ("commands", "motions", "select_voice") and x is None)}
                                 if isinstance(e, dict) else e for k, e in block["characters_data"].items()}
     return out
 

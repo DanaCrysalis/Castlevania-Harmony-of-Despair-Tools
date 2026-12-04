@@ -84,6 +84,17 @@ def test_block():
     raises(lambda: parse({"ninja": host(scripts=["ninja", "ninja"])}), "a script twice", "each once")
     raises(lambda: parse({"ninja": host(motions="nope")}), "motions not a data name", "data files")
     raises(lambda: parse({"ninja": host(voice_bank="nope")}), "voice_bank not a sound id", "sound banks")
+    sv = parse({"ninja": host(select_voice={"bank": "voice", "cue": "NINJA_SEL", "cue_ja": "NINJA_SEL_J"})})
+    check(sv["characters"]["ninja"]["select_voice"] == {"bank": "voice", "cue": "NINJA_SEL", "cue_ja": "NINJA_SEL_J"},
+          "select_voice parses")
+    check(d["select_voice"] is None, "select_voice defaults to None")
+    for bad, what in (({"bank": "nope", "cue": "A"}, "select_voice: a bank that isn't a sound id"),
+                      ({"bank": "voice"}, "select_voice: no cue"),
+                      ({"bank": "voice", "cue": "a b"}, "select_voice: a bad cue name"),
+                      ({"bank": "voice", "cue": "A", "cue_ja": 3}, "select_voice: cue_ja not a string"),
+                      ({"bank": "voice", "cue": "A", "loud": 1}, "select_voice: an unknown key"),
+                      ("voice", "select_voice: not an object")):
+        raises(lambda: parse({"ninja": host(select_voice=bad)}), what, "select_voice")
     raises(lambda: parse({"ninja": host(states=["s%d" % i for i in range(17)])}), "more states than the slots",
            "up to 16")
     raises(lambda: parse({"ninja": host(states=["Dash"])}), "a bad state id", "states")
@@ -125,6 +136,8 @@ def test_lines():
         check(cj["ninja"]["host"] == "simon" and cj["ninja"]["native_off"] == ["whip"] and
               cj["ninja"]["motions"] == "motions" and "host" not in cj["friend"],
               "characters.json: the host keys on the host entry (%s)" % cj["ninja"])
+        check("select_voice" not in cj["ninja"] and "commands" not in cj["ninja"],
+              "characters.json: no null select_voice (the proxy would read it as a bad entry)")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     raises(lambda: behaviourmod.manifest_text(1, [("a", "lua")], characters=[("x", 13, "simon"), ("y", 13, "simon")]),

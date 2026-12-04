@@ -1,3 +1,45 @@
+# Game test results 2026-12-04 13:08-13:11 KST host select voice (Host character select voice session, for the coordinator; Dana's request)
+
+Copy recomps\wrexxial\game_sv + kit work\sv_kit (git archive HEAD tools + this change's behaviourmod.py), dev proxy md5 d96a400485099ba0fb9b1c050c6c1ea7, one mod on: charhost-test13 (Simon host, seat 13) with select_voice {bank VX_DEATH, cue VX_DEATH_LOSE1} and a script logging the menu event. --no-mnk, ViGEm pad, audio peak meter (music_pack_tools/audio_meter.ps1, 100 ms).
+
+| Check | Result | Notes |
+|---|---|---|
+| Host select voice | **PASS** | bank queued on Character Select (`sound bank D:\data\sound\VX_DEATH.xsb queued (mask 3)`); confirm seat 13 (the colour picker's A): `select voice of character 13: VX_DEATH_LOSE1 played`, peak 0.19-0.28 for ~2 s against 0.02-0.05 menu music |
+| Stock voices unchanged | **PASS** | Soma confirm peak 0.34, Alucard 0.42 (own voices), `select-confirm 1` / `2` |
+| Script hook | **PASS** | `select-confirm` once per confirm with the character (1, 13, 2); `select` second value = hovered character (1-11, 13); `hod.sound("VX_DEATH_ATK1", 0, 0)` in the Alucard confirm handler -> true |
+| Stage after the menus | **PASS** | stage00_00 as Alucard: `hod.sound` of a VX_DEATH cue at 8 s and 14 s -> true (banks queued on the menu stay for the stage) |
+| cue_ja / online | NOT RUN | |
+
+State: game closed by its PID, pad daemon quit, lock released 13:11, copy and kit removed.
+
+# Game test results 2026-12-04 12:36-13:35 KST air_jumps landing fix, the rest of the cases (3dc5a26; reserve session for the coordinator)
+
+Same kit as the first check (game copy game_sw2, ViGEm pad, `--no-mnk`, Ch1 stage00_00 unless said), proxy 4d026f36 (the fix). A script gives player 0 `hod.modifier{stat="air_jumps", add=1}` (n = 2: two air jumps per jump). "Air jumps" = enters of state 12 in the segment (drv log, ctrl+572).
+
+| Case | Result | Notes |
+|---|---|---|
+| All 11 stock characters (Soma, Alucard, Jonathan, Julius, Richter, Shanoa, Charlotte, Yoko, Maria, Simon, Fuma): ground jump + 2 air jumps, forward landing (state 21), jump again, air-attack landing, jump again | **PASS** | every one: 2 air jumps in all of S1 stand, S2 forward, S3 after the forward landing, S5 after the attack landing. Soma, Yoko, Maria, Simon, Julius, Fuma, Richter, Shanoa landed from the air attack (state 23) straight to 1; Alucard and Jonathan's X in the air did not attack (landing 17). Yoko and Maria first showed 1 in S3/S4 because my taps came after their short jump landed; a rerun with faster taps gave 2 |
+| Air-attack landing | **PASS** | Soma (and the others above): jump, air jump, X, land 23 -> 1 (no 17/18), next jump 2 air jumps |
+| Hurt landing | **PASS** | Soma, a penned zombie hit in the air: states 12, 28, 19, 8, 9, 1 (hurt landing through 19), the next two sequences 2 air jumps each. The release-era proxy 15fda9df, same setup, was not hit that run but still failed after its forward landing (1 air jump) |
+| Water landing | **PASS** | level `projects/zz_test_triple_water.json` through the editor's Play (kit server, chapter 32): jump from x 2086 holding right, landed in the water at x 2181 (state 21 into 3/4), in water jump + 2 air jumps, walked out, on dry ground 2 air jumps again |
+| Other host template | **PASS** | Simon host (seat 13, charhost-sprites13): S1-S5 two air jumps each, forward and air-attack landings included. Axe Armor host passed in the first check |
+| Equip / unequip handles (example's make/withdraw logic on a timer) | **PASS** | Soma, 22 jump cycles: 0 handles 1 air jump; 1 handle 2; 2 handles (stacking) 3; withdrawn 1 (no leftover); made again 2. Reading the worn item is the script's own `hod.get(p, "equip.N")` and was not part of this |
+| Room change mid-air / after landing | **NOT TESTED** | no way found to change rooms in the game here: Ch1's start corridor has no door (the player stops at x 1436), and warp mirrors placed in the test level did not warp on Up or RT (state 33 only), cause not looked into. By code: a new room is a new player ctrl; its record starts at 0 (features.h behaviour_air_jumps_rec), and a record unseen for 1 s starts again |
+
+# Game test results 2026-12-04 12:25-12:45 KST air_jumps modifier landing fix (reserve session for the coordinator)
+
+Game copy game_sw2 + kit (removed after), ViGEm pad, `--no-mnk`, Ch1 (stage00_00), a script that makes `hod.modifier{stat="air_jumps", add=1}` once per stage for player 0. Timeline: ground jump + 2 air jumps, land standing (S1), land holding forward (S2, state 21), jump again (S3), forward landing (S4), jump again (S5). A good run shows two state-12 enters per jump sequence. Proxies: pinned sweep build 15fda9df, the release 0.7.1 DLL 4641eac3, and the fix 4d026f36.
+
+| Character | Proxy | Result |
+|---|---|---|
+| Soma | 15fda9df | S1, S2 two air jumps; S3 (after the forward landing) only ONE: bug reproduced; S4 two (the stand landing 18 reset it) |
+| Soma | fix 4d026f36 | S1-S4 two air jumps each (S5 disturbed by an enemy hit) |
+| Alucard | 15fda9df | S3 only one air jump (bug); fix: S1-S4 two each |
+| Axe Armor host (seat 13) | release 4641eac3 | S1, S2, S4 two; S3 only one (same stall) |
+| Axe Armor host | 15fda9df | only one air jump in all sequences (older host handling); fix: two in every sequence S1-S5 |
+
+Cause: the proxy's count reset only on the landing states 17/18; the game also lands into state 21 (holding forward) and clears the byte there. Not tested in game: landing during an air attack, hurt landing, leaving water, boots equip/unequip (the equip check is the example script's); a room change was not tried.
+
 # Game test results 2026-12-04 04:10-04:23 KST music zones: the feet fix and a boss fight (reserve-1204-3 for the coordinator): owed 296
 
 Copy recomps\wrexxial\game_mz + kit work\mz_kit, dev proxy md5 bb33218acc2bb13776679d41fc32f0d6 (HEAD ece2df3 + the feet fields), music-zones version 2 (only that mod on), --no-mnk, ViGEm pad. Manager [0x8291D9D0] +4/+76 read every 30-50 ms. (The 03:20 section's "Simon" was play_chapter character 0, which is Soma.)
@@ -3081,3 +3123,21 @@ collision-shapes).
 - Cleanup: the test chapter was removed (Mod Loader forget + uninstall, its `.hodchapter` and the saved project
   deleted). Server PIDs 41356 / 18192 stopped; no harmonyrecomp; Play put tools\bin's dxgi.dll back; lock "none".
   Data: `%TEMP%\oneway_check\m3A`, `m3B`.
+
+## Old familiar cards: save remap at Start (a55d286, Dana's report), 2026-12-04 13:03-13:30 KST (session 8b956e86, coordinator task)
+
+Copy `recomps\wrexxial\game_fam` with kit `work\fam_kit` (HEAD tools; both removed afterwards), the HEAD proxy
+`tools\bin\hodproxy\dxgi.dll` (md5 4641eac3...), no mnk, ViGEm pad. Mods: `familiars` (from `tools/dana_mods`, files
+taken from the SotN USA CHD) and `collision-shapes` (a test chapter in the copy needs it). The COPY's save was patched as
+an old CVHDmods player's: Bat x2 at soul 111 (0x6E2) in Alucard's word 13, Ghost x1 at 112, Sword x3 at 115; souls
+119-123 empty; the record (numbers.json) listing only the CotM pins 116-118.
+
+| # | check | evidence | result |
+|---|---|---|---|
+| FC1 | Mod Loader Start 1 (the save step) | notes "Bat Card from before the Mod Loader moved to its number now (soul 111 -> 119: 2 copies, equipped)", Ghost 112 -> 120, Sword 115 -> 123; bytes 119:23 120:13 123:33, 111-115 all 00, Alucard word 13 0x6E2 -> 0x6EA; backup `...-remap.dat`; record lists the cards at 119-123 | **PASS** |
+| FC2 | launch as Alucard (its Start = Start 2) | no card notes, save md5 unchanged (1615fcda...); proxy: `familiars: Bat on for player 0 (local), 2 card(s)` | **PASS** |
+| FC3 | lobby (Exit Game, Single Player, Alucard, Main Menu, Offensive Gear) | the Enchanted row shows **Bat Card** (not "Unused slot"); Enchantment Soul list: Bat Card x1 (+1 equipped), Ghost Card x1, Sword Card x3 | **PASS** |
+| FC4 | Start 3 after the game closed | no card notes, save md5 unchanged, record unchanged | **PASS** |
+
+- The in-stage pause menu's "Exit Game" confirm box ignores the pad and a posted Enter; a click posted to the window at
+  "Yes" works (the cursor isn't moved). The game and the pad daemon were closed by PID, the lock released.

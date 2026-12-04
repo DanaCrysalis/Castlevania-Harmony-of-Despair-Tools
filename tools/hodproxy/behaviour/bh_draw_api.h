@@ -51,7 +51,7 @@
 
 static const int kMaxSprites = 32, kMaxModSprites = 16, kMaxSpriteFrames = 256;
 static const int kDrawCost = 16;   // instructions per draw (quads: + 2 per vertex)
-// Body sprites (G1): the mods' value kBodySpriteId + player number; the engine index (DrawCmd.sprite) kBodyAsset + it
+// Body sprites (G1): the mods' value kBodySpriteId + owner slot (owner_of_number); the engine index kBodyAsset + it
 static const int kBodySpriteId = 1000, kBodyAsset = 0x100, kBodyRectFrames = 1024;
 static const int kMaxDrawList = 6;   // the highest render list a draw may ask for (7-10: the sprite draw flips them)
 static inline bool sprite_is_body(int g) { return g >= kBodyAsset && g < kBodyAsset + kDrawOwners; }
@@ -338,12 +338,14 @@ static int api_frame_rect(lua_State* L) {
   return 4;
 }
 
-// The body sprite value of player handle h (0: stale, unreadable, or a player number past the lists)
+// The body sprite value of player handle h: kBodySpriteId + its owner slot (owner_of_number of its player number; 0:
+// stale, unreadable, or a number with no slot)
 static int64_t body_sprite_id(uint64_t h) {
   uint32_t g = player_guest(h);
   double n = -1;
-  if (!g || !game_field(g, PF_NUMBER, &n) || !(n >= 0 && n < kDrawOwners)) return 0;
-  return kBodySpriteId + (int64_t)n;
+  if (!g || !game_field(g, PF_NUMBER, &n) || !(n >= 0 && n < 64)) return 0;
+  int o = owner_of_number((int32_t)n);
+  return o >= 0 && o < kDrawOwners ? kBodySpriteId + o : 0;
 }
 static int api_body_sprite(lua_State* L) {
   uint64_t h = lm_to_handle(L, 1, K_PLAYER);

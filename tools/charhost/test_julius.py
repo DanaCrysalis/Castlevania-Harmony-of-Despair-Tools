@@ -184,8 +184,20 @@ def real(t):
         ok = ok and im[0x20E8:0x2100].rstrip(b"\0") == b"\\data\\sound\\VXJ_CH%d" % seat
         ok = ok and im[0x20B0:0x20CD] == b"data/opd/weapon/wp/p_wpa9.opd"
         ok = ok and rep["prefixes"] == {"voice_cues": "VX_C%d_" % seat}
+        ok = ok and im[DRIVE:DRIVE + 4].hex() == "39600000"
         check(ok, "seat %d's clone (0x%08X): the id answers %d (entries 143/144/287), entry 147 still li r3,1, body, "
-                  "bank and cue names in place, the whip art path untouched" % (seat, base, seat))
+                  "bank and cue names in place, the whip art path and its drive word untouched" % (seat, base, seat))
+    try:
+        vals = {T.WEAPON_ART_VALUE: 0xE0}
+        out, rep = B.clone(t, src, 13, values=vals)
+        im = out[u32(out, 8):]
+        check(im[WHIP:WHIP + 30] == b"data/opd/weapon/wp/p_wpe0.opd\0" and im[DRIVE:DRIVE + 4].hex() == "39600001" and
+              rep["values"] == vals and B.host_key(t, 13, vals) != B.host_key(t, 13) and
+              im[0x20D0:0x20E8].rstrip(b"\0") == b"\\data\\sound\\VX_CH13",
+              "seat 13's clone with the package's art 0xE0: p_wpe0.opd at rva 0x20B0, li r11,1 at rva 0x112D4, the "
+              "bank after it intact, the value in the report and the cache key")
+    except B.HostBuildError as e:
+        check(False, "seat 13's clone with the package's art (%s)" % e)
     sc = pm.seat_constants(13)
     plain, _ = xexclone.official_clone(src, sc["image_base"], sc["pe_name"], name="dllJulius.dll")
     check(pm.find_id_vtable(plain, sc["image_base"]) == VT, "find_id_vtable finds 0x2E40 in Julius's plain clone")
@@ -206,6 +218,105 @@ def real(t):
           d13[0x8C:] == ddata[0x8C:] and d13[0x50:0x64] == ddata[0x50:0x64],
           "the def-clone at seat 13: 168 bytes, id, module and model names, the mod's HP, his start items and the six "
           "collection ids")
+
+
+WHIP = 0x20B0         # (entry 152 with r5 != 0: the whip art path, 29 characters + NUL)
+DRIVE = 0x112D4       # (entry 152's li r11,0 before stb r11,0(r31) on that branch: *r4 = 0, the base data)
+ART_DIR = os.path.join(REPO, "recomps", "wrexxial", "game", "assets", "data", "opd", "weapon", "wp")
+
+
+def weapon_art(t):
+    """The whip_art patch (kind weapon_art): stock without a value; with the package's sprite id, its p_wpXX.opd path
+    and li r11,1 (the package's device); the schema's refusals; playerhost.package_weapon_art on a package folder."""
+    p = patch(t, "whip_art")
+    check(p["kind"] == "weapon_art" and T.weapon_art_patch(t) is p and T.host_values(t) == [T.WEAPON_ART_VALUE],
+          "whip_art is the template's one weapon_art patch; host_values names package_weapon_art")
+    for seat in T.SEATS:
+        base = 0x85000000 + 0x10000 * seat
+        plain = {q["name"] for q in T.seat_patches(t, seat, base)} | \
+            {q["name"] for q in T.seat_patches(t, seat, base, {"package_weapon_index": 3})}
+        ps = {q["name"]: q for q in T.seat_patches(t, seat, base, {T.WEAPON_ART_VALUE: 0xE0})}
+        w, d = ps.get("whip_art"), ps.get("whip_art_drive")
+        check("whip_art" not in plain and "whip_art_drive" not in plain and w and d and
+              w["rva"] == WHIP and w["stock"] == b"data/opd/weapon/wp/p_wpa9.opd\0" and
+              w["new"] == b"data/opd/weapon/wp/p_wpe0.opd\0" and
+              d["rva"] == DRIVE and d["stock"].hex() == "39600000" and d["new"].hex() == "39600001",
+              "seat %d: no value keeps the whip path and drive stock; sprite 0xE0 -> p_wpe0.opd in the 30-byte room "
+              "and li r11,1 at rva 0x112D4" % seat)
+    for bad in (0xFF, -1, True, "e0"):
+        try:
+            T.seat_patches(t, 13, None, {T.WEAPON_ART_VALUE: bad})
+            check(False, "a bad sprite id %r refused" % (bad,))
+        except T.TemplateError:
+            check(True, "a bad sprite id %r refused" % (bad,))
+    refused(t, lambda c: patch(c, "whip_art").update(value="data/opd/weapon/wp/p_wpa9.opd"), "{sprite}",
+            "a whip path without {sprite}")
+    refused(t, lambda c: patch(c, "whip_art").update(value="data/opd/weapon/wp/p_wp{sprite}{seat}.opd"), "{sprite}",
+            "a whip path with {seat}")
+    refused(t, lambda c: patch(c, "whip_art").update(room=20), "room", "a room the stock path doesn't fit")
+    refused(t, lambda c: patch(c, "whip_art")["drive"].update(new="39600000"), "the same as stock",
+            "a drive word that changes nothing")
+    refused(t, lambda c: patch(c, "whip_art")["drive"].update(new="48000010"), "branch", "a branch as the drive word")
+    refused(t, lambda c: patch(c, "whip_art").pop("needs"), "missing needs", "no needs")
+    refused(t, lambda c: patch(c, "whip_art").update(needs={"anims": 0, "frames": 2}), "needs anims",
+            "needs 0 animations")
+    refused(t, lambda c: c["patches"].append(dict(copy.deepcopy(patch(c, "whip_art")), name="whip_art2")),
+            "at most one weapon_art", "two weapon_art patches")
+    refused(t, lambda c: patch(c, "whip_art").update(rva="0x20C0"), "overlaps", "a whip path over the voice bank")
+    refused(t, lambda c: patch(c, "whip_art")["drive"].update(rva="0x2104"), "lies in the code",
+            "a drive word outside the code")
+    package_art(t)
+
+
+def package_art(t):
+    import shutil
+    import tempfile
+    from hodlib import playerhost
+    src = os.path.join(ART_DIR, "p_wpa9.opd")
+    one = os.path.join(ART_DIR, "p_wp74.opd")
+    if not (os.path.isfile(src) and os.path.isfile(one)):
+        print("skip  playerhost.package_weapon_art (no game p_wpa9.opd / p_wp74.opd)")
+        return
+    d = tempfile.mkdtemp(prefix="whipart")
+    try:
+        os.makedirs(os.path.join(d, "data", "item"))
+        wp = os.path.join(d, "data", "opd", "weapon", "wp")
+        os.makedirs(wp)
+
+        def table(word, seat=13, rows=1):
+            data = bytearray(b"WEPN" + struct.pack(">III", 3, rows, 151)) + bytearray(150 * rows)
+            for s in range(1, 17):
+                struct.pack_into(">I", data, 16 + 0x54 + 4 * (s - 1), 0xFFFFFFFF)
+            struct.pack_into(">I", data, 16 + 0x54 + 4 * (seat - 1), word)
+            with open(os.path.join(d, "data", "item", "weaponset_dlc23.dat"), "wb") as f:
+                f.write(data)
+
+        table(0xFFFFFFE0)
+        check(playerhost.package_weapon_art(t, d, 13) is None and playerhost.host_values(t, d, 13) == {},
+              "package art: the row names 0xE0 but the package has no p_wpe0.opd -> None (stock path)")
+        shutil.copyfile(src, os.path.join(wp, "p_wpe0.opd"))
+        check(playerhost.package_weapon_art(t, d, 13) == 0xE0 and
+              playerhost.host_values(t, d, 13) == {T.WEAPON_ART_VALUE: 0xE0},
+              "package art: seat 13's word 0xFFFFFFE0 and a p_wpe0.opd with 9 clips -> 0xE0")
+        check(playerhost.package_weapon_art(t, d, 14) is None and playerhost.package_weapon_art(t, d, None) is None
+              and playerhost.package_weapon_art(t, None, 13) is None and
+              playerhost.package_weapon_art(T.load("simon"), d, 13) is None,
+              "package art: another seat's slot (0xFFFFFFFF), no seat, no folder, a template without the patch -> None")
+        table(0xFFF2F1E0)
+        check(playerhost.package_weapon_art(t, d, 13) == 0xE0, "package art: several ids -> the lowest byte's (0xE0)")
+        table(0xFFFFFFE1)
+        shutil.copyfile(one, os.path.join(wp, "p_wpe1.opd"))
+        check(playerhost.package_weapon_art(t, d, 13) is None,
+              "package art: a p_wpe1.opd with 1 clip (fewer than p_wpa9's 9) -> None")
+        with open(os.path.join(wp, "p_wpe1.opd"), "wb") as f:
+            f.write(b"not a sprite")
+        check(playerhost.package_weapon_art(t, d, 13) is None, "package art: an unreadable .opd -> None")
+        table(0xFFFFFFE0)
+        with open(os.path.join(d, "data", "item", "weaponset_dlc24.dat"), "wb") as f:
+            f.write(b"WEPN")
+        check(playerhost.package_weapon_art(t, d, 13) is None, "package art: two weapon tables -> None")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def test_character():
@@ -275,6 +386,7 @@ if __name__ == "__main__":
     schema(tt)
     motions(tt)
     patches(tt)
+    weapon_art(tt)
     host_entry()
     real(tt)
     test_character()

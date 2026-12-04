@@ -1234,7 +1234,27 @@
       "placeholder": "data/opd/player/chost/p_body.opd",
       "used_by": "ctrl vtable entry 152 (the stage body sprite, r5 = 0)",
       "tag": "code",
-      "note": "47 characters + NUL (the next data, floats, at rva 0x2130; nothing refers inside): Simon's chost<seat> name fits. Entry 152 with r5 != 0 answers the whip's art (rva 0x20B0, base data/opd/weapon/wp/p_wpa9.opd, *r4 = 0): unchanged"
+      "note": "47 characters + NUL (the next data, floats, at rva 0x2130; nothing refers inside): Simon's chost<seat> name fits. Entry 152 with r5 != 0 answers the whip's art (rva 0x20B0): patch whip_art"
+    },
+    {
+      "name": "whip_art",
+      "kind": "weapon_art",
+      "rva": "0x20B0",
+      "stock": "data/opd/weapon/wp/p_wpa9.opd",
+      "room": 30,
+      "value": "data/opd/weapon/wp/p_wp{sprite}.opd",
+      "drive": {
+        "rva": "0x112D4",
+        "stock": "39600000",
+        "new": "39600001"
+      },
+      "needs": {
+        "anims": 9,
+        "frames": 2
+      },
+      "used_by": "ctrl vtable entry 152 with r5 != 0 (rva 0x11298), asked once per player by the exe's 82464FE8 (through 824481B0 with r4 = 1) for the whip components 82464070 makes at player setup (ctrl+528 bits 0x40 and 0x200): the chain links and the Magnes swing's whip",
+      "tag": "code",
+      "note": "29 characters + NUL (the voice bank string at rva 0x20D0 follows); every p_wpXX.opd path is as long. The module stores *r4 = 0 there (li r11,0 at rva 0x112D4), so the exe reads the stock path from the base data: a host with its own whip art showed Julius's chain while swinging. With the package's own art (playerhost.package_weapon_art: the seat's sprite id in the package's weapon row, its p_wpXX.opd carried with at least p_wpa9's 9 clips and the 2 chain-link frames), the path names that file and the drive word stores 1, so the exe puts the package's device in front, as for the body sprite (824481B0). Without it both stay stock. Stock Julius and other seats are not touched"
     },
     {
       "name": "voice_bank_en",

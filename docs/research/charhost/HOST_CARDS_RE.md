@@ -54,7 +54,8 @@ A new optional item key `"characters": [<ref>, ...]`. Each ref is `{"character":
 other-mod form with `"tested"`, as the seat registry already defines (CHARACTER_SLOTS §3, `charseats`). At each start,
 the step ORs each listed character's seat bit `1 << (seat − 1)` into the kind's mask (`Kind.mask`, after `set`, in
 `item_row`). Rules:
-- Refused for kinds whose mask is unknown (`Kind.mask is None`: subweapon, consumable, special), with a reason.
+- Refused for kinds whose mask is unknown (`Kind.mask is None`: consumable, special; subweapon was until its mask
+  +0x22 was found, 2026-12-04), with a reason.
 - A listed character with no seat this start follows the seat registry's existing rule for its other references (the
   mod is refused with the "no seat" reason). No silent drop.
 - References are resolved where `check(seats=)` resolves the others. `hodmod.py`'s own docstring says "not behaviour

@@ -101,7 +101,7 @@ words), TryJump 0x1EC78, TryDoubleJump 0x1EE98, TryBackdash 0x1EEF8, TryJumpKick
 | Its pages | `p_juli.opd` names `c_juli.col` and `f_juli00`-`f_juli22.csr` without `1e` (34 pages) | — |
 | Voice banks | rva 0x20D0 `\data\sound\VX_JULIUS` (21), 0x20E8 `\data\sound\VXJ_JULIUS` (22) | 24 each |
 | Voice cues | table rva 0x2B58 (114 words), 67 named `VX_JUL_<x>` (1-4 ATK, 7-10 DAM, 11-12 OUT, 13 RECOVER, 14 PROVOC, 15 CONDITION, 16-17 FINISH, 18-34 WAZA01-15 + START/ANSWER_WAZA, 70-72 ETC, 80-81 WARP, 82-92 partners, 93-113 revive/temp/select/chat/title) | `VX_JUL_` (7) → `VX_C13_` (7) |
-| Whip art path | rva 0x20B0 `data/opd/weapon/wp/p_wpa9.opd` (entry 152 r5 ≠ 0, base data) | left as is |
+| Whip art path | rva 0x20B0 `data/opd/weapon/wp/p_wpa9.opd` (entry 152 r5 ≠ 0, base data; read once per player by the exe's `82464FE8` for the whip-hold / Magnes-swing components) | patch `whip_art` (kind `weapon_art`, 2026-12-04): the package's own `p_wp<id>.opd` and `li r11,1` at rva 0x112D4 (the package's device) when the package carries that art; else as is (CHARACTER_HOST_DESIGN §12k) |
 | Def | `player_julius.def`, one record of **168** bytes: Simon's layout with 6 collection ids | — |
 | Def fields | +0x04 id 4; +0x08/0C/10 text 0x2C000000/0x2C010000/0x2C020000 (package 11 × 4); +0x20 HP 300, +0x22 MP 100; +0x26.. 07 07 04 04 05; +0x2C 0x4FFC; +0x30 weapon **0xAE**; +0x50 0x60F (sub-weapon 0), +0x60 0x2083 (a special; role not traced); +0x6C `Julius`; +0x7C `julius/p_juli`; +0x8C mode 2, +0x8D count **6**, +0x90.. 0x60F-0x614 (his six base sub-weapons) | — |
 

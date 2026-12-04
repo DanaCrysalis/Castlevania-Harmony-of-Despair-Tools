@@ -1674,7 +1674,9 @@ differ. Conflicts with code built since are settled in I.
   writes the data file `characters` (`{name: {"uuid", "seat", "id", "bit", "index", "base"}}`, `charseats.Seats.info`).
 - An entry **with `"host": "<template>"`** is a host character: its `character` must be the mod's own top-level
   `characters[]` UUID (S2), at most 4 per mod, and it takes the keys `"scripts": ["<script id>", ...]`,
-  `"motions": "<data name>"`, `"states": [...]`, `"native_off": [...]`, `"move": {...}`, `"voice_bank": "<asset id>"`.
+  `"motions": "<data name>"`, `"states": [...]`, `"native_off": [...]`, `"move": {...}`, `"voice_bank": "<asset id>"`,
+  `"select_voice": {"bank", "cue", "cue_ja"}` (2026-12-04: the voice on Character Select; section "Host characters'
+  select voice" at the end).
   The loader writes a `character <name> <seat> <template>` line in `behaviour.txt` for each (the line also scopes
   v0.10's claims by the character's row).
 - A player is the character when its id (GameData+0xFC1 for the local player, the player's id field for every player)
@@ -2263,8 +2265,9 @@ Nathan's Tackle stuck; diagnosis `h5_named_motion_loop_diagnosis.md`), no held w
 
 # Familiars G1, G2, G9: body sprites, draw placement, `character` (HoD proxy session, 2026-12-01; plan `FAMILIARS_BEHAVIOUR_PLAN.md` §2; decided on Opus; built)
 
-- **G1 `hod.body_sprite(p)` -> sprite or nil.** The value is p's player number + 1000 (the same for every mod; it means
-  whoever holds that number when the draw is made). `hod.draw`, `hod.draw_quads`, `hod.frame_rect` and
+- **G1 `hod.body_sprite(p)` -> sprite or nil.** The value is p's owner slot + 1000: its player number offline; online, where
+  the game numbers players from 32, 32-39 give 1008-1015 (`owner_of_number`, 2026-12-04). The same for every
+  mod; it means whoever holds that slot when the draw is made. `hod.draw`, `hod.draw_quads`, `hod.frame_rect` and
   `hod.sprite_ready` take it like a `hod.sprite` value. The proxy draws it on a scratch copy of that player's body
   sprite instance (player +0x2C) with its own resource (+12), with no resource swap. Frames are 0..65535: the game's
   sprite draw already refuses a frame past the resource's count (823D1660 reads the count at resource +0x38 before
@@ -3265,6 +3268,11 @@ the game's own values or fields:
   allowed); for n = 0 it writes 1 on the enter of a take-off state (`aj_takeoff`, 11/15). An enter is a state number
   change since the player's last update or its time going back inside this one (re-entering 12 from 12 counts). A
   record unseen for 1 s starts again from 0 (a new stage; a pause in mid-air longer than that gives the count back:
+  **Landing reset (fix 2026-12-04, a player's report "the extra jump stops"):** the count is also given back on every
+  update that ends on the ground (air mode ctrl+308 0 or 1) or in water (ctrl+724), not only on states 17/18. The game's
+  landing helper (Soma 830ABB10, Alucard 8301D020) clears the byte on every landing but enters 17/18 only when no air
+  attack runs and no horizontal key is held; holding forward it enters 21, a hurt landing goes through 19/20, an air attack
+  lands without a new state. With the reset list alone the count stayed at n and only the native air jump was left.
   minor). The game's own rules stay: landing stores 0, and in water TryDoubleJump allows a jump whatever the byte
   holds. Players: a base-game character whose ctrl vtable and module match a charhost template (vtable at the
   template's rva in a 64 KB-aligned module, state-object constructor and TryHurt fingerprints, `charhost.h
@@ -3823,3 +3831,43 @@ t 12.04-14.84 and false from t 15.09 on, the player not moving and no pad presse
   placement's spot), recorded AI-only, so the proxy never steers it (docs/research/ENEMY_PATROL_PATHS.md §8).
 - **Build:** bh_game_api.h `api_enemy_path` / `wapi_enemy_path` ask `bh_path_step`, which hodproxy.cpp points at
   `g_ep_path_step` (`BH_ENEMY_PATH_STEP`); the offline harnesses have none and answer nil / -1.
+
+# Host characters' select voice, the `select-confirm` menu screen, `hod.sound` on menus (host select voice session, 2026-12-04; Dana's request; Opus; built)
+
+Dana asked for a voice when a host character is confirmed on Character Select. The game's select voice 823DC320
+(r3 = the character's number: 1-11 the base characters, 12-15 the host seats) plays a cue by name for 1-9 only
+(two sound ids per character on its stack, 502-529, English / Japanese by the word [0x8291CB84]; 82591790 copies the
+id's name from the table 0x821091C0, 128 bytes each, and calls 82591818(name, 0)). Simon, Getsu Fuma and every host seat are silent. Dana's script workaround failed for three reasons,
+now fixed: the menu emits opened no game scope (so `hod.sound` made no call and answered false); the mods' banks were
+queued only from a player's update (in a stage), never on Character Select; the event's second value was always nil.
+
+- **`select_voice`** (a host entry's key, beside `voice_bank`): `{"bank": "<assets.sounds id>", "cue": "<cue name>",
+  "cue_ja": "<cue name>"}` (`cue_ja` optional: used when the game's voice language is Japanese). The Mod Loader checks
+  it (`behaviourmod._host`; cue names `[A-Za-z0-9_]`, 1-63) and writes it into the `characters` data entry; the proxy
+  (`bh_character_api.h` `char_select_voice`) takes the bank's paths from the mod's `assets` data file and adds it to the
+  mods' sound banks (not one of the mod's 4 `hod.sound_bank` calls; 16 in all still). A bad shape refuses the mod's
+  load. No compiled code: the proxy's generic hook plays the named cue.
+- **The hook** (`features.h` `behaviour_select_voice`, 823DC320, both callers: Character Select's confirm 82411BA8 and
+  823F12C4): the game's own voice first (base characters unchanged), then, for a host seat whose mod is on and names a
+  `select_voice`, the cue by name through 82591818(name, 0), the same call the game makes for its own. One proxy log
+  line per play (8 at most): `behaviour: select voice of character 13: <cue> played` (or `is not loaded`).
+- **Banks on Character Select:** its draw (82412880) queues the mods' banks each frame (`behaviour_banks_keep`, once
+  per audio queue), so a select-voice bank is loaded before the confirm and `hod.sound` finds the mods' cues there.
+- **Menu event:** every emit opens a game scope, so `hod.sound` works in `menu` handlers; with no stage running it
+  plays without a position (82591818(name, 0), as the select voice; x and y are ignored). On screen `"select"` the
+  second value is now the character under the cursor (the record list [0x8291D968], record = +4 + cursor (menu
+  +0x138) x 0x328, word 0), nil when unreadable. New screen **`"select-confirm"`** (`hod.menu_screens["select-confirm"]`
+  = 7, appended: the other codes are unchanged): once per confirm, after the game's voice, second value the confirmed
+  character's number (every character, base ones too). WASM: the menu handler's (screen, character) with character
+  -1 for nil, as before.
+- **Tests:** test_bh_events (select-confirm once with its character, the filter), test_bh_char (`select_voice`: the
+  cues, the bank listed and not counted, a bad bank or cue refuses, null loads, nothing for an off mod),
+  test_charhost_mods (the key's checks, no null written).
+- **Game (2026-12-04, Wrexxial v0.6.0, dev proxy md5 d96a4004...):** PASS. A Simon host on seat 13 with
+  `select_voice` VX_DEATH / VX_DEATH_LOSE1 (a boss bank the menus never load): the bank queued on Character Select;
+  confirming the host logged `select voice of character 13: VX_DEATH_LOSE1 played`, peak 0.2-0.28 for ~2 s (menu
+  music ~0.02-0.05), and `select-confirm 13`. Soma and Alucard kept their own voices (peaks 0.34 / 0.42) with
+  `select-confirm 1` / `2`; `hod.sound` from the Alucard confirm's handler answered true; the hover value walked 1-11
+  and 13. In the stage after (stage00_00) `hod.sound` of a VX_DEATH cue answered true twice: queueing on Character
+  Select keeps the banks for the stage. Note: the confirm is the colour picker's A, not the list's. Not tried:
+  `cue_ja` with the Japanese voice setting; online (each machine plays its own confirm).

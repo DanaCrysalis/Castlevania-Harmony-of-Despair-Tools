@@ -42,9 +42,11 @@ Kinds (one run makes every output of the kind; an overlay or a feature's data fi
                          nothing; a cell another mod or the game took is refused (rom-icon with the canned params
                          rom_art/sotn_card_icon.json)
   rom-icon               {rom, sheet, icons}   the generic ROM icon kind (hodlib/item_icons.py, ROM_ART_RECIPES.md 9):
-                         16x16 item icons of the player's SotN disc (by relic, or by icon and palette number) into free
-                         cells of one base icon sheet, data/gimmick/icon/icon00_<sheet>.dds (the game's own, changed;
-                         composes like item-icon-art). Capability sotn-convert; reads DRA.BIN
+                         up to 8 icons into free cells of one base icon sheet, data/gimmick/icon/icon00_<sheet>.dds
+                         (the game's own, changed; composes like item-icon-art): SLUS_00067, the SotN disc's 16x16 item
+                         icons (by relic, or icon and palette number; sotn-convert, reads DRA.BIN); AAME, a Circle of
+                         the Moon OAM frame (cotm-convert, the whole ROM); PC98-RUSTY, a frame of Rusty's .TBL sheets,
+                         cropped and shrunk (pc98-convert, the files it names)
   ooe-refectio-art       {Refectio's frame layout: ooe_glyphs.REFECTIO_LAYOUT}   the Refectio glyph's art
                          (hodlib/ooe_glyphs.py): from the player's Order of Ecclesia (USA) ROM when its source is ready,
                          else Dana's generated art; new files data/opd/skill/rfx/p_rfx00.opd, f_rfx00[_k].csr, c_rfx00.col
@@ -125,7 +127,8 @@ of the mod's author it carries, here Dana's).
                          overlay): new files data/opd/skill/dbg/p_dbg00.opd, f_dbg00.csr, c_dbg00.col in the game's
                          effect sprite container (the player's data/opd/skill/rbc/ files). Capability "sprite-edit"
   item-icon-art          {"files": {"item_icon.png": files/...}, "sheet": "item" | "sub" | "armor" | "weapon",
-                         "cell": n}   (optionally a second drawing: files "item_icon2.png" and "cell2": m)
+                         "cell": n}   (up to 8 drawings: files "item_icon2.png" ... "item_icon8.png", in order, and
+                         their cells "cell2" ... "cell8", each a different cell)
                          a mod's own 16x16 drawing (item_icons.with_drawing) in a free cell of the game's
                          icon sheet data/gimmick/icon/icon00_<sheet>.dds (the game's own, changed: an overlay); the
                          item's row names the cell (a consumable's icon word). Run on a sheet that already has it, it
@@ -188,6 +191,9 @@ MENU, EQUIP_MENU = "data/menu/", "data/opd/menu/"
 ICONS = "data/gimmick/icon/"   # (the base item icon sheets: hodlib/item_icons.py)
 ITEM_DRAWING2 = "item_icon2.png"   # (a second drawing, its cell "cell2": two items' icons in one overlay of the sheet)
 ITEM_DRAWING = "item_icon.png"   # (item-icon-art's carried drawing; its sheets and their cells: item_icons.SHEETS)
+MAX_ITEM_DRAWINGS = 8   # (item_icon.png + cell, then item_icon<k>.png + cell<k> for k = 2 to 8, as rom-icon's 8 icons)
+ITEM_DRAWINGS = (ITEM_DRAWING,) + tuple("item_icon%d.png" % k for k in range(2, MAX_ITEM_DRAWINGS + 1))
+ITEM_CELLS = ("cell",) + tuple("cell%d" % k for k in range(2, MAX_ITEM_DRAWINGS + 1))
 ICON_SHEETS, ICON_CELLS = ("item", "sub", "armor", "weapon"), 128   # (item_icons.SHEETS; 16 x 8 cells a base sheet)
 SIMON_DATA = "dlc:15/data/"               # (Simon (8-bit)'s official DLC package, as hodmod.Stack reads it)
 CARRIED_RE = re.compile(r"files/[A-Za-z0-9_\-./]{1,200}\Z")
@@ -538,19 +544,19 @@ def parse(kind, p):
                 kind, ", ".join(keys)))
         return {k: p[k] for k in keys}
     if kind == "item-icon-art":   # (the drawing, and the sheet and free cell it goes in)
-        fl, sheet, cell = p.get("files"), p.get("sheet"), p.get("cell")
-        two = isinstance(fl, dict) and ITEM_DRAWING2 in fl   # (a second drawing, with its own cell2)
-        names = (ITEM_DRAWING, ITEM_DRAWING2) if two else (ITEM_DRAWING,)
-        if set(p) != {"files", "sheet", "cell"} | ({"cell2"} if two else set()) or not isinstance(fl, dict) or \
-                set(fl) != set(names) or sheet not in ICON_SHEETS or not _whole(cell, 0, ICON_CELLS - 1) or \
-                not all(isinstance(fl[n], str) and CARRIED_RE.match(fl[n]) and
-                        not any(x in ("", ".", "..") for x in fl[n].split("/")) for n in names) or \
-                (two and (not _whole(p["cell2"], 0, ICON_CELLS - 1) or p["cell2"] == cell)):
+        fl, sheet = p.get("files"), p.get("sheet")
+        n = len(fl) if isinstance(fl, dict) else 0   # (drawings 1 to n: item_icon.png, item_icon2.png, ... in order,
+        names, cells = ITEM_DRAWINGS[:n], ITEM_CELLS[:n]   # each with its own cell, cell2, ...)
+        if not 1 <= n <= MAX_ITEM_DRAWINGS or set(fl) != set(names) or set(p) != {"files", "sheet"} | set(cells) or \
+                sheet not in ICON_SHEETS or not all(_whole(p[c], 0, ICON_CELLS - 1) for c in cells) or \
+                len({p[c] for c in cells}) != n or \
+                not all(isinstance(fl[d], str) and CARRIED_RE.match(fl[d]) and
+                        not any(x in ("", ".", "..") for x in fl[d].split("/")) for d in names):
             raise RecipeError("item-icon-art: params are {files: {%s: the mod's file, files/...}, sheet: %s, cell: 0 "
-                              "to %d} (and for a second drawing: %s and a different cell2)" % (
-                                  ITEM_DRAWING, " | ".join(ICON_SHEETS), ICON_CELLS - 1, ITEM_DRAWING2))
-        return {"files": {n: fl[n] for n in names}, "sheet": sheet, "cell": cell,
-                **({"cell2": p["cell2"]} if two else {})}
+                              "to %d} (up to %d drawings: %s ... %s with cell2 ... cell%d, every cell different)" % (
+                                  ITEM_DRAWING, " | ".join(ICON_SHEETS), ICON_CELLS - 1, MAX_ITEM_DRAWINGS,
+                                  ITEM_DRAWING2, ITEM_DRAWINGS[-1], MAX_ITEM_DRAWINGS))
+        return {"files": {d: fl[d] for d in names}, "sheet": sheet, **{c: p[c] for c in cells}}
     if kind == "rom-sprite":   # (the generic ROM art kind: hodlib/romart.py checks and normalises its params)
         try:
             return _ra.parse(p)
@@ -941,7 +947,9 @@ def run(kind, p, disc, read, carried_files=None):
     mine = dict(carried_files or {})
     want = set(_gen(kind).carried(_generic(kind, p))) if kind in GENERIC_KINDS else \
         set(KINDS.get(kind, {}).get("carried", ()))
-    if set(mine) != want and not (kind == "item-icon-art" and set(mine) == {ITEM_DRAWING, ITEM_DRAWING2}):
+    if kind == "item-icon-art":   # (its drawings are its params' files: 1 to MAX_ITEM_DRAWINGS)
+        want = set(p.get("files") or ())
+    if set(mine) != want:
         raise RecipeError("%s: the mod's own files it reads are %s" % (kind, ", ".join(sorted(want)) or "none"))
     try:
         if kind == "rom-sprite":
@@ -1013,9 +1021,10 @@ def run(kind, p, disc, read, carried_files=None):
             from . import item_icons as ii
             name = "icon00_%s.dds" % p["sheet"]
             try:
-                sheet = ii.with_drawing(read(ICONS[5:] + name), p["cell"], mine[ITEM_DRAWING], p["sheet"])
-                if ITEM_DRAWING2 in mine:
-                    sheet = ii.with_drawing(sheet, p["cell2"], mine[ITEM_DRAWING2], p["sheet"])
+                sheet = read(ICONS[5:] + name)
+                for d, c in zip(ITEM_DRAWINGS, ITEM_CELLS):
+                    if d in mine:
+                        sheet = ii.with_drawing(sheet, p[c], mine[d], p["sheet"])
             except ii.IconError as e:
                 raise RecipeError("item-icon-art: %s" % e) from None
             return {name: sheet}

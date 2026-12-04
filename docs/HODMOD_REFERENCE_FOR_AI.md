@@ -140,8 +140,8 @@ the rules are `tools/hodlib/identity.py`).
   `armor`, `subweapon` or `consumable` may have `"shop": {"price": 1200, "unlock": "always"}`. `price` is the buy price
   in gold, 1 to 99,999,999 (the game buys it back for a quarter); `unlock` is `"always"` (default: listed from the start)
   or `"unlock"` (listed only once the game unlocks its extra shop stock). The shop lists the item on the tab of its kind
-  for every character its row's character mask allows (weapon +0x38, armor +0x14; consumables and subweapons have no
-  known mask): a sold weapon or armour whose mask is 0 is refused. **Without `shop` the item is not sold**, even when its
+  for every character its row's character mask allows (weapon +0x38, armor +0x14, subweapon +0x22; consumables have
+  no known mask): a sold weapon, armour or subweapon whose mask is 0 is refused. **Without `shop` the item is not sold**, even when its
   row was copied from a sold item. The loader writes the shop class and price itself: a `set` on the class (weapon
   +150, armor +78, subweapon +70, consumable +58, u16) is refused, and with `shop` also one on the price (+52, +70,
   +30, +48, u32). Souls, skills (glyph, spell, darkmagic, spirit, beast), martial arts and special items can't be sold.
@@ -157,13 +157,13 @@ the rules are `tools/hodlib/identity.py`).
   it moves, with a note); with nothing free up to N the mod can't be on and says why. There is no lowest index:
   the official ones are always taken.
 - **Who may use an item** (`docs/research/charhost/HOST_CARDS_RE.md` P1): an `item_slots` entry of a kind whose
-  character mask is known (weapon, armor, soul, darkmagic, spell, glyph, spirit, beast, martial) may have
+  character mask is known (weapon, armor, subweapon, soul, darkmagic, spell, glyph, spirit, beast, martial) may have
   `"characters": [{"character": "<uuid>"}, ...]`, 1 to 4 references: the mod's own characters, or another mod's with
   `"tested"` (the seat it was made with) and `"name"` (no `"as"`: it is always the seat's bit). At each start the loader
   ORs each one's bit (`1 << (seat - 1)`) into the row's mask, after the entry's `set`, so the item follows its
   characters to whatever seats they get (set the mask to 0 to leave it to them; a sold item may then have mask 0). A
   listed character without a seat that start keeps the mod off ("the character X has no seat on this start").
-  Refused for subweapon, consumable and special (mask unknown). A character's equipment screen also needs the def's
+  Refused for consumable and special (mask unknown). A character's equipment screen also needs the def's
   equipment-row mask (+0x2C) to show the item's row, e.g. a host def-clone's `"bits": [[0x2C, "u16", 0x3000, 0]]`
   for the RB and Enchanted rows of cards.
 
@@ -362,8 +362,8 @@ the feature's settings), `card-icon-art` (`{"files": {"card_slot_icon_source.png
 `cotm-nathan-bank`, `nathan-module`, `nathan-menu-art`, `cotm-worm-art`, `cotm-cerberus-art`, `cotm-bomber-art`,
 `cotm-voice-banks`, `cotm-enemy-modules`, `cotm-kit-modules`. **These named kinds only make the built-in ports' files.**
 For your own sprite art from the player's Order of Ecclesia or Circle of the Moon ROM, use the generic kind
-`rom-sprite` (7.4); for sound banks from those ROMs or the SotN disc, `rom-sound` (7.5); for SotN item icons, `rom-icon`
-(7.6); for a SotN weapon's sprite, `rom-weapon` (7.7). `sotn-familiar-art` with `{"behaviour": true}` makes `art.json` (a behaviour data file, by recipe) in place of
+`rom-sprite` (7.4); for sound banks from those ROMs or the SotN disc, `rom-sound` (7.5); for item icons from the SotN disc, the CotM ROM or
+Rusty's disk, `rom-icon` (7.6); for a SotN weapon's sprite, `rom-weapon` (7.7). `sotn-familiar-art` with `{"behaviour": true}` makes `art.json` (a behaviour data file, by recipe) in place of
 familiars.dat. For anything else (other games), make the art yourself and carry it in `files/`, or add it
 to a package from the player's dump (`add`, section 9). Several kinds are built-in only in practice: `card-icon-art`
 gives the `card-icon` feature's settings, the `ooe-*` kinds need their glyph feature, and `sotn-shield-spells` /
@@ -534,17 +534,33 @@ points yet (cut a looping sound) and no OoE SSEQ sequences (use streams and wave
 and Familiars banks are this kind's data (`tools/hodlib/rom_art/nathan_bank.json`, `cotm_voices.json`,
 `shield_rod_bank.json`, `familiar_bank.json`): copy their shape.
 
-### 7.6 Pull item icons from the SotN disc: `rom-icon`
+### 7.6 Pull item icons from a disc, ROM or disk image: `rom-icon`
 
 Spec: `docs/research/ROM_ART_RECIPES.md` section 9. `{"kind": "rom-icon", "output": "icon00_sub.dds", "params":
 {"rom": "SLUS_00067", "sheet": "sub", "icons": [{"cell": 81, "relic": 18}, {"cell": 90, "icon": 120, "palette": 5}]}}`:
-each icon (a relic's, by its relic number 0-29, or any of SotN's 16x16 item icons by icon 0-618 and palette 0-511
-numbers) goes into a free cell (0-127) of one base icon sheet (`item`, `sub`, `armor`, `weapon`). The output is the
+each icon goes into a free cell (0-127) of one base icon sheet (`item`, `sub`, `armor`, `weapon`). The output is the
 game's own `data/gimmick/icon/icon00_<sheet>.dds`, changed; claim it with an overlay (no `new`, `expect_sha256` of
 the game's sheet). It stacks like `item-icon-art`: a cell that already holds that exact icon is left alone, a taken
-cell is refused. Up to 8 icons. Capability `sotn-convert`; resources: a required `ps1-disc` source accepting volume
-id `SLUS_00067` that takes `DRA.BIN`. An item draws the cell its row's icon word names (souls: the sub sheet). The
-Familiars' card icon is this kind's data (`tools/hodlib/rom_art/sotn_card_icon.json`).
+cell is refused. Up to 8 icons. An item draws the cell its row's icon word names (souls: the sub sheet). What an icon
+names goes by `rom`:
+
+| `rom` | icon keys besides `cell` | capability; resources |
+| --- | --- | --- |
+| `SLUS_00067` (SotN USA disc) | `relic` (0-29: the icon and palette SotN draws that relic with), or `icon` (0-618) and `palette` (0-511): any of its 16x16 item icons | `sotn-convert`; a required `ps1-disc` source accepting volume id `SLUS_00067` that takes `DRA.BIN` |
+| `AAME` (Circle of the Moon USA ROM) | `parts`, `tiles`, `tiles_size`, `palette`, optional `tile_base` (0-1023), `lz77`: one OAM frame (the part records from `parts` to the first that ends a frame, at most 16) drawn from 4-bit tiles in the 16-colour palette; ROM offsets as numbers or `"0x..."`. At most 16x16, centred | `cotm-convert`; a `gba-rom` source accepting game code `AAME` that takes the whole ROM (`{"offset": 0, "size": 8388608}`), as `rom-sprite` |
+| `PC98-RUSTY` (Rusty's PC-98 disk) | `tbl` (a `.TBL`), `rgb` (a `.RGB`), `frame`, optional `dat` (default: the `.TBL`'s name as `.DAT`), `crop` `[x0, x1]` (the columns kept), `size` `[w, h]` (nearest-neighbour, as Pillow's, at most 16x16). Centred | `pc98-convert`; a `pc98-hdi` source accepting game code `PC98-RUSTY` that takes the files named |
+
+Nathan's card (all 20 DSS cards share it): `{"cell": 80, "parts": "0x454140", "tiles": "0x4548A4", "tiles_size":
+7104, "tile_base": 768, "palette": "0x453EC0"}`. Rusty's sub-weapon pickups: `PAGE2.TBL` frames 9 (Chappy), 8
+(Hourglass), 6 (Mind Slasher), 7 (Shadow Dance) with `"rgb": "BG1.RGB", "crop": [6, 26], "size": [16, 15]`. The
+Familiars' card icon is this kind's data (`tools/hodlib/rom_art/sotn_card_icon.json`). Each accept entry still pins the release by sha256 as section 8 says (a `pc98-hdi` one by its `files`, as
+`examples/script_features/pc98_rusty_art`); `tiles_size` is needed even with `lz77`.
+
+`item-icon-art` (a mod's own 16x16 PNGs) takes up to 8 drawings too: `files` `item_icon.png`, `item_icon2.png` ...
+`item_icon8.png` in order, with cells `cell`, `cell2` ... `cell8`, every cell different. One mod may have several
+overlays of `item-icon-art`, `rom-icon` or `sotn-card-icon` on the same sheet: each runs on the sheet as the one
+before it left it, so give each the `expect_sha256` of that sheet (`hodtools build-hashes` fills them). Any other
+resource recipe still makes a file only once per mod.
 
 ### 7.7 Port a SotN weapon's sprite: `rom-weapon`
 
@@ -656,10 +672,10 @@ at most 32 shot modules share the pool. A package that brings a shot module any 
 
 A new player character takes one of the game ids **12, 13, 14, 15** (16 is the base game's hidden Axe Armor). The Mod
 Loader hands them out at every start by character UUID, the same way on every PC with the same character mods on
-(`tools/hodlib/charseats.py`, `docs/research/CHARACTER_SLOTS_DESIGN.md` §3): pinned characters take their pin, the
-others in UUID order take their preferred `seat` when it is free, else the lowest free one. A mod is seated whole or
-not at all; one that doesn't fit is incompatible this start ("all character seats (13-15) are in use by ...: turn one
-off"), never dropped silently.
+(`tools/hodlib/charseats.py`, `docs/research/CHARACTER_SLOTS_DESIGN.md` §3): in UUID order each takes its preferred
+`seat` when it is free, else the lowest free one (no character is pinned after 0.7.1: the compiled Nathan's pin to 12
+was dropped, so four new characters fit). A mod is seated whole or not at all; one that doesn't fit is incompatible
+this start ("all character seats (12-15) are in use by ...: turn one off"), never dropped silently.
 
 | Key | Rule |
 | --- | --- |
@@ -667,11 +683,12 @@ off"), never dropped silently.
 | `uuid` | required: the character's identity (its own UUID, unique in the mod, not the mod's or a package's) |
 | `name` | display text, at most 80 characters |
 | `seat` | optional: the preferred id, 12-15 |
-| `pin` | built-in mods only, and only the pin `charseats.PINS` gives that UUID (Nathan: 12, for the next release only) |
+| `pin` | built-in mods only, and only the pin `charseats.PINS` gives that UUID (none after 0.7.1) |
 | `package` | required: the id of one of the mod's packages |
 | `def` | required: a `make` path of that package whose recipe is `def-clone` (the character's record); one character each |
 
-On an added mod, a `pin` or the UUID of a built-in character (Nathan's) makes the mod incompatible. Two mods with one
+On an added mod, a `pin` or the UUID of a built-in character (`charseats.BUILTIN`: the retired compiled Nathan's)
+makes the mod incompatible. Two mods with one
 character UUID: neither is on until one is off.
 
 **Host characters (markup characters, spec v0.23; `docs/research/CHARACTER_HOST_DESIGN.md` §6).** A new character a
@@ -779,7 +796,7 @@ Research: `docs/research/charhost/FUMA_TEMPLATE_RE.md`.
 `{"character": "<character uuid>", "as": "id" | "bit" | "index" | "base"}`: `id` the seat (12-15), `bit`
 `1 << (id - 1)` (equipment permission masks), `index` `id - 1` (save rows, menu art), `base` the seat's player-module
 image base, with `"plus": n` (0 to 0x1FFFFF, `base` only) for an offset inside the module. `name` is for messages. A
-reference to another mod's character gives `"tested"`: the seat it was made with (Nathan's: his pin). The mod's own
+reference to another mod's character gives `"tested"`: the seat it was made with. The mod's own
 characters' references are checked with the seats a start with only this mod gives them; each start's check uses that
 start's seats, and a reference to a character that has no seat this start (its mod off) makes the mod incompatible.
 
@@ -857,7 +874,7 @@ Needs `behaviour`; any mod may have it. Spec: `docs/research/behaviour_api/BEHAV
 | `rows` | optional: skill rows that work natively (`{"kind", "index", "default": "native"}` or `{"item": ..., "default"}`) or that the loader can't see. The loader finds the rest itself: the mod's `item_slots` items of a cast kind and the rows past the official ones of every item table its overlays and packages make; each is claimed `refuse` until a script claims it. ≤64 in all |
 | `items` | `{local name: item reference}`: data file `items` with this start's numbers |
 | `assets` | `{"sprites": [{"id", "path": "data/....opd", "names"}] (≤16), "sounds": [{"id", "bank": "data/sound/<n>.xsb", "wave"}] (≤4)}`: data file `assets` (id -> paths) |
-| `characters` | `{local name: character reference}` (2.3 / 9.1, without `as`): data file `characters` with this start's `id`, `bit`, `index`, `base` and `uuid`. With `"host": "<template>"` (≤4; the mod's own character, 9.1) it is a host character and takes `scripts` (1-16 of the block's script ids), `motions` (a data name), `states` (script-state ids, ≤ the template's 16 slots), `native_off` (the template's groups: `subweapon`, `weapon_y`, `whip`, `action_53`), `move` (`walk_speed`, `jump_velocity`, `gravity_scale` scales 0.25-3.0; `air_jumps_max` 0-3) and `voice_bank` (a sound id); these go in its data file entry too, and behaviour.txt gets `character <name> <seat> <template>` |
+| `characters` | `{local name: character reference}` (2.3 / 9.1, without `as`): data file `characters` with this start's `id`, `bit`, `index`, `base` and `uuid`. With `"host": "<template>"` (≤4; the mod's own character, 9.1) it is a host character and takes `scripts` (1-16 of the block's script ids), `motions` (a data name), `states` (script-state ids, ≤ the template's 16 slots), `native_off` (the template's groups: `subweapon`, `weapon_y`, `whip`, `action_53`), `move` (`walk_speed`, `jump_velocity`, `gravity_scale` scales 0.25-3.0; `air_jumps_max` 0-3) `voice_bank` (a sound id) and `select_voice` (`{"bank": a sound id, "cue": its cue, "cue_ja"?}`: played when the character is confirmed on Character Select, like the game's own select voices); these go in its data file entry too, and behaviour.txt gets `character <name> <seat> <template>` |
 | `enemies` | ≤16 `{"id", "slot" (or `"auto"` with `"module"`: a module of the mod's own `enemy_kit`, whose slot it takes; an explicit slot beside a `module` must equal the kit's), "think": "instead" \| "beside", "base": "bat" \| "legion", "options", "fields", "preload_shots": [{"category", "id"}]}`. `base` is a template of the enemy catalogue `tools/enemyhost/catalogue.json` (kind `enemy`). `fields` (spec v0.30 B): ≤32 field lines `"<moment>[:before\|:after] <name> <op> [<value>]"`, names from the catalogue's base `enemy` fields or the `base` template's (`layer[1..30].shown`, `floor_probe[2]`), ops `set` / `or` / `clear` / `copy <name> [k]`; checked as the proxy checks them. `options` keeps `own_shots_only` (needs a base) and `bank`; its old `poison_touch`, `floor_walker`, `no_collision_dying`, `no_corpses`, `hide_layers` become field lines (spec v0.30 F, before the enemy's own; this release only). A HoD proxy with `hodfields 1` gets `field` lines; an older one gets the old option lines, and a mod with its own `fields` stays off |
 | `shots` | `{"id", "slot", "think", "base": "legion_body"}`; with `enemies` ≤16 per mod, 48 in all, slots and ids unique |
 | `store_from`, `families` | other mods' stores to take over (≤4 UUIDs); the builds it runs on |

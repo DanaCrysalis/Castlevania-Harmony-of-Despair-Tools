@@ -263,7 +263,7 @@ def real(tmp, built=BUILT):
     check(all(it.get("characters") == [{"character": hu}] and [12, "u32", 0] in it["set"] for it in m["item_slots"]),
           "his 20 cards: the host Nathan named, mask set 0 (his seat's bit at each start, HOST_CARDS_RE P2)")
     from hodlib import charseats
-    for other, bits in ((False, 0x1000), (True, 0x2000)):   # (his seat 13, or 14 when another mod holds 13)
+    for other, bits in ((False, 0x1000), (True, 0x800)):   # (his seat 13, or 12 when another mod holds 13: pooled)
         seats = charseats.assign([(g.uuid, "nathan", m["characters"])] + ([(
             "00000000-0000-4000-8000-0000000000c0", "other", [{"uuid": "00000000-0000-4000-8000-0000000000c1",
                                                               "name": "Other", "seat": 13, "pin": None}])]
@@ -273,7 +273,7 @@ def real(tmp, built=BUILT):
         sl.owner = {it["uuid"]: g.uuid for it in m["item_slots"]}
         itemslots.seat_bits(sl, seats, {g.uuid: m["characters"]})
         check(not sl.errors and len(sl.bits) == 20 and set(sl.bits.values()) == {bits},
-              "a start with him on %d: every card's mask 0x%X" % (14 if other else 13, bits))
+              "a start with him on %d: every card's mask 0x%X" % (12 if other else 13, bits))
     check(len(m["packages"]) == 1, "one package (the compiled Nathan's is gone)")
     spec = m["packages"][0]
     check(spec["id"] == make_hodmods.NATHAN_HOST_PKG and spec["player_module"] is None and

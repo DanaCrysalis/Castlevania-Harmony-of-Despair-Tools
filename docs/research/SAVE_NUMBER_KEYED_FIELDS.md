@@ -88,8 +88,8 @@ Old id `o`, new id `n`, both `type base + index`:
      for Shanoa but "subweapon i" for Jonathan. Moving one kind's slot must touch only the rows of characters who
      use that kind.
    - The item row's character mask (bit `1 << (id−1)`) says who can use it. Glyph/spirit/beast rows have it at
-     +0x2E. **The subweapon row's mask offset isn't known** (ITEM_SLOTS_SPEC §3 "?"): look it up before C2 handles
-     subweapon moves, or move subweapon mastery only for the characters whose equipped slots hold a subweapon.
+     +0x2E; the subweapon row's at +0x22 (found 2026-12-04, ITEM_SLOTS_SPEC §3: the game's check 823C98B0 reads
+     the record's +30), so C2 can move subweapon mastery by the row's mask too.
    - The real save has no mastery, so this rule is code-read only.
 4. **Equipment-slot quantity (0x32B8)** and **menu positions (0x2538)** hold counts and list positions, not ids:
    leave them.
@@ -170,7 +170,6 @@ The **last-chapter byte (0x36FC)** is rewritten if it equals `a`.
   None of them is used as an index into item, character or chapter data in the functions read (824244F0 copies them
   into an options page). They're settings either way, so nothing for the remap.
 - Counters C and D (0x24B8, 0x24F8): what they count. They're per character either way.
-- The subweapon mask offset (§3.1 item 3).
 - Who set 0x2628 for id 16 in the real save.
 - The real save has no mastery, no music keys and no hard-mode records, so those rules come from code only. A C2
   game test (the design's "a game test with the user's OK") should cover:

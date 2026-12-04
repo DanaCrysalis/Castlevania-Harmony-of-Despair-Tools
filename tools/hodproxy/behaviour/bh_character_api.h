@@ -202,6 +202,45 @@ static bool char_held_parse(const DataSet* ds, uint32_t hd, HostChar& c, const c
   return true;
 }
 
+// The entry's "select_voice" {"bank": an id of the mod's "assets" sounds, "cue", optional "cue_ja"} (the Mod Loader
+// writes it from the host entry, hodlib/behaviourmod.py): the bank joins the sound banks (bh_sound.h, queued with
+// every stage and on Character Select; not one of the mod's 4 hod.sound_bank calls) and the cues go to
+// c.select_voice. false and *why: a shape the Mod Loader never writes, or a bank refused (16 in all)
+static bool char_select_voice(Mod& m, HostChar& c, uint32_t sv, char* why, size_t whyn) {
+  const DataSet* ds = m.data;
+  const char *s = nullptr, *xs = nullptr, *xw = nullptr;
+  uint32_t n = 0, xn = 0, wn = 0;
+  uint32_t bk = dn_type(ds->nodes[sv]) == DT_OBJ ? ds_obj_get(ds, sv, "bank", 4) : kNoNode;
+  uint32_t assets = ds_root_of(ds, "assets");
+  uint32_t sounds = assets != kNoNode && dn_type(ds->nodes[assets]) == DT_OBJ ? ds_obj_get(ds, assets, "sounds", 6) : kNoNode;
+  uint32_t a = bk != kNoNode && ds_string_of(ds, bk, &s, &n) && sounds != kNoNode && dn_type(ds->nodes[sounds]) == DT_OBJ
+                 ? ds_obj_get(ds, sounds, s, n) : kNoNode;
+  if (a == kNoNode || dn_type(ds->nodes[a]) != DT_OBJ || !ds_string_of(ds, ds_obj_get(ds, a, "xsb", 3), &xs, &xn) ||
+      !ds_string_of(ds, ds_obj_get(ds, a, "xwb", 3), &xw, &wn)) {
+    snprintf(why, whyn, "character %s: \"select_voice\" must name one of the mod's sound banks (assets.sounds)", c.name);
+    return false;
+  }
+  static const char* const kKeys[2] = {"cue", "cue_ja"};
+  for (int k = 0; k < 2; k++) {
+    uint32_t x = ds_obj_get(ds, sv, kKeys[k], strlen(kKeys[k]));
+    c.select_voice[k][0] = 0;
+    if (x == kNoNode && k) continue;
+    if (x == kNoNode || !ds_string_of(ds, x, &s, &n) || !sound_name_ok(s, n, kCueMax)) {
+      snprintf(why, whyn, "character %s: select_voice.%s must be a cue name ([A-Za-z0-9_], 1-63 characters)", c.name,
+               kKeys[k]);
+      return false;
+    }
+    memcpy(c.select_voice[k], s, n);
+    c.select_voice[k][n] = 0;
+  }
+  const char* refused = nullptr;
+  if (!sound_bank_add(m, xs, xn, xw, wn, &refused, false)) {
+    snprintf(why, whyn, "character %s: select_voice's bank: %s", c.name, refused);
+    return false;
+  }
+  return true;
+}
+
 // The `characters` data entry of each host character (after the data is parsed, before any script): false and *why on
 // a shape the Mod Loader never writes (the load is refused)
 static bool char_config(Mod& m, char* why, size_t whyn) {
@@ -210,6 +249,7 @@ static bool char_config(Mod& m, char* why, size_t whyn) {
   for (int i = 0; i < m.nchars; i++) {
     HostChar& c = m.chars[i];
     const charhost::Template& t = *char_template(c);
+    c.select_voice[0][0] = c.select_voice[1][0] = 0;
     uint32_t e = root != kNoNode && dn_type(ds->nodes[root]) == DT_OBJ ? ds_obj_get(ds, root, c.name, strlen(c.name)) : kNoNode;
     const char *cmd_file = nullptr, *mo_file = nullptr;
     char cmd_name[41] = {}, mo_name[41] = {};
@@ -291,6 +331,8 @@ static bool char_config(Mod& m, char* why, size_t whyn) {
         memcpy(mo_name, s, n);
         mo_file = mo_name;
       }
+      uint32_t sv = ds_obj_get(ds, e, "select_voice", 12);
+      if (sv != kNoNode && dn_type(ds->nodes[sv]) != DT_NULL && !char_select_voice(m, c, sv, why, whyn)) return false;
     }
     // (as "commands": a mod with one host character and a data file "motions", before the Mod Loader writes the key)
     if (!mo_file && m.nchars == 1 && ds_root_of(ds, "motions") != kNoNode) mo_file = "motions";

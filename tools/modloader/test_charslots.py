@@ -134,8 +134,11 @@ def test_block():
            "a character with its package's uuid", "")
     raises(lambda: patch(manifest("hero", [char(U(1), pin=12)])), "a pin that isn't charseats'", "pin")
     raises(lambda: patch(manifest("hero", [char(U(1), seat=16)])), "seat 16 (Axe Armor's)", "16 is Axe Armor's")
-    n = patch(manifest("nat", [char(charseats.NATHAN, "Nathan Graves", pin=12)]))
-    check(n.m["characters"][0]["pin"] == 12, "Nathan's uuid with his pin parses (the scan decides who may)")
+    raises(lambda: patch(manifest("nat", [char(charseats.NATHAN, "Nathan Graves", pin=12)])),
+           "the compiled Nathan's old pin (dropped after 0.7.1)", "pin")
+    n = patch(manifest("nat", [char(charseats.NATHAN, "Nathan Graves", seat=12)]))
+    check(n.m["characters"][0]["seat"] == 12 and n.m["characters"][0]["pin"] is None,
+          "the retired Nathan's uuid parses, no pin (the scan decides who may carry it)")
     raises(lambda: patch(manifest("hero", [])), "an empty block", "a list of characters")
 
 
@@ -151,10 +154,13 @@ def fan(ref, builds=None):
 
 def test_refs():
     print("-- character references, checked with the seats the mod was made with")
-    p = patch(fan({"character": charseats.NATHAN, "name": "Nathan"}))
+    raises(lambda: patch(fan({"character": charseats.NATHAN, "name": "Nathan"})),
+           "a reference to the compiled Nathan without tested (no pin after 0.7.1)", "tested")
+    p = patch(fan({"character": charseats.NATHAN, "name": "Nathan", "tested": 12}))
     f = p.m["features"][0]
     check(f["settings"] == {"character": 12} and f["raw_settings"] == {"character": {
-        "character": charseats.NATHAN, "name": "Nathan"}}, "a reference to Nathan: his pin (12), the raw kept (%s)" % f)
+        "character": charseats.NATHAN, "name": "Nathan", "tested": 12}},
+          "a reference to Nathan: tested 12, the raw kept (%s)" % f)
     check(patch(fan({"character": U(9), "tested": 14})).m["features"][0]["settings"] == {"character": 14},
           "another mod's character: the seat it was made with (tested)")
     raises(lambda: patch(fan({"character": U(9)})), "another mod's character without tested", "tested")
@@ -178,12 +184,12 @@ def test_check():
           "no seats (a mod that is off): the tested seat (%s)" % r["reason"])
     seats = charseats.assign([(U(0x4000), "Other", [{"uuid": U(9), "name": "Nine", "seat": None, "pin": None}])])
     r = hodmod.check(p, EXE, None, None, caps, seats=seats)
-    check(r["status"] != "incompatible" and r["plan"]["settings"]["card-icon"] == {"character": 13},
-          "this start's seat (13, the lowest free) in its setting (%s)" % r["reason"])
+    check(r["status"] != "incompatible" and r["plan"]["settings"]["card-icon"] == {"character": 12},
+          "this start's seat (12, the lowest free) in its setting (%s)" % r["reason"])
     r = hodmod.check(p, EXE, None, None, caps, seats=charseats.Seats())
     check(r["status"] == "incompatible" and "has no seat on this start" in r["reason"],
           "the character's mod off: incompatible (%s)" % r["reason"])
-    n = patch(fan({"character": charseats.NATHAN, "as": "index"}, builds))
+    n = patch(fan({"character": charseats.NATHAN, "as": "index", "tested": 12}, builds))
     r = hodmod.check(n, EXE, None, None, caps, seats=charseats.Seats())
     check(r["status"] == "incompatible" and "has no seat on this start" in r["reason"],
           "Nathan off: a mod naming him can't be on (%s)" % r["reason"])
@@ -213,6 +219,7 @@ def fake_check(p, exe, gd=None, chosen=None, allowed=None, packages=None, stack=
 
 
 CALLS = {}
+HN = "a7d99a26-f2e1-4c2b-b4da-0ab2b0cb0676"   # (the host Nathan: nathan.hodmod's character, preferred seat 13)
 
 
 def test_scan():
@@ -231,7 +238,7 @@ def test_scan():
         def put(folder, m):   # (an added mod's characters run on a host: spec v0.23 B)
             mm, files = hosted(m) if folder == user else (m, {})
             open(os.path.join(folder, m["id"] + ".hodmod"), "wb").write(hodmod.build_patch(mm, files))
-        put(builtin, manifest("nathan", [char(charseats.NATHAN, "Nathan Graves", pin=12)], mod_uuid=nat))
+        put(builtin, manifest("nathan", [char(HN, "Nathan Graves", seat=13)], mod_uuid=nat))   # (as nathan.hodmod)
         put(user, manifest("alpha", [char(U(1), "Al")]))
         put(user, manifest("beta", [char(U(2), "Bea", seat=13)]))
         put(user, manifest("gamma", [char(U(3), "Gam"), char(U(4), "Gil", **{"def": "data/player/player_test14.def"})],
@@ -246,60 +253,57 @@ def test_scan():
         mods, stack = m.scan(cfg)
         by = {x["id"]: x for x in mods}
         st = {k: by[k]["status"] for k in by}
-        check(st == {"nathan": "compatible", "alpha": "compatible", "beta": "compatible", "gamma": "incompatible",
-                     "fan": "incompatible"}, "Nathan 12, Al and Bea seated; Gam and Gil need two of one seat left (%s)" %
-              {k: by[k]["reason"] for k in by})
-        check("all character seats (13-15) are in use by" in by["gamma"]["reason"],
-              "gamma: no seat left, the holders named (%s)" % by["gamma"]["reason"])
-        check("has no seat on this start" in by["fan"]["reason"], "fan, naming Gam: not on (%s)" % by["fan"]["reason"])
-        check(stack.seats.numbers() == {charseats.NATHAN: 12, U(1): 13, U(2): 14},
-              "Al (first by uuid) the lowest free 13, Bea 14 (%s)" % stack.seats.numbers())
-        check("preferred seat 13 is held by Al" in by["beta"]["reason"], "beta's note: its preferred seat (%s)" %
-              by["beta"]["reason"])
-        check(any("Bea (id 14 on this start)" in x for x in by["beta"]["changes"]), "beta's details: its id (%s)" %
+        check(st == {"nathan": "incompatible", "alpha": "compatible", "beta": "compatible", "gamma": "compatible",
+                     "fan": "compatible"}, "four seats: Al, Bea, Gam and Gil seated; Nathan (last by uuid) left out "
+              "(%s)" % {k: by[k]["reason"] for k in by})
+        check("all character seats (12-15) are in use by Al, Bea, Gam, Gil" in by["nathan"]["reason"],
+              "nathan: no seat left, the holders named (%s)" % by["nathan"]["reason"])
+        check(stack.seats.numbers() == {U(1): 12, U(2): 13, U(3): 14, U(4): 15},
+              "Al (first by uuid) the lowest free 12, Bea her preferred 13, Gam 14, Gil 15 (%s)" % stack.seats.numbers())
+        check("preferred" not in by["beta"]["reason"], "beta got her preferred seat: no note (%s)" % by["beta"]["reason"])
+        check(any("Bea (id 13 on this start)" in x for x in by["beta"]["changes"]), "beta's details: its id (%s)" %
               by["beta"]["changes"])
         check(not os.path.exists(m.identity_path) or "numbers" not in json.load(open(m.identity_path)) or
               charseats.KIND not in json.load(open(m.identity_path))["numbers"], "a scan writes no seats")
         m.save_seats(stack)
         cat = json.load(open(m.identity_path))
-        check(cat["numbers"][charseats.KIND] == {charseats.NATHAN: 12, U(1): 13, U(2): 14},
+        check(cat["numbers"][charseats.KIND] == {U(1): 12, U(2): 13, U(3): 14, U(4): 15},
               "the start writes numbers.character (%s)" % cat["numbers"])
         check(identity.Catalog.load(m.identity_path).kind(U(3)) == charseats.KIND,
               "the catalog knows each mod's characters (the scan remembers them)")
 
-        # alpha fails its own check: the scan runs again without it, and gamma fits
+        # alpha fails its own check: the scan runs again without it, and Nathan fits
         put(user, manifest("alpha", [char(U(1), "Al")], title="Broken Alpha"))
         CALLS.clear()
         mods, stack = m.scan(cfg)
         by = {x["id"]: x for x in mods}
         check(by["alpha"]["status"] == "incompatible" and by["gamma"]["status"] == "compatible" and
-              by["fan"]["status"] == "compatible" and by["beta"]["status"] == "compatible",
-              "alpha broken: again without it, gamma and fan on (%s)" % {k: by[k]["reason"] for k in by})
-        check(stack.seats.numbers() == {charseats.NATHAN: 12, U(2): 13, U(3): 14, U(4): 15},
-              "Bea her preferred 13, Gam 14, Gil 15 (%s)" % stack.seats.numbers())
+              by["fan"]["status"] == "compatible" and by["beta"]["status"] == "compatible" and
+              by["nathan"]["status"] == "compatible",
+              "alpha broken: again without it, Nathan on (%s)" % {k: by[k]["reason"] for k in by})
+        check(stack.seats.numbers() == {U(3): 12, U(2): 13, U(4): 14, HN: 15},
+              "Gam 12, Bea her preferred 13, Gil 14, Nathan 15 (his preferred 13 held) (%s)" % stack.seats.numbers())
         check(by["alpha"]["reason"] == "broken on purpose" and len(CALLS["alpha"]) == 2 and CALLS["alpha"][1] is None,
               "alpha keeps its own reason, checked without seats in the second pass")
-        check("preferred" not in by["beta"]["reason"], "beta got her preferred seat: no note")
+        check("preferred seat 13 is held by Bea" in by["nathan"]["reason"], "Nathan's note: his preferred seat (%s)" %
+              by["nathan"]["reason"])
 
-        # an added mod with Nathan's uuid, or a pin: not on, and Nathan keeps 12
+        # an added mod with the compiled Nathan's (built-in) uuid: not on, and nothing else changes
         put(user, manifest("copy", [char(charseats.NATHAN, "Not Nathan")]))
-        put(user, manifest("pinned", [char(charseats.NATHAN, "Pinny", pin=12)]))
-        on.update(copy={"enabled": True, "order": 9}, pinned={"enabled": True, "order": 10})
+        on.update(copy={"enabled": True, "order": 9})
         mods, stack = m.scan(cfg)
         by = {x["id"]: x for x in mods}
         check(by["copy"]["status"] == "incompatible" and "only the mods that come with the tools" in by["copy"]["reason"]
-              and by["nathan"]["status"] == "compatible" and stack.seats.at.get(charseats.NATHAN) == 12,
-              "a copy of Nathan's uuid on an added mod: refused, Nathan on (%s)" % by["copy"]["reason"])
-        check(by["pinned"]["status"] == "incompatible" and "pin" in by["pinned"]["reason"],
-              "a pin on an added mod: refused (%s)" % by["pinned"]["reason"])
+              and by["nathan"]["status"] == "compatible" and charseats.NATHAN not in stack.seats.at,
+              "a copy of the compiled Nathan's uuid on an added mod: refused, Nathan on (%s)" % by["copy"]["reason"])
 
-        # Nathan off: his seat stays his, the others keep theirs; a mod naming him can't be on
-        on["nathan"]["enabled"] = on["copy"]["enabled"] = on["pinned"]["enabled"] = False
-        put(builtin, fan({"character": charseats.NATHAN}))
+        # Nathan off: no seat is held for anyone (no pins); a mod naming the compiled Nathan can't be on
+        on["nathan"]["enabled"] = on["copy"]["enabled"] = False
+        put(builtin, fan({"character": charseats.NATHAN, "tested": 12}))
         mods, stack = m.scan(cfg)
         by = {x["id"]: x for x in mods}
-        check(12 not in stack.seats.numbers().values() and by["fan"]["status"] == "incompatible",
-              "Nathan off: 12 is held for him, fan (naming him) not on (%s)" % by["fan"]["reason"])
+        check(stack.seats.numbers() == {U(3): 12, U(2): 13, U(4): 14} and by["fan"]["status"] == "incompatible",
+              "Nathan off: 12 is in use (Gam), fan (naming the compiled Nathan) not on (%s)" % by["fan"]["reason"])
 
         # Nathan seated, then not on for a later step's reason (his files from your own games not taken): the scan runs
         # again without him, and that reason, not "no seat in an earlier pass", is the one shown
@@ -318,7 +322,7 @@ def test_scan():
         mods, stack = m.scan(cfg)
         by = {x["id"]: x for x in mods}
         check(by["nathan"]["status"] == "needs-files" and "CotM ROM" in by["nathan"]["reason"] and
-              len(CALLS["nathan"]) == 2 and charseats.NATHAN not in stack.seats.at,
+              len(CALLS["nathan"]) == 2 and HN not in stack.seats.at,
               "Nathan needs his files: his own reason after the second pass, no seat kept (%s)" % by["nathan"]["reason"])
     finally:
         hodmods.hodmod.check, hodmods.playerhost.status = real, real_ph

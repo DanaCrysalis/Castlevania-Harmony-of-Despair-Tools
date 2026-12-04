@@ -68,6 +68,8 @@ ART_GAME_RE = re.compile(r"^([pc]_[a-z]{2,3}[0-9a-f]{2}\.(opd|col)|f_[a-z]{2,3}[
 IMM16_OPS = {10: "cmplwi", 11: "cmpwi", 14: "li/addi"}   # (imm16 patches: D-form words whose low half is the value)
 IMM16_VALUES = ("seat", "package_weapon_index")   # (an imm16 patch's value: the seat, or the host character's own
 #                                                 weapon row index, read from its installed package at each build)
+WEAPON_ART_VALUE = "package_weapon_art"   # (a weapon_art patch's value: the sprite id of the host's own weapon art in its
+#                                          installed package, playerhost.host_values; None keeps the stock path)
 WORD_NO_OPS = {16: "bc", 18: "b", 19: "bclr/bcctr"}   # (a word patch never writes or replaces a branch: the recompiler
 #                                                      splits the code at branch targets, so it stays one instruction
 #                                                      for another with the same control flow)
@@ -553,13 +555,17 @@ def validate(t):
             spans.append((num(m["vtable_rva"]) + 4 * p["entry"], 4, False))
         if kind in ("imm16", "word") and isinstance(p.get("rvas"), list):
             spans += [(num(r), 4, True) for r in p["rvas"]]
+        if kind == "weapon_art":
+            spans.append((r0, num(p.get("room")) or 1, False))
+            if isinstance(p.get("drive"), dict):
+                spans.append((num(p["drive"].get("rva")), 4, True))
         for r, size, want_code in spans:
             if r is None:
                 continue
             for a, b, n, _imm in pspans:
                 if r < b and a < r + size:
                     v.err(w, "overlaps patch %s" % n)
-            pspans.append((r, r + size, p.get("name"), kind in ("imm16", "word")))
+            pspans.append((r, r + size, p.get("name"), kind in ("imm16", "word") or (kind == "weapon_art" and want_code)))
             in_code = bool(code) and r < code[1] and code[0] < r + size
             if want_code != in_code and code:
                 v.err(w + " rva", "0x%X: an id function, stub, imm16 or word patch lies in the code, a string or vtable word "
@@ -710,11 +716,59 @@ def validate(t):
                     v.err(w + " new", "the same as stock")
                 if not isinstance(p["used_by"], str) or not p["used_by"]:
                     v.err(w + " used_by", "what runs the instruction")
+        elif kind == "weapon_art":
+            # (a module's own weapon-art path, Julius's entry 152 with r5 != 0: the exe loads it once per player for its
+            # whip components (chain links, Magnes swing) from the base data, since the module stores *r4 = 0. A host
+            # whose package carries its own weapon art gets that file's path, and the drive word stores 1 instead, so
+            # the exe puts the package's device in front, as for the body sprite. The value is the package's sprite id
+            # (WEAPON_ART_VALUE, playerhost.host_values); unknown, both keep their stock bytes)
+            if v.keys(w, p, ("name", "kind", "rva", "stock", "room", "value", "drive", "needs", "used_by", "tag"),
+                      ("note", "check")):
+                rva, room = num(p["rva"]), num(p["room"])
+                in_image(w + " rva", rva, room or 1)
+                if not isinstance(p["stock"], str) or not isinstance(p["value"], str) or room is None:
+                    v.err(w, "stock and value strings and a room")
+                else:
+                    if len(p["stock"]) + 1 > room:
+                        v.err(w, "the stock string and its NUL don't fit the room")
+                    if p["value"].count("{sprite}") != 1 or "{seat}" in p["value"]:
+                        v.err(w + " value", "a path with one {sprite} (the sprite id, 2 hex digits)")
+                    else:
+                        val = weapon_art_path(p, 0xAB)
+                        if len(val) + 1 > room or not val.startswith("data/") or \
+                                not all(32 < ord(c) < 127 for c in val):
+                            v.err(w + " value", "a data/... path of printable ASCII that fits the room with its NUL")
+                d = p["drive"]
+                if v.keys(w + " drive", d, ("rva", "stock", "new")):   # (the instruction that stores the drive byte)
+                    if num(d["rva"]) is None or num(d["rva"]) % 4:
+                        v.err(w + " drive rva", "a word-aligned instruction rva")
+                    else:
+                        in_image(w + " drive rva", num(d["rva"]), 4)
+                    for k in ("stock", "new"):
+                        x = d[k]
+                        if not isinstance(x, str) or not re.match(r"^[0-9a-f]{8}\Z", x):
+                            v.err(w + " drive " + k, "the instruction word as 8 hex digits")
+                        elif int(x, 16) >> 26 in WORD_NO_OPS:
+                            v.err(w + " drive " + k, "a branch is never replaced or written")
+                    if d["stock"] == d["new"]:
+                        v.err(w + " drive new", "the same as stock")
+                nd = p["needs"]
+                if not isinstance(nd, dict) or set(nd) != {"anims", "frames"}:
+                    v.err(w + " needs", "{anims, frames}: the least the package's .opd must have (what the exe's "
+                                        "components draw from the stock art)")
+                else:
+                    v.int_in(w + " needs anims", nd["anims"], 1, 255)
+                    v.int_in(w + " needs frames", nd["frames"], 1, 4096)
+                if not isinstance(p["used_by"], str) or not p["used_by"]:
+                    v.err(w + " used_by", "what reads the path")
         else:
-            v.err(w, "kind id_function, id_stub, string, string_prefix, vtable_word, imm16 or word")
+            v.err(w, "kind id_function, id_stub, string, string_prefix, vtable_word, imm16, word or weapon_art")
     if sum(1 for p in (t["patches"] if isinstance(t["patches"], list) else [])
            if isinstance(p, dict) and p.get("kind") in ("id_function", "id_stub")) != 1:
         v.err("patches", "exactly one id_function or id_stub (the seat's id)")
+    if sum(1 for p in (t["patches"] if isinstance(t["patches"], list) else [])
+           if isinstance(p, dict) and p.get("kind") == "weapon_art") > 1:
+        v.err("patches", "at most one weapon_art (one value per build)")
 
     # hooks (catalogue entries)
     hook_names = set()
@@ -921,8 +975,20 @@ def seat_base(seat):
 def host_values(t):
     """The per-build values the template's imm16 patches need besides the seat (IMM16_VALUES), sorted: Shanoa's
     "package_weapon_index". The host build takes them from the character's installed package (playerhost) and they go
-    into its cache key (build.host_key)."""
-    return sorted({p["value"] for p in t["patches"] if p["kind"] == "imm16" and p["value"] != "seat"})
+    into its cache key (build.host_key). A weapon_art patch needs WEAPON_ART_VALUE (Julius's whip art)."""
+    return sorted({p["value"] for p in t["patches"] if p["kind"] == "imm16" and p["value"] != "seat"} |
+                  ({WEAPON_ART_VALUE} if weapon_art_patch(t) else set()))
+
+
+def weapon_art_patch(t):
+    """The template's weapon_art patch (at most one), or None."""
+    ps = [p for p in t["patches"] if p["kind"] == "weapon_art"]
+    return ps[0] if ps else None
+
+
+def weapon_art_path(p, sprite):
+    """A weapon_art patch's path for sprite id `sprite` (0-0xFE): its value with {sprite} as 2 hex digits."""
+    return p["value"].replace("{sprite}", "%02x" % sprite)
 
 
 def _imm16(p, v):
@@ -959,6 +1025,19 @@ def seat_patches(t, seat, image_base=None, values=None):
             for r in p["rvas"]:
                 out.append({"name": "%s_0x%X" % (p["name"], num(r)), "rva": num(r), "stock": bytes.fromhex(p["stock"]),
                             "new": bytes.fromhex(p["new"])})
+            continue
+        if p["kind"] == "weapon_art":
+            v = (values or {}).get(WEAPON_ART_VALUE)
+            if v is None:   # (no own art in the package: the stock path and drive byte, the template character's art)
+                continue
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 0xFE:
+                raise TemplateError("patch %s: %r is not a sprite id (0-0xFE)" % (p["name"], v))
+            room = num(p["room"])
+            d = p["drive"]
+            out.append({"name": p["name"], "rva": rva, "stock": p["stock"].encode("ascii").ljust(room, b"\0"),
+                        "new": weapon_art_path(p, v).encode("ascii").ljust(room, b"\0")})
+            out.append({"name": "%s_drive" % p["name"], "rva": num(d["rva"]), "stock": bytes.fromhex(d["stock"]),
+                        "new": bytes.fromhex(d["new"])})
             continue
         if p["kind"] == "id_function":
             out.append({"name": p["name"], "rva": rva, "stock": bytes.fromhex(p["stock"]),
@@ -1066,6 +1145,8 @@ def check_image(t, image, image_base=None, seat=None, values=None):
     fimage = image
     imm = [(num(r), bytes.fromhex(p["stock"])) for p in t["patches"] if p["kind"] in ("imm16", "word")
            for r in p["rvas"]]
+    imm += [(num(p["drive"]["rva"]), bytes.fromhex(p["drive"]["stock"])) for p in t["patches"]
+            if p["kind"] == "weapon_art"]
     if imm:   # (an imm16 or word patch changes only the words the template names: the functions around them are as
         #       stock)
         fimage = bytearray(image)
@@ -1100,6 +1181,12 @@ def check_image(t, image, image_base=None, seat=None, values=None):
     if not seat:
         for p in seat_patches(t, SEATS[0], base):
             if image[p["rva"]:p["rva"] + len(p["stock"])] != p["stock"]:
+                errs.append("patch %s: the stock bytes differ" % p["name"])
+    for p in t["patches"]:   # (a weapon_art patch without its value keeps the stock path and drive byte, seat or not)
+        if p["kind"] == "weapon_art" and (not seat or (values or {}).get(WEAPON_ART_VALUE) is None):
+            st = p["stock"].encode("ascii").ljust(num(p["room"]), b"\0")
+            r, d = num(p["rva"]), num(p["drive"]["rva"])
+            if image[r:r + len(st)] != st or image[d:d + 4] != bytes.fromhex(p["drive"]["stock"]):
                 errs.append("patch %s: the stock bytes differ" % p["name"])
     for p in t["patches"]:
         if p["kind"] == "vtable_word":   # (both targets keep their constant answer, stock or patched)

@@ -30,6 +30,8 @@
 //     loops, false 0: it plays once and the game's motion end follows; a remap without it keeps its word 1).
 //   - hod.mute_native_voice(p, on): the seat clone's voice cue word (the template's voice_cue slot) points at the
 //     template's "silent" answer while on (every copy of the character; back to stock once the mod falls).
+//   - select_voice (the entry's {"bank", "cue", "cue_ja"}, char_select_voice): the cue plays when the seat is confirmed
+//     on Character Select, as the game's own voice for characters 1-9 (features.h behaviour_select_voice, 823DC320).
 //   - hod.facing(p, dir) (owner): ctrl+592 (both templates' ctrl entry 15 writes it); hod.is_replay(): true inside a
 //     display handler; p.atk (bh_game_api.h): the game's attack value of the weapon in equipment slot 0.
 // Not in this build (spec v0.23, owed): hurt_react (refused: host:simon's TryHurt compiles its kind table into a
@@ -67,6 +69,16 @@ static bool char_seat_off(int seat) {
   if (!c) return true;
   if (m->mod.off.load()) char_fallen_note(m->mod);
   return c->fallen.load();
+}
+
+// The seat's select voice (features.h behaviour_select_voice): its cue for the game's language (1 Japanese: cue_ja when
+// the entry has one) into out (64 bytes); false: no host character's, none named, or its mod is off
+static bool char_select_voice_cue(int seat, int lang, char* out) {
+  HostChar* c = char_of_seat(seat);
+  if (!c || char_seat_off(seat) || !c->select_voice[0][0]) return false;
+  const char* cue = lang == 1 && c->select_voice[1][0] ? c->select_voice[1] : c->select_voice[0];
+  memcpy(out, cue, strlen(cue) + 1);
+  return true;
 }
 
 // The native_off groups off now (bit per template group; 0 once fallen), the command answer (false: the native one)

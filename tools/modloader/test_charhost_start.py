@@ -237,8 +237,8 @@ def test_details():
           "the fallback lines: the first per mod, with its reason (%s)" % fb)
 
 
-def test_scan_seat14():
-    print("-- the scan: two host characters preferring 13, one forced onto 14 and re-seated")
+def test_scan_seat12():
+    print("-- the scan: two host characters preferring 13, one forced onto 12 (the lowest free: seat 12 pooled after 0.7.1) and re-seated")
     import shutil
     import tempfile
     from hodlib import hodmod
@@ -270,19 +270,19 @@ def test_scan_seat14():
         hodmods.Mods.redirects_ready = classmethod(lambda cls: True)
         mods, stack = m.scan({"exe": os.path.join(tmp, "no.exe")})
         by = {x["id"]: x for x in mods}
-        check(stack.seats.at.get(U(1)) == 13 and stack.seats.at.get(U(4)) == 14,
-              "ninja keeps 13, later gets 14 (%s)" % stack.seats.at)
+        check(stack.seats.at.get(U(1)) == 13 and stack.seats.at.get(U(4)) == 12,
+              "ninja keeps 13, later gets 12 (%s)" % stack.seats.at)
         h = by["later"]["hosts"]
-        check(len(h) == 1 and h[0]["seat"] == 14 and h[0]["state"] == "cached" and h[0]["dlc"] == 15,
-              "later's details: on the Simon host at id 14, built (%s)" % h)
+        check(len(h) == 1 and h[0]["seat"] == 12 and h[0]["state"] == "cached" and h[0]["dlc"] == 15,
+              "later's details: on the Simon host at id 12, built (%s)" % h)
         check(by["ninja"]["fallback"] == {"why": "lua error"} and by["later"]["fallback"] is None,
               "the fallback line: on its own mod only")
         sp = by["later"]["patch"].m["packages"][0]
-        check(sp["seat"] == 13 and ml._start_seat(by["later"], sp) == 14, "its package was made for 13; this start: 14")
+        check(sp["seat"] == 13 and ml._start_seat(by["later"], sp) == 12, "its package was made for 13; this start: 12")
         r = modpackage.reseat(sp, ml._start_seat(by["later"], sp))
-        d = r["make"].get("data/player/player_test14.def")
-        check(d is not None and d["params"]["seat"] == 14 and [0x7C, "ascii:16", "chost14/p_ch14"] in d["params"]["set"],
-              "re-seated for the start: player_test14.def, seat 14, chost14/p_ch14")
+        d = r["make"].get("data/player/player_test12.def")
+        check(d is not None and d["params"]["seat"] == 12 and [0x7C, "ascii:16", "chost12/p_ch12"] in d["params"]["set"],
+              "re-seated for the start: player_test12.def, seat 12, chost12/p_ch12")
         check(modpackage.reseat(by["ninja"]["patch"].m["packages"][0], ml._start_seat(by["ninja"], sp)) is
               by["ninja"]["patch"].m["packages"][0], "ninja at its own seat: its package as made")
         import json
@@ -359,7 +359,7 @@ def main():
     test_start_seat()
     test_character_hosts()
     test_details()
-    test_scan_seat14()
+    test_scan_seat12()
     test_scan_weapon_clash()
     print("\n%d failure(s)" % len(FAILS))
     for f in FAILS:

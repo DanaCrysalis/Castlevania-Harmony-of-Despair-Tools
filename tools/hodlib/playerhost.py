@@ -700,26 +700,76 @@ def host_template(name):
     return t
 
 
-def host_values(t, folder):
-    """{name: int} the template's imm16 patches need besides the seat (charhost template.host_values), read from the
-    character's installed package `folder`: "package_weapon_index" = the first index of its one weapon table
+def _package_weapon_table(folder):
+    """The installed package's one weapon table (data/item/weaponset_dlcNN.dat) as bytes, or None (none, several, not
+    a WEPN table with at least one row, or unreadable)."""
+    d = os.path.join(folder, "data", "item")
+    tables = sorted(f for f in os.listdir(d) if re.match(r"^weaponset_dlc\d\d\.dat\Z", f, re.I)) \
+        if os.path.isdir(d) else []
+    if len(tables) != 1:
+        return None
+    try:
+        with open(os.path.join(d, tables[0]), "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    if len(data) < 16 or data[:4] != b"WEPN" or struct.unpack_from(">I", data, 8)[0] < 1:
+        return None
+    return data
+
+
+def package_weapon_art(t, folder, seat):
+    """The sprite id of the host character's own weapon art in its installed package `folder`, for the template's
+    weapon_art patch (Julius's whip art, which the exe's chain and Magnes components draw), or None: the sprite word
+    of seat `seat` in the first row of the package's weapon table (+0x54 + 4 x (seat - 1)), its lowest byte other than
+    0xFF, whose data/opd/weapon/wp/p_wpXX.opd the package carries with at least the animations and frames the patch's
+    "needs" names (the components draw the stock art's clips by index and frames 0/1 as chain links). Anything else
+    keeps the stock path: the template character's art from the game's data, as before."""
+    T, _ = _charhost()
+    p = T.weapon_art_patch(t)
+    if p is None or not folder or not isinstance(seat, int) or not 1 <= seat <= 16:
+        return None
+    data = _package_weapon_table(folder)
+    magic, version, size, _mask, spr = T.WEAPON_ROW
+    at = 16 + spr + 4 * (seat - 1)
+    if data is None or len(data) < 16 + size:
+        return None
+    word = struct.unpack_from(">I", data, at)[0]
+    ids = [(word >> s) & 0xFF for s in (0, 8, 16, 24) if (word >> s) & 0xFF != 0xFF]
+    if not ids:
+        return None
+    sprite = ids[0]
+    rel = T.weapon_art_path(p, sprite)
+    path = os.path.join(folder, *rel.split("/"))
+    try:
+        with open(path, "rb") as f:
+            art = f.read()
+        from . import opd
+        anims, frames = len(opd.records(art, "anim")), len(opd.records(art, "frame"))
+    except (OSError, ValueError, IndexError, struct.error):
+        return None
+    if anims < p["needs"]["anims"] or frames < p["needs"]["frames"]:
+        return None
+    return sprite
+
+
+def host_values(t, folder, seat=None):
+    """{name: int} the template's per-build patch values besides the seat (charhost template.host_values), read from
+    the character's installed package `folder`: "package_weapon_index" = the first index of its one weapon table
     (data/item/weaponset_dlcNN.dat, the header's first: the row a host character's package copies from its template,
-    design 12g). A value it can't read is left out (the patch keeps its stock immediate)."""
+    design 12g); "package_weapon_art" = its own weapon art's sprite id for seat `seat` (package_weapon_art). A value it
+    can't read is left out (the patch keeps its stock bytes)."""
     T, _ = _charhost()
     out = {}
     for name in T.host_values(t):
         if name == "package_weapon_index" and folder:
-            d = os.path.join(folder, "data", "item")
-            tables = sorted(f for f in os.listdir(d) if re.match(r"^weaponset_dlc\d\d\.dat\Z", f, re.I)) \
-                if os.path.isdir(d) else []
-            if len(tables) == 1:
-                try:
-                    with open(os.path.join(d, tables[0]), "rb") as f:
-                        head = f.read(16)
-                    if len(head) == 16 and head[:4] == b"WEPN" and struct.unpack_from(">I", head, 8)[0] >= 1:
-                        out[name] = struct.unpack_from(">I", head, 12)[0]
-                except OSError:
-                    pass
+            data = _package_weapon_table(folder)
+            if data is not None:
+                out[name] = struct.unpack_from(">I", data, 12)[0]
+        elif name == T.WEAPON_ART_VALUE:
+            v = package_weapon_art(t, folder, seat)
+            if v is not None:
+                out[name] = v
     return out
 
 
@@ -924,7 +974,7 @@ def ensure_host(folder, hb, exe, content_dir, mod=None, then=None, cache=None, w
         return {"state": "unusable", "text": "its package is not installed"}
     t = host_template(hb["host"])
     seat = hb["seat"]
-    values = host_values(t, folder)
+    values = host_values(t, folder, seat)
     info = host_info(t, seat, values)
     hk = info["host_key"]
     if placed_host(folder, runtime, hk, seat):
@@ -968,7 +1018,7 @@ def pending_host(folder, hb, exe, cache=None):
         return None
     try:
         t = host_template(hb["host"])
-        hk = host_info(t, hb["seat"], host_values(t, folder))["host_key"]
+        hk = host_info(t, hb["seat"], host_values(t, folder, hb["seat"]))["host_key"]
     except PlayerHostError:
         return None
     if folder and placed_host(folder, runtime, hk, hb["seat"]):
@@ -1100,7 +1150,7 @@ def status(manifest, exe, packages_root, mod_id, version, installed=None, cache=
         try:
             t = host_template(hb["host"])
             inst = installed.get((mod_id, spec["id"]))
-            hk = host_info(t, hb["seat"], host_values(t, inst and inst["folder"]))["host_key"]
+            hk = host_info(t, hb["seat"], host_values(t, inst and inst["folder"], hb["seat"]))["host_key"]
         except PlayerHostError as e:
             return ("incompatible", str(e))
         if inst and placed_host(inst["folder"], runtime, hk, hb["seat"]):

@@ -92,6 +92,8 @@ struct HostChar {
                                                //  load; a call writes them in order, a reader may see one mixed frame)
   uint16_t layout;             // the state record's 12-bit layout tag (its states and motions; set after the scripts load)
   uint64_t rec_times[8];       // the state record's last sends (ms; at most 8 a second, the channel's pacing)
+  char select_voice[2][64];    // the entry's select_voice cue and cue_ja ("": none; bh_character_api.h char_config):
+                               //  played when the seat is confirmed on Character Select (features.h behaviour_select_voice)
 };
 
 struct Mod {

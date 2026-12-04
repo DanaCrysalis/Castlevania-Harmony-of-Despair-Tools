@@ -41,7 +41,7 @@ worked in the game). Offsets below are from a row's start in that layout.
 |---|---|---|---|---|---|---|---|---|---|
 | weapon | 3 | weaponset WEPN v3 | 150 | 0x33+i | 0-499 | 0-144 | +0x3C, +0x40 | 0, 1 | +0x38 u32 |
 | armor | 4 | guardset GURD | 78 | 0x227+i | 0-999 | 0-249 | +0x04, +0x08 | 2, 3 | +0x14 u32 |
-| subweapon | 5 | subweaponset SWPN v3 | 70 | 0x60F+i | 0-99 | 0-19 | +0x26, +0x2A | 13, 14 | ? |
+| subweapon | 5 | subweaponset SWPN v3 | 70 | 0x60F+i | 0-99 | 0-19 | +0x26, +0x2A | 13, 14 | +0x22 u32 |
 | soul | 6 | soulset SOUL | 60 | 0x673+i | 0-199 | 0-89 | +0x04, +0x08 | 13, 14 | +0x0C u32 |
 | darkmagic | 7 | darkmagicset DKMG | 62 | 0x73B+i | 0-9 | 0-4 | +0x04, +0x08 | 13, 14 | +0x2E u32 |
 | spell | 8 | learningset LERN | 58 | 0x745+i | 0-199 | 0-25 | +0x04, +0x08 | 13, 14 | +0x2E u32 |
@@ -57,6 +57,10 @@ worked in the game). Offsets below are from a row's start in that layout.
   package and its kind). The loader writes the text into the table's host package's banks and the relative index.
 - Masks: glyph 0x20 (Shanoa), spell 0x40 (Charlotte), weapon/soul/martial from the Shield Rod and Nathan ports; the
   others from the files only. "?": not known; a placeholder of such a kind keeps its source's mask.
+- Subweapon +0x22 (2026-12-04): the game's character check `sub_823C98B0` reads the SWPN record's u32 at +30
+  (`lwz`, row +0x22; not 4-aligned, read as one word) and tests `1 << (character - 1)`, as for the weapon (+52),
+  armour (+16) and soul (+8) records; it is the only reader of that field. The game's rows hold 0x21C, 0x1C and
+  0x4, DLC 16's 0x400; Nathan's mod already sets it with `table-bits` (offset 34).
 - No official DLC has a darkmagic, spirit or beast table: the game reading one is unproven ("untested" kinds; the
   loader handles them the same way and the mod list says "not yet tried in the game" for a mod that adds one).
 - Martial arts (type 12): the game reads them from the base table only (Nathan's Tackle is a base append): the kind
@@ -216,7 +220,7 @@ status stays "compatible" when the first run matches.
   looked at.
 - The editor's item pickers (`hodlib/items.catalog`) number DLC rows in package order, not by `first`: it should read
   `first`, and list the items of the loader's last start.
-- The game reading a darkmagic, spirit or beast DLC table, a subweapon/special mask, and a spell in a host package:
+- The game reading a darkmagic, spirit or beast DLC table, a special-item mask, and a spell in a host package:
   open facts for the first mod of those kinds.
 
 ## 10a. Saves (facts, for the mod save data work)

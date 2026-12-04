@@ -14,10 +14,11 @@ this start, the rows move, offline, at the start (the game closed), in the same 
   3. 0x32C8 (the selected id) on that seat goes to 1 (Soma).
 
 Who holds a seat comes only from that save's own record (numbers.json "character": {uuid: seat}, written by the C2
-code after the save's write). A save whose record has no "character" kind (before S6, or no record at all) is read
-from its contents: seat 12 with any non-zero byte is Nathan's (only he can hold 12 while he is pinned); non-zero
-rows on 13-15 are parked in the fallback file as "unclaimed" (a record lost or damaged after S6: never overwritten),
-otherwise nobody's. Nathan is treated like any
+code after the save's write). A save whose record has no "character" kind (a record from before S6) is read from its
+contents: seat 12 with any non-zero byte is the compiled Nathan's (he was pinned to 12 up to 0.7.1, and only he could
+play there then). A save with no record at all (never started by a loader with C2, or a record lost or damaged) has no
+known holder on any seat: after 0.7.1 seat 12 is pooled like 13-15, so non-zero rows on 12-15 are parked in the
+fallback file as "unclaimed" (never overwritten, never filed under a character); otherwise nobody's. Nathan is treated like any
 character (CS-3): with him off, his rows sit in his mod's save folder.
 
 character_rows.bin: b"HODCROWS", u32 format, u32 CRC-32 of the payload, u32 payload length (big-endian), then the
@@ -127,11 +128,12 @@ def remap_rows(rows, items_from, items_to, cid):
 
 # ------------------------------------------------------------------ who holds a seat
 def holders(old, data):
-    """{seat: character uuid} the save holds: from its record's "character" kind; with none (a record before S6, or no
-    record), from its contents: seat 12 with any non-zero byte is Nathan's, 13-15 nobody's (§5, migration)."""
+    """{seat: character uuid} the save holds: from its record's "character" kind; a record without it (from before
+    S6): seat 12 with any non-zero byte is the compiled Nathan's (pinned there up to 0.7.1), 13-15 nobody's (§5,
+    migration); no record: nobody known (the mover parks live rows as unclaimed)."""
     if old is not None and KIND in old:
         return {s: u for u, s in old[KIND].items() if s in SEATS}
-    return {12: charseats.NATHAN} if any(read_rows(data, 12)) else {}
+    return {12: charseats.NATHAN} if old is not None and any(read_rows(data, 12)) else {}
 
 
 # ------------------------------------------------------------------ the rows files
@@ -236,7 +238,8 @@ def mover(root, seats_now, owner_of=None, name=None, lock=None, now=None):
     def fn(data, old, after, xuid, save_path):
         before = holders(old, data)
         if old is None or KIND not in old:   # (no record of holders: a first S6 start, or a record lost or damaged.
-            # Rows on 13-15 then have no known holder; they are parked in the fallback file, never overwritten)
+            # Rows on a seat holders() names nobody for (13-15; 12 too with no record at all, pooled after 0.7.1)
+            # then have no known holder; they are parked in the fallback file, never overwritten)
             for s in SEATS:
                 if s not in before and any(read_rows(data, s)):
                     u = str(uuid.uuid4())

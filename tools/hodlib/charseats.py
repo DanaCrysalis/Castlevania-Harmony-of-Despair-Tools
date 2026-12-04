@@ -6,8 +6,9 @@ Id 16 is the base game's Axe Armor (hidden from the select list, refused by the 
 key here is that UUID, names are display text only.
 
 The rule (per start, deterministic from the set of characters that are on, the same on every PC with that set):
-  1. a pinned character takes its pin (Nathan: 12, for the next release only); a pin's seat is kept for it whether
-     its mod is on or off;
+  1. a pinned character takes its pin; a pin's seat is kept for it whether its mod is on or off. No character is
+     pinned after 0.7.1 (PINS is empty): the compiled Nathan's pin to 12 was dropped once the host Nathan replaced
+     him (Dana's request, the user's OK 2026-12-04), so 12 is a seat like 13-15 and four new characters fit;
   2. every other character, in UUID order (the 128-bit value, not the mod order), takes its entry's preferred
      "seat" when that is free, otherwise the lowest free seat; nothing from this PC's history goes in;
   3. a mod is seated whole or not at all: mods are taken in the order of their first character's UUID, and each one
@@ -33,7 +34,8 @@ from . import identity
 KIND = "character"                 # (the identity.json "numbers" kind and the catalog's kind word)
 SEATS = (12, 13, 14, 15)           # (16 is Axe Armor's: CHARACTER_SLOTS §2)
 FIRST, LAST = SEATS[0], SEATS[-1]
-BASES = {12: 0x836C0000,           # (Nathan's image base: nathanmodule.IMAGE_BASE, nathan.h)
+BASES = {12: 0x836C0000,           # (the gap after the official player images, the compiled Nathan's base before:
+         #                          every official player module fits its room, playermodule.SLOTS[12])
          13: 0x85700000, 14: 0x85900000, 15: 0x85B00000}   # (the pool, §4: 0x85700000 + (seat - 13) * 0x200000)
 SLOT_SIZE = 0x200000               # (one pool slot: the largest official player image and its call table)
 AS = ("id", "bit", "index", "base")
@@ -42,10 +44,11 @@ ENTRY_KEYS = {"uuid", "name", "seat", "pin"}   # (what this module reads of a "c
 MAX_PER_MOD = len(SEATS)
 MAX_NAME = 80
 
-NATHAN = "6e55c659-a89a-5382-a312-6a40a141cc7b"   # (Nathan's character: v5(his mod bdfa65ec-..., "character/nathan");
-#                                                   stored as it is, make_hodmods keeps the same value, S2)
-PINS = {NATHAN: 12}                # (built-in characters only; Nathan's for the next release only, then per start: S9)
-PIN_UNTIL = "the next release after 0.5.5-SUPERALPHA"
+NATHAN = "6e55c659-a89a-5382-a312-6a40a141cc7b"   # (the compiled Nathan's character, retired: v5(his mod bdfa65ec-...,
+#                                                   "character/nathan"); stored as it is, kept for his saves (charsave))
+PINS = {}                          # (built-in characters only: {uuid: seat}. The compiled Nathan's pin to 12 (up to
+#                                    0.7.1) was dropped after 0.7.1: his rows move like anyone's, charsave)
+BUILTIN = frozenset({NATHAN})      # (character UUIDs only the mods that come with the tools may carry)
 
 
 class SeatError(ValueError):
@@ -67,7 +70,7 @@ _check_pins()
 
 
 def free_seats():
-    """The seats no pin holds (13-15 while Nathan is pinned)."""
+    """The seats no pin holds (all four: no pins after 0.7.1)."""
     return [s for s in SEATS if s not in PINS.values()]
 
 

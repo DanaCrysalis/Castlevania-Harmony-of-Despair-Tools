@@ -450,6 +450,116 @@ def test_real_save(tmp):
     check(set(diff) <= allowed, "real save: a glyph move touches only its bytes")
 
 
+SOUL = itemslots.KINDS["soul"].base         # 0x673
+CARDS = sorted(sr.FORMER_NUMBERS["soul"].items(), key=lambda kv: kv[1])   # (uuid, former index) Bat..Sword
+
+
+def test_former_numbers(tmp):
+    """The familiar cards of CVHDmods (souls 111-115 before the Mod Loader) move to the loader's numbers (Dana's report
+    2026-12-03): old cards only, old + new copies added, idempotent, another item on a former index, a fresh save, the
+    mod never numbered, the mod off with its numbers in the record, numbers equal to the former ones."""
+    check(SOUL + 111 == 0x6E2 and [i for _u, i in CARDS] == [111, 112, 113, 114, 115], "the cards: items 0x6E2-0x6E6")
+    data_dir = os.path.join(tmp, "loader_data")
+    save = os.path.join(tmp, "user", XUID, "58410A7A", "00000001", "dchd_savedata", "savedata.dat")
+    now = {u: 119 + n for n, (u, _i) in enumerate(CARDS)}
+    nums = sr.current_numbers({"soul": now}, {})
+    hook = [sr.former_numbers_hook()]
+    check(set(nums["soul"].values()) >= {116, 117, 118}, "this start's numbers hold the CotM pins 116-118")
+    # Old cards only, no record yet: Bat 2 copies equipped by Alucard (character 2, word 13), Sword 1, Ghost equipped
+    # with no copies left.
+    d = blank()
+    d[sr.INVENTORY + SOUL + 111] = 0x23
+    d[sr.INVENTORY + SOUL + 115] = 0x13
+    equip(d, 2, 13, SOUL + 111)
+    equip(d, 5, 13, SOUL + 112)
+    write(save, d)
+    r = sr.remap_profile(save, XUID, nums, data_dir, hooks=hook)
+    out = read(save)
+    check(r["state"] == "remapped" and r["backup"] and os.path.isfile(r["backup"]), "old cards: moved, backup kept")
+    check(read(r["backup"]) == bytes(d), "the backup is the save before")
+    check(out[sr.INVENTORY + SOUL + 119] == 0x23 and out[sr.INVENTORY + SOUL + 123] == 0x13, "Bat -> 119, Sword -> 123")
+    check(all(out[sr.INVENTORY + SOUL + i] == 0 for i in range(111, 116)), "souls 111-115 emptied")
+    check(equipped(out, 2, 13) == SOUL + 119 and equipped(out, 5, 13) == SOUL + 120, "equipped words follow (Ghost too)")
+    check(sum(1 for n in r["notes"] if "before the Mod Loader" in n) == 3, "one note per card moved (%s)" % r["notes"])
+    check(sr.load_snapshot(sr.snapshot_path(data_dir, XUID, save))["numbers"] == nums, "the record: this start's numbers")
+    # Idempotent: the next start changes nothing.
+    r = sr.remap_profile(save, XUID, nums, data_dir, hooks=hook)
+    check(r["state"] == "same" and not r["notes"] and read(save) == out, "a second start: nothing")
+    # Old + new copies: added, at most 9, flags of both.
+    d = bytearray(out)
+    d[sr.INVENTORY + SOUL + 111] = 0x51
+    d[sr.INVENTORY + SOUL + 119] = 0x72
+    d[sr.INVENTORY + SOUL + 112] = 0x21
+    d[sr.INVENTORY + SOUL + 120] = 0x33
+    write(save, d)
+    r = sr.remap_profile(save, XUID, nums, data_dir, hooks=hook)
+    out = read(save)
+    check(out[sr.INVENTORY + SOUL + 119] == 0x93 and out[sr.INVENTORY + SOUL + 120] == 0x53, "copies added (5+7 -> 9, "
+          "2+3 -> 5), flags of both")
+    check(out[sr.INVENTORY + SOUL + 111] == 0 and out[sr.INVENTORY + SOUL + 112] == 0, "old ones emptied")
+    # Another item has a former index now: that card stays, the others move.
+    other = dict(now, **{U(9): 111})
+    n2 = sr.current_numbers({"soul": other}, {})
+    d = bytearray(out)
+    d[sr.INVENTORY + SOUL + 111] = 0x13
+    d[sr.INVENTORY + SOUL + 113] = 0x13
+    write(save, d)
+    r = sr.remap_profile(save, XUID, n2, data_dir, hooks=hook)
+    out = read(save)
+    check(out[sr.INVENTORY + SOUL + 111] == 0 and out[sr.INVENTORY + SOUL + 119] == 0x93, "a newcomer at 111: the "
+          "remap clears its bytes, the hook moves nothing onto Bat")
+    d = bytearray(out)
+    d[sr.INVENTORY + SOUL + 111] = 0x13   # (that item's own copy, after a game session)
+    write(save, d)
+    r = sr.remap_profile(save, XUID, n2, data_dir, hooks=hook)
+    out = read(save)
+    check(r["state"] == "same" and out[sr.INVENTORY + SOUL + 111] == 0x13 and out[sr.INVENTORY + SOUL + 119] == 0x93,
+          "soul 111 is another item's: left alone")
+    check(out[sr.INVENTORY + SOUL + 113] == 0 and out[sr.INVENTORY + SOUL + 121] == 0x13, "Faerie still moved")
+    # A fresh save: nothing.
+    fresh = os.path.join(tmp, "user2", XUID, "58410A7A", "00000001", "dchd_savedata", "savedata.dat")
+    write(fresh, blank())
+    r = sr.remap_profile(fresh, XUID, nums, data_dir, hooks=hook)
+    check(r["state"] == "new" and read(fresh) == bytes(blank()), "a fresh save: untouched")
+    # The mod never numbered on this install: the old cards stay (they move once it is).
+    never = os.path.join(tmp, "user3", XUID, "58410A7A", "00000001", "dchd_savedata", "savedata.dat")
+    d = blank()
+    d[sr.INVENTORY + SOUL + 111] = 0x13
+    equip(d, 2, 13, SOUL + 111)
+    write(never, d)
+    n0 = sr.current_numbers({"glyph": {U(1): 8}}, {})
+    r = sr.remap_profile(never, XUID, n0, data_dir, hooks=hook)
+    check(r["state"] == "new" and read(never) == bytes(d), "mod never numbered: the save untouched")
+    r = sr.remap_profile(never, XUID, nums, data_dir, hooks=hook)
+    out = read(never)
+    check(out[sr.INVENTORY + SOUL + 119] == 0x13 and equipped(out, 2, 13) == SOUL + 119, "numbered later: moved then")
+    # The mod off with its numbers only in the record (merge keeps them): the cards still go to those numbers.
+    d = bytearray(out)
+    d[sr.INVENTORY + SOUL + 114] = 0x13
+    write(never, d)
+    r = sr.remap_profile(never, XUID, n0, data_dir, hooks=hook)
+    out = read(never)
+    check(out[sr.INVENTORY + SOUL + 114] == 0 and out[sr.INVENTORY + SOUL + 122] == 0x13, "mod off, numbers in the "
+          "record: Demon -> 122")
+    check(out[sr.INVENTORY + SOUL + 119] == 0x13, "mod off: the moved Bat stays at 119")
+    # The loader gives the former numbers (an install from before the CotM pins): nothing moves.
+    same = os.path.join(tmp, "user4", XUID, "58410A7A", "00000001", "dchd_savedata", "savedata.dat")
+    d = blank()
+    d[sr.INVENTORY + SOUL + 111] = 0x13
+    write(same, d)
+    r = sr.remap_profile(same, XUID, sr.current_numbers({"soul": dict(CARDS)}, {}), data_dir, hooks=hook)
+    check(read(same) == bytes(d), "numbers = the former ones: untouched")
+    # Only item kinds without mastery.
+    try:
+        sr.former_numbers_hook({"glyph": {U(1): 3}})
+        check(False, "a mastery kind refused")
+    except ValueError:
+        check(True, "a mastery kind refused")
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modloader", "modloader.py"),
+               encoding="utf-8").read()
+    check("saveremap.former_numbers_hook(name=name)]" in src, "the Mod Loader's start runs the hook last")
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="saveremap_")
     try:
@@ -464,6 +574,7 @@ def main():
         test_import(os.path.join(tmp, "i"))
         test_record_place(os.path.join(tmp, "p"))
         test_real_save(tmp)
+        test_former_numbers(os.path.join(tmp, "f"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")

@@ -307,6 +307,60 @@ def apply(data, p, users=None):
     return out
 
 
+# ------------------------------------------------------------------ numbers from before any record
+# Items a mod kept at another index before the Mod Loader numbered it, with no numbers.json saying so: {kind: {item
+# uuid: former index}}. The familiar cards of Dana's CVHDmods familiars (before the loader: souls 111-115, items
+# 0x6E2-0x6E6, FAMILIARS_PORT.md R3); the loader numbers them above the CotM pins 116-118 (itemslots.assign: above
+# every taken index), so a player's old cards showed as "Unused slot" (Dana's report, 2026-12-03).
+FORMER_NUMBERS = {"soul": {
+    "db7a09ad-75e0-55bc-a5db-35b248a809a8": 111,   # Bat
+    "0d680d9b-1f26-5c95-a146-e591f25fa17a": 112,   # Ghost
+    "3b123093-fb0a-5861-90b6-71faee5703a8": 113,   # Faerie
+    "e6a19593-ecf1-5606-b42b-bf704f00e79b": 114,   # Demon
+    "65755b66-9c8f-5f92-99bd-8627d957990f": 115,   # Sword
+}}
+COPIES_MAX = 9   # (the most copies of an item the game keeps: FAMILIARS_PORT.md "1 to 9 copies owned")
+
+
+def former_numbers_hook(former=None, name=None):
+    """A remap_profile hook: fn(data, old, after, xuid, save_path) -> [note]. Each item of `former` (FORMER_NUMBERS)
+    that has a number in `after` (the record written: the loader numbers it, its mod on or off) and whose former index
+    nothing in `after` has moves from the former index to that number: the copies are added (at most COPIES_MAX), the
+    flags kept from both, and every equipment word holding the former id gets the new one. The former index is
+    emptied, so the next start finds nothing there (no marker). Left alone: an item the loader never numbered, and a
+    former index some item has now (its bytes are that item's). Item kinds without mastery only."""
+    former = FORMER_NUMBERS if former is None else former
+    for kind in former:
+        if kind not in ITEM_KINDS or kind in MASTERY_KINDS:
+            raise ValueError("former_numbers_hook: %s is not an item kind without mastery" % kind)
+
+    def fn(data, old, after, xuid, save_path):
+        notes = []
+        for kind, items in sorted(former.items()):
+            now = (after or {}).get(kind) or {}
+            used = set(now.values())
+            for u, src in sorted(items.items(), key=lambda kv: kv[1]):
+                dst = now.get(u)
+                if dst is None or src in used or not _valid_range(kind, dst):
+                    continue
+                a, b = _item_id(kind, src), _item_id(kind, dst)
+                have, held = data[INVENTORY + a], data[INVENTORY + b]
+                words = [i for i in range(CHARS * EQUIP_WORDS) if _u32(data, EQUIP + 4 * i) == a]
+                if not have and not words:
+                    continue
+                if have:
+                    copies = min(COPIES_MAX, (have >> 4) + (held >> 4))
+                    data[INVENTORY + b] = copies << 4 | ((have | held) & 0x0F)
+                    data[INVENTORY + a] = 0
+                for i in words:
+                    struct.pack_into(">I", data, EQUIP + 4 * i, b)
+                notes.append("%s from before the Mod Loader moved to its number now (%s %d -> %d: %d copies%s)" % (
+                    name(u) if name else u[:8], kind, src, dst, data[INVENTORY + b] >> 4,
+                    ", equipped" if words else ""))
+        return notes
+    return fn
+
+
 # ------------------------------------------------------------------ files
 def sha256(data):
     return hashlib.sha256(bytes(data)).hexdigest()

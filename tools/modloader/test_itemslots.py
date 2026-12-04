@@ -751,8 +751,9 @@ def test_shop():
     for kind, ti in (("armor", 300), ("subweapon", 30)):
         it = {"id": "x", "kind": kind, "tested_index": ti, "blank": True, "text": {"en": ["X", "x"]},
               "shop": {"price": 77}}
-        if kind == "armor":
-            it["set"] = [[0x14, "u32", 3]]
+        mask = itemslots.KINDS[kind].mask
+        raises(lambda: parsed(it), "a sold blank %s with mask 0" % kind, "character mask (+0x%X) is 0" % mask)
+        it["set"] = [[mask, "u32", 3]]
         check(rec_shop(itemslots.item_row(read, parsed(it)[0]), kind) == (1, 77), "a sold %s" % kind)
     raises(lambda: parsed(dict(pot, shop={"price": 0})), "a price of 0", "price is a whole number")
     raises(lambda: parsed(dict(pot, shop={"price": 100000000})), "a price over the gold cap", "99999999")
@@ -794,6 +795,33 @@ def test_shop():
               "the step's weapon table: sold, placeholder (mask 0, class 0), not sold")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp(prefix="islots_")
+    try:   # (a subweapon placeholder, now that its mask is known: the first real row with mask 0, never sold)
+        st, gd, _root = stack_of(tmp)
+        blade = {"id": "blade", "kind": "subweapon", "tested_index": 30, "blank": True, "shop": {"price": 40},
+                 "set": [[0x22, "u32", 0x200], [0x10, "u16", 7]], "text": {"en": ["Blade", "b"]}}
+        reg = {"subweapon": {IU("sw", "blade", "subweapon"): 20, IU("off", "gone", "subweapon"): 21,
+                             IU("sw", "knife", "subweapon"): 22}}
+        knife = dict(blade, id="knife", tested_index=32)
+        del knife["shop"]
+        s = itemslots.assign(reg, [W("sw", parsed(blade, knife, mod="sw"))],
+                             {"subweapon": set(range(20))})
+        itemslots.plan_hosts(s, st, (), new_folders=False)
+        first, rows, _w = table(itemslots.build(s, st.get), "subweapon", 1)
+        m = [struct.unpack_from(">I", r, 0x22 - 4)[0] for r in rows]
+        check(first == 20 and m == [0x200, 0, 0x200] and [rec_shop(r, "subweapon")[0] for r in rows] == [1, 0, 0] and
+              struct.unpack_from(">H", rows[1], 0x10 - 4)[0] == 7,
+              "the step's subweapon table: sold, placeholder (a copy with mask 0, class 0), not sold (%s)" % m)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    swt = os.path.join(REPO, "recomps", "wrexxial", "game", "assets", "data", "player", "subweaponset.dat")
+    if os.path.exists(swt):   # (the game's own rows: character masks at +0x22, as sub_823C98B0 reads record +30)
+        b = open(swt, "rb").read()
+        k = itemslots.KINDS["subweapon"]
+        n = struct.unpack_from(">I", b, 8)[0]
+        ms = {struct.unpack_from(">I", b, 16 + i * k.size + k.mask)[0] for i in range(n)}
+        check(k.mask == 0x22 and ms == {0x21C, 0x1C, 0x4}, "the game's subweaponset.dat masks at +0x22: %s" %
+              sorted(hex(x) for x in ms))
 
 
 EXE = os.path.join(REPO, "recomps", "wrexxial", "game", "harmonyrecomp.exe")
@@ -1219,10 +1247,10 @@ def card(iid="mercury", tested=120, chars=None, **kw):
 
 
 def card_seats(host_seat=13, other=False, nathan=True):
-    """This start's seats: the card mod's compiled Nathan (pinned 12) and its host (host_seat preferred); another
-    mod's character on 13 when other (the host then moves)."""
+    """This start's seats: the card mod's compiled Nathan (preferring 12: no pins since 0.7.1) and its host (host_seat
+    preferred); another mod's character on 13 when other (the host then moves)."""
     from hodlib import charseats
-    own = ([{"uuid": charseats.NATHAN, "name": "Nathan", "seat": None, "pin": 12}] if nathan else []) + \
+    own = ([{"uuid": charseats.NATHAN, "name": "Nathan", "seat": 12, "pin": None}] if nathan else []) + \
         [{"uuid": HOSTC, "name": "Nathan (host)", "seat": host_seat, "pin": None}]
     wanted = [(MU("cards"), "cards", own)]
     if other:
@@ -1242,9 +1270,16 @@ def test_characters():
     b = parsed(card(chars=both), mod="cards")
     check(b[0]["characters"] == both and parsed(card(), mod="cards")[0]["characters"] is None,
           "the block keeps an item's characters (None without)")
-    raises(lambda: parsed({"id": "dagger", "kind": "subweapon", "tested_index": 30, "blank": True,
-                           "characters": both, "text": {"en": ["D", "d"]}}),
-           "a subweapon (no known mask) naming characters", "characters is for kinds whose character mask is known")
+    dagger = parsed({"id": "dagger", "kind": "subweapon", "tested_index": 30, "blank": True,
+                     "characters": both, "text": {"en": ["D", "d"]}})
+    check(dagger[0]["characters"] == both, "a subweapon naming characters: accepted (its mask +0x22 is known)")
+    row = itemslots.item_row(lambda _p: None, dagger[0], bits=0x1800)
+    check(struct.unpack_from(">I", row, 0x22 - 4)[0] == 0x1800 and not any(row[:0x1E] + row[0x22:]),
+          "its row at the start: the seats' bits at the game's record +30 (row +0x22), nothing else")
+    sw = itemslots.item_row(lambda _p: None, parsed({"id": "d2", "kind": "subweapon", "tested_index": 31,
+                                                     "blank": True, "set": [[0x22, "u32", 0x4]],
+                                                     "characters": both, "text": {"en": ["D", "d"]}})[0], bits=0x800)
+    check(struct.unpack_from(">I", sw, 0x22 - 4)[0] == 0x804, "ORed into the mask its set gives (0x4 | 0x800)")
     raises(lambda: parsed({"id": "potion", "kind": "consumable", "tested_index": 70, "blank": True,
                            "characters": both, "text": {"en": ["P", "p"]}}), "a consumable", "not consumable")
     raises(lambda: parsed(card(chars=[])), "an empty list", "a list of 1 to 4")

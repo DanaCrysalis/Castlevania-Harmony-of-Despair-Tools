@@ -47,20 +47,22 @@ static bool bank_path(const char* s, size_t n, const char* ext, char* out) {
   snprintf(out, 64, "D:\\data\\sound\\%.*s", (int)(n - dn), s + dn);
   return true;
 }
-// Registers a bank for mod m (load only). why: the refusal
-static bool sound_bank_add(Mod& m, const char* xsb, size_t xn, const char* xwb, size_t wn, const char** why) {
+// Registers a bank for mod m (load only). why: the refusal. count false (a host character's select_voice, one of the
+// mod's own asset banks): not one of the mod's 4 hod.sound_bank calls
+static bool sound_bank_add(Mod& m, const char* xsb, size_t xn, const char* xwb, size_t wn, const char** why,
+                           bool count = true) {
   SoundBank nb;
   if (!bank_path(xsb, xn, "xsb", nb.xsb) || !bank_path(xwb, wn, "xwb", nb.xwb))
     return *why = "the paths must be data/sound/<name>.xsb and data/sound/<name>.xwb ([A-Za-z0-9_], 1-40)", false;
   if (!m.loading) return *why = "only while the mod loads", false;
-  if (m.nbanks >= kMaxModBanks) return *why = "at most 4 banks per mod", false;
+  if (count && m.nbanks >= kMaxModBanks) return *why = "at most 4 banks per mod", false;
   int n = g_nbanks.load();
   for (int i = 0; i < n; i++)
-    if (!strcmp(g_banks[i].xsb, nb.xsb) && !strcmp(g_banks[i].xwb, nb.xwb)) return m.nbanks++, true;
+    if (!strcmp(g_banks[i].xsb, nb.xsb) && !strcmp(g_banks[i].xwb, nb.xwb)) return m.nbanks += count, true;
   if (n >= kMaxBanks) return *why = "16 banks in all are already asked for", false;
   g_banks[n] = nb;
   g_nbanks.store(n + 1);
-  m.nbanks++;
+  m.nbanks += count;
   return true;
 }
 // hod.sound's phase 2: the per-frame count, then the game's call

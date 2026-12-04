@@ -47,6 +47,11 @@ static const char* const kEmitStrings[] = {"loaded", "button", "pickup"};   // (
 
 static const int kDeferCap = 256, kNotifyCap = 256;   // per (mod, owner)
 static const int kOwnerGlobal = 16, kDeferOwners = 17;
+// The owner slot (0-15) of a game player number (+0x938), -1 for none. Offline the game numbers players 0-3; online
+// it numbers them from 32 (the local player 32, the remote copies 33 up; player's report 2026-12-04), which fell
+// through to the global owner: no drain, no draw list, every draw refused. Online numbers 32-39 take slots 8-15, so
+// they never share a slot with an offline number 0-7. hod.get(p, "index") stays the game's number.
+static inline int owner_of_number(int32_t n) { return n >= 0 && n < 16 ? n : n >= 32 && n < 40 ? n - 24 : -1; }
 static const int kDeferArgs = 7;   // (cast_fire's seven; ev_wasm_run takes up to 8)
 static const size_t kDeferPayload = 48;
 static const uint32_t kSeqAll = 0xFFFFFFFFu;        // every handler of the event (the mod was left out of a chain)

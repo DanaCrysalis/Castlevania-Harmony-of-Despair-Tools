@@ -127,7 +127,7 @@ def privileged(m):
     for c in m.get("characters") or []:
         if c.get("pin") is not None:
             out.add("pin:%s:%s" % (c["uuid"], c["pin"]))
-        if c["uuid"] in charseats.PINS:
+        if c["uuid"] in charseats.BUILTIN:
             out.add("builtin-character:" + c["uuid"])
         if c["uuid"] not in hosted:
             out.add("bare-character:" + c["uuid"])

@@ -1738,7 +1738,9 @@ static DrawPalPick draw_pal_pick(int32_t row, bool have_copy) {
 }
 
 // --- menu (research 2026-11-29): (screen, character) once per menu frame, a notification (nothing to answer yet) ------
-// On the menu's own draw path with a try-lock. character: the game context's current character number (-1: unknown).
+// On the menu's own draw path with a try-lock. character: on "select" the character under the cursor, on
+// "select-confirm" the one confirmed (the game's character number: 1-11 the base characters, 12-15 the host seats);
+// -1 (nil): unknown or another screen. features.h opens a game scope around it (hod.sound plays there).
 static void ev_drain(int owner, WaitClass wc);
 static void ev_menu(uint8_t screen, int32_t character) {
   if (!ev_ready()) return;

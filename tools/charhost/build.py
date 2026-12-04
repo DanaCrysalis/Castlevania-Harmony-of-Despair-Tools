@@ -178,6 +178,9 @@ def main(argv):
     ap.add_argument("--library", action="store_true")
     ap.add_argument("--weapon-index", type=int, help="the host character's own weapon row index (a template whose "
                                                      "imm16 patches take package_weapon_index: Shanoa)")
+    ap.add_argument("--weapon-art", type=lambda x: int(x, 16), help="the host character's own weapon art sprite id, "
+                                                                     "hex (a template with a weapon_art patch: "
+                                                                     "Julius's whip art, p_wp<id>.opd in its package)")
     a = ap.parse_args(argv)
     t = T.load(a.template)
     path = a.module or T.default_module(t)
@@ -187,7 +190,10 @@ def main(argv):
     with open(path, "rb") as f:
         src = f.read()
     try:
-        values = {"package_weapon_index": a.weapon_index} if a.weapon_index is not None else None
+        values = {"package_weapon_index": a.weapon_index} if a.weapon_index is not None else {}
+        if a.weapon_art is not None:
+            values[T.WEAPON_ART_VALUE] = a.weapon_art
+        values = values or None
         xex, rep = clone(t, src, a.seat, values=values)
     except HostBuildError as e:
         print("BAD  %s" % e)

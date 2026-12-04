@@ -153,11 +153,13 @@ static int cast_answer_of(lua_State* L, int idx) {
 }
 // menu screens (the menu event's first argument and its filter): Character Select, the equipment screen, and the
 // other screens that draw the menu footer by their caller until a game run names them (research 2026-11-29); "martial":
-// the Martial Arts page, after its update 823ED2E0 (DSS G7; features.h behaviour_martial_page)
+// the Martial Arts page, after its update 823ED2E0 (DSS G7; features.h behaviour_martial_page); "select-confirm": once
+// when a character is confirmed on Character Select (the game's select voice 823DC320; features.h
+// behaviour_select_voice), with that character's number
 enum MenuScreen : uint8_t { MS_SELECT = 0, MS_EQUIP, MS_823E6340, MS_823F4090, MS_82434480, MS_8243A600, MS_MARTIAL,
-                            MS_COUNT };
+                            MS_SELECT_CONFIRM, MS_COUNT };
 static const char* const kMenuScreens[MS_COUNT] = {"select", "equip", "menu-823E6340", "menu-823F4090",
-                                                   "menu-82434480", "menu-8243A600", "martial"};
+                                                   "menu-82434480", "menu-8243A600", "martial", "select-confirm"};
 static int menu_screen_of(const char* s) {
   for (int i = 0; i < MS_COUNT; i++)
     if (!strcmp(s, kMenuScreens[i])) return i;

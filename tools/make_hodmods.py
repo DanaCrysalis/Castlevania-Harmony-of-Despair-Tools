@@ -103,7 +103,7 @@ BUILTIN_UUIDS = {
                   "item/soul/sword": "65755b66-9c8f-5f92-99bd-8627d957990f"},
     "nathan": {"": "bdfa65ec-5776-56e0-aff3-5faf57048e5b",
                "package/nathan": "141c64de-bddd-5be9-8489-059de81bbe85",
-               "character/nathan": "6e55c659-a89a-5382-a312-6a40a141cc7b",   # (charseats.NATHAN: pinned to 12)
+               "character/nathan": "6e55c659-a89a-5382-a312-6a40a141cc7b",   # (charseats.NATHAN: retired, was pinned to 12)
                # (Nathan on the Simon character host, H6: his own character and package beside the compiled one)
                "package/nathan-host": "5b47e02c-66c3-4e38-825f-7bb55a9f06bb",
                "character/nathan-host": "a7d99a26-f2e1-4c2b-b4da-0ab2b0cb0676",
@@ -2163,15 +2163,17 @@ def nathan_files(read, rom, files, host=False):
 
 
 def nathan_characters(host=NATHAN_HOST_IN_MOD):
-    """The characters block (docs/research/CHARACTER_SLOTS_DESIGN.md §3, piece S2): Nathan, pinned to 12 for the next
-    release only (charseats.PINS; per start after, piece S9), his record made by the package's def-clone recipe. His
-    UUID is stamped from BUILTIN_UUIDS ("character/nathan", the value charseats.NATHAN holds)."""
+    """The characters block (docs/research/CHARACTER_SLOTS_DESIGN.md §3, piece S2): the host Nathan, seated per start
+    (preferred seat NATHAN_HOST_SEAT), his record made by the package's def-clone recipe. The compiled Nathan (host
+    False, version 5) needed seat 12 (his module and nathan.h name its base) through a pin, dropped after 0.7.1
+    (charseats.PINS is empty): that build is refused. His UUID stays BUILTIN_UUIDS "character/nathan" (charseats.NATHAN)
+    for his saves."""
     from hodlib import charseats
     assert BUILTIN_UUIDS["nathan"]["character/nathan"] == charseats.NATHAN, "Nathan's character UUID is charseats'"
     if host:   # (the host-only build: Nathan on the Simon host, H6, seated per start; the compiled one is retired)
         return [{"name": "Nathan Graves", "seat": NATHAN_HOST_SEAT, "package": NATHAN_HOST_PKG, "def": NATHAN_HOST_DEF}]
-    return [{"name": "Nathan Graves", "pin": charseats.PINS[charseats.NATHAN], "package": NATHAN_PKG,
-             "def": "data/player/player_test%d.def" % NATHAN}]
+    raise SystemExit("the compiled Nathan (version 5) needs his pin to seat 12, dropped after 0.7.1: build the host "
+                     "Nathan (NATHAN_HOST_IN_MOD)")
 
 
 def nathan_settings():

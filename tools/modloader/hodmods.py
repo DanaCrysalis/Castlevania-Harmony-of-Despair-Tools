@@ -625,10 +625,10 @@ class Mods:
             chars = p.m.get("characters")
             if not chars or not saved.get(p.id, {}).get("enabled") or p.uuid in no_chars:
                 continue
-            if not builtin and any(c.get("pin") is not None or c["uuid"] in charseats.PINS for c in chars):
+            if not builtin and any(c.get("pin") is not None or c["uuid"] in charseats.BUILTIN for c in chars):
                 refused[p.uuid] = "its character %s is %s, which only the mods that come with the tools may have" % (
                     next(c["name"] or identity.short(c["uuid"]) for c in chars
-                         if c.get("pin") is not None or c["uuid"] in charseats.PINS),
+                         if c.get("pin") is not None or c["uuid"] in charseats.BUILTIN),
                     "pinned to a seat" if any(c.get("pin") is not None for c in chars) else "a built-in character")
                 continue
             hosted = {h["uuid"] for h in hodmod.host_characters(p.m)}   # (spec v0.23 B, CHARACTER_HOST_DESIGN §6.2:

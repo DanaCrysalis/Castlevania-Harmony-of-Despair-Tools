@@ -503,7 +503,7 @@ static int charhost_before(void* c, uint8_t* b, uint32_t p) {
   int seat = ctrl ? chg::character_id(b, ctrl) : -1;
   const ::charhost::Template* t = seat >= 12 && seat <= 15 ? bh::char_seat_template(seat) : nullptr;
   if (!t) return -1;
-  int32_t index = (int32_t)gc::rd(b, p + 0x938);
+  int32_t index = bh::owner_of_number((int32_t)gc::rd(b, p + 0x938));   // (the engine's owner slot: online numbers are 32+)
   bool spawn = false, failed = false, setup = false;
   char why[160] = {};
   // (a player object rebuilt at the same entity and ctrl addresses, a new stage: its first made slot is empty again or
@@ -744,6 +744,8 @@ static void charhost_after(void* c, uint8_t* b, uint32_t p, int seat) {
   uint32_t ctrl = hp ? hp->ctrl : 0;
   int cur = ctrl ? (int)gc::rd(b, ctrl + chg::kStateAt) : 0, old = hp ? hp->last_state : 0;
   bool changed = hp && cur != old, run_exit = false;
+  if (hp && ctrl && hubcore::block_ok(b, ctrl, 728) && bh::char_air_jumps(seat) >= 0)   // (every update: a landing that enters no
+    bh::move_air_jumps_ground(gc::rd(b, ctrl + 308), hubcore::rd8(b, ctrl + 724) != 0, &hp->aj_count);   // state, e.g. from an air attack)
   int exited = 0;
   if (changed) {
     hp->last_state = cur;

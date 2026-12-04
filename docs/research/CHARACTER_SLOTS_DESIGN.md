@@ -398,3 +398,23 @@ S9). S6 changes where his rows live (CS-3).
 - ITEM_SLOTS §10c, UUID_IDENTITY §4, MOD_SAVE_DATA §8a, SAVE_NUMBER_KEYED_FIELDS §3.2: seats 12-15, not 12-16 (S0).
 - NATIVE_MODS_PLAN §1-2 kind A: "N reserved slots": the seats and the pool of §4; the module is ours (CS-4).
 - The behaviour API spec: a character surface, for S10.
+
+## 2026-12-04: seat 12 pooled (the compiled Nathan's pin dropped after 0.7.1)
+
+Dana's request, the user's OK ("Yes on Nathan"). The host Nathan (`a7d99a26-...`, preferred seat 13) replaced the
+compiled one (`6e55c659-...`, `charseats.NATHAN`), whose pin kept seat 12 empty for a character no build ships any more.
+Decisions (Opus, the drop-the-pin session):
+- **`charseats.PINS` is empty**; the pin machinery stays for a future built-in pin. Seat 12 joins the per-start rule, so
+  four new characters fit. The retired uuid stays in `charseats.BUILTIN`: an added mod carrying it is refused (Mod
+  Loader scan, `shippedmods`), and a reference to it now needs `"tested"` like any other mod's character.
+- **Seat 12 keeps its base 0x836C0000** (its room 0x836B0000-0x83800000), not a pool address: every host template's
+  clone fits there (`test_charseats`: `playermodule.placement` with `SLOTS[12]` for all 12 templates; the largest,
+  Alucard, allocates to 0x837C0000). The proxy takes a seat's base from the live vtable (`charhost.h`), never a table.
+- **Saves.** A record that names the compiled Nathan on 12 (a 0.7.1 start) moves his rows to his mod's
+  `-SAVES` folder under his uuid when another character takes 12; they come back only to him. The host Nathan's rows
+  follow him when his seat changes (UUID order may now give him 12, 14 or 15). A record from before S6 (no
+  `character` kind) still names the compiled Nathan for non-zero rows on 12. **No record at all**: seat 12 is treated
+  like 13-15, its live rows parked as unclaimed (before, they were filed under the compiled Nathan; with 12 pooled
+  they could be anyone's). Tests: `test_charsave` `test_pin_dropped`, `test_charsave_start`.
+- **The compiled build** (`make_hodmods.nathan(host=False)`, version 5) is refused: his module and `nathan.h` need
+  seat 12. `nathan.h` / `cardicon.h` stay out of the release proxy (`HOD_RETIRED_NATHAN`).

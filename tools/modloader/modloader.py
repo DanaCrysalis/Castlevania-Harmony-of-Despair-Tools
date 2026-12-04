@@ -548,7 +548,8 @@ def remap_saves(cfg, pk):
         # installs may play too, MOD_SAVE_DATA_DESIGN §1.6, §6.1; released before the launch)
         hook = charsave.mover(root, at, lambda u: own.get(u) or (cat.owner(u) if cat else None), name)
         with modstores.StoreLock(root):
-            return saveremap.remap_all(found, nums, DATA, name, hooks=[hook, charsave.grant_hook(at)],
+            return saveremap.remap_all(found, nums, DATA, name, hooks=[hook, charsave.grant_hook(at),
+                                                                      saveremap.former_numbers_hook(name=name)],
                                        aliases=reg.aliases)
     except saveremap.RemapError as e:
         raise chapterpack.PackError("the game was not started: %s" % e) from None

@@ -269,7 +269,7 @@ instruments: needs an NDS sequencer); other ROM releases; a fallback (a sound re
   data: rom-sprite's `fallback.note`, which `refectio.json` (glyphs mod) carries. The loader side (describe() reading
   `resrecipes.fallback_note` of the overlays made without the ROM) is the Mod Loader generic session's file; asked.
 
-## 9. `rom-icon`: item icons from the SotN disc (A7, 2026-12-01)
+## 9. `rom-icon`: item icons from the SotN disc, the CotM ROM and Rusty's disk (A7, 2026-12-01; 9.1, 9.2 2026-12-04)
 
 Code `tools/hodlib/item_icons.py` (parse, rom_spec, outputs, run), tests `test_font_icons.py`.
 
@@ -298,6 +298,48 @@ Golden: `rom_art/sotn_card_icon.json` (relic 18 into cell 81 of sub) gives `item
 synthetic sheet and disc and on the real ones. `sotn-card-icon` is a thin wrapper over it for one release.
 `with_card_icon` also checked that relics 18-22 share one icon (a USA-disc check); the generic run relies on the
 resources block's sha256 pins instead.
+
+
+### 9.1 Circle of the Moon and Rusty (PC-98) (2026-12-04, asked by Dana)
+
+`rom` `AAME` (CotM USA ROM, `gba-rom`, capability `cotm-convert`, reads the whole ROM as `rom-sprite` does and is
+held to the same SHA-1 by `cotm_gfx.check_rom`) and `PC98-RUSTY` (`pc98-hdi`, `pc98-convert`, reads the files its
+icons name). Code `item_icons._icon_cotm`, `cotm_icon`, `_icon_pc98`, `pc98_icon`; tests `test_rom_icons.py`.
+
+| `rom` | icon keys | drawn as |
+| --- | --- | --- |
+| `AAME` | `cell`, `parts`, `tiles`, `tiles_size`, `palette`, optional `tile_base` (default 0), `lz77` (default false) | the part records from `parts` to the first with flag bit 0 (at most 16), each baked with its flips (`cotm_gfx.baked`) from the tiles (raw `tiles_size` bytes, or BIOS LZ77) loaded at VRAM tile `tile_base`, in the palette at `palette`; at most 16x16, centred |
+| `PC98-RUSTY` | `cell`, `tbl`, `rgb`, `frame`, optional `dat`, `crop` `[x0, x1]`, `size` `[w, h]` | `pc98.Sheet` frame `frame` (unmasked pixels clear) in the `.RGB`'s colours (`c * 17`), columns `x0`-`x1` kept, then nearest-neighbour to `w` x `h` as Pillow's `Image.NEAREST` (`item_icons._taps`: the step added in doubles, so 16 to 15 rows takes row 7, not 8); at most 16x16, centred |
+
+Dana's two icons as data (her `mods/nathan/tools/nathan_card_icons.py` `drop_sprite` and
+`mods/rusty/tools/rusty_subweapons.py` `icon_images`, read for the addresses and the method, not run):
+
+```json
+{"kind": "rom-icon", "output": "icon00_sub.dds", "params": {"rom": "AAME", "sheet": "sub", "icons": [
+  {"cell": 80, "parts": "0x454140", "tiles": "0x4548A4", "tiles_size": 7104, "tile_base": 768, "palette": "0x453EC0"}]}}
+{"kind": "rom-icon", "output": "icon00_sub.dds", "params": {"rom": "PC98-RUSTY", "sheet": "sub", "icons": [
+  {"cell": 48, "tbl": "PAGE2.TBL", "rgb": "BG1.RGB", "frame": 9, "crop": [6, 26], "size": [16, 15]},
+  {"cell": 49, "tbl": "PAGE2.TBL", "rgb": "BG1.RGB", "frame": 8, "crop": [6, 26], "size": [16, 15]},
+  {"cell": 50, "tbl": "PAGE2.TBL", "rgb": "BG1.RGB", "frame": 6, "crop": [6, 26], "size": [16, 15]},
+  {"cell": 51, "tbl": "PAGE2.TBL", "rgb": "BG1.RGB", "frame": 7, "crop": [6, 26], "size": [16, 15]}]}}
+```
+
+Checked on this PC's images (2026-12-04): the CotM ROM (SHA-1 d661b01e..., the one `cotm_gfx` pins) holds the card's
+two 8x16 part records at 0x454140/0x454148 (the second ends the frame), the sheet the game DMAs from 0x084548A4 to
+object VRAM 0x06016000 (tile 768, 0x1BC0 bytes; the copies at ROM 0xD1CC and 0x62928) and palette 0x08453EC0 loaded
+to object palette 1 (0x62940). Nathan's card and Rusty's four pickups (the English-patch disk, 46 OkuMen v1.0.3) come
+out with the same visible pixels as Dana's steps; empty cells differ only in the colour bits behind alpha 0, which
+`put_icon` clears as it always has. Cells 48-51 and 80 are free in the base sub sheet. Not tried: the Japanese Rusty
+disk, and the icons in the game.
+
+### 9.2 More than one icon recipe on a sheet (2026-12-04)
+
+`item-icon-art` takes up to 8 drawings (`item_icon.png` + `cell`, `item_icon2.png` + `cell2` ... `item_icon8.png` +
+`cell8`, in order, every cell different). One mod may also have several overlays of `hodmod.CHAINING_KINDS`
+(`item-icon-art`, `rom-icon`, `sotn-card-icon`) on one sheet: the loader runs each later one on the sheet as the one
+before it left it (`_resource_run`'s `base`), instead of refusing "made twice by this mod". Its `expect_sha256` is
+that sheet's. A chain stops at any other overlay of the file, and every other resource recipe still makes a file only
+once per mod.
 
 ## 10. What stays a named SotN kind (A7 decisions, 2026-12-01)
 

@@ -89,6 +89,14 @@ static inline int move_air_jumps_n(double v, int aj_max) {
   double r = std::floor(v + 0.5);
   return r < aj_max ? (int)r : aj_max;
 }
+// The game clears the air-jump byte on EVERY landing (Soma 830ABB10, Alucard 8301D020, FAIL air_jumps 2026-12-04), but a
+// landing does not always enter state 17/18: holding forward it enters 21, an air attack lands without a new state, a
+// hurt landing goes through 19/20, and leaving water ends no state. A count left at n then gives no more writes and the
+// player has the native single air jump only. So the count also goes back to 0 on every update that ends on the
+// ground (air mode ctrl+308 0 or 1; 2 rising, 3 falling) or in water (ctrl+724: the game ignores the byte there).
+static inline void move_air_jumps_ground(uint32_t mode, bool in_water, int* count) {
+  if (mode <= 1 || in_water) *count = 0;
+}
 static inline int move_air_jumps_step(int cur, int n, int aj_state, const int takeoff[2], const int reset[2],
                                       int* count) {
   if (cur == reset[0] || cur == reset[1]) *count = 0;

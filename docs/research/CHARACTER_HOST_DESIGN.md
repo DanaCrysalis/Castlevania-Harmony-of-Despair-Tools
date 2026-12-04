@@ -51,7 +51,7 @@ template's module isn't on the player's PC (no DLC 15), the mod is **incompatibl
 
 ## 2. What a host build is
 
-Per seat 13-15 (seat 12 too once Nathan's pin is dropped, S9) and per template:
+Per seat 12-15 (seat 12 after 0.7.1, when the compiled Nathan's pin was dropped) and per template:
 - **`xex-clone`** of the template's module, rebased to the seat's pool base (`playermodule.seat_constants`, S4), built on
   the player's PC by the clone kit, as Nathan's is. Konami's code is never shipped.
 - **Byte patches the loader makes in the clone, all fixed-length and checked against the stock bytes:**
@@ -761,6 +761,42 @@ after one frame. Built and decided:
 - Tests: `tools/charhost/test_host_files.py` (schema, kind, folder take, seat folders, assembled at 13 and re-seated
   to 14: files and row bytes); `modloader/test_charhost_mods.py` checks the host Nathan's page take, seat folder and
   art entry. `template.py` changed, so every placed host is built again at the next Start.
+
+### 12k. A host's own whip art on the chain and Magnes swing (2026-12-04, Opus; Dana's report on Rusty)
+
+**Why:** a Julius host with its own whip (Rusty, `p_wpe0.opd`) swings her own whip on X, but Julius's chain shows on
+the whip hold and the Magnes swing. **[code]** The X whip's art comes from the weapon row (`8246CA28`, §12j). The
+chain's art comes from the module: Julius's ctrl entry 152 with r5 != 0 (rva 0x11298) answers rva 0x20B0
+`data/opd/weapon/wp/p_wpa9.opd` and stores *r4 = 0 (`li r11,0` at rva 0x112D4). Only `82464FE8` asks for it
+(`824481B0` with r4 = 1, the only such caller). It runs **once per player**, when the player is set up (`82445D78` ->
+`82464070`), for the two whip components that `82464070` makes for ctrl+528 bits 0x40 (408 bytes, vtable
+0x821E9408) and 0x200 (88 bytes, vtable 0x821E95C8). With *r4 = 0, `824481B0` reads the path from the base data and
+puts no package device in front.
+
+**Built:**
+- **The patch kind `weapon_art`** in `template.py`. Fields: `rva`, `stock`, `room`, `value` (a path with
+  `{sprite}`), `drive` {rva, stock, new}, `needs` {anims, frames}, `used_by`.
+  - With the build value `package_weapon_art` (a sprite id), the path names `p_wp<id>.opd` and the drive word
+    stores 1. The exe then puts the package's device in front, as it does for the body sprite.
+  - Without the value, both stay stock.
+  - The check takes fingerprints with the drive word at stock, and a template may have at most one `weapon_art`
+    patch.
+- **The value comes from `playerhost.package_weapon_art(t, folder, seat)`:**
+  - it reads the seat's sprite word in the first row of the package's one weapon table (+0x54 + 4 x (seat - 1)) and
+    takes its lowest byte other than 0xFF;
+  - it only accepts the result when the package carries that `p_wpXX.opd` with at least `needs` animations and frames.
+  - Julius's `needs` are {9, 2}. The components draw p_wpa9's 9 clips by index, and its frames 0/1 are the chain
+    links, as Dana's notes on Rusty also say. A plain one-clip whip opd therefore keeps the stock path, and so does
+    any art the build can't read.
+  - `host_values(t, folder, seat)` passes the value to the build. It is part of the host's cache key, so a changed
+    art rebuilds the host.
+- **`julius.json` patch `whip_art`:** `0x20B0`, room 30, drive `39600000` -> `39600001`. A Julius host with the
+  template's own whip also gets the value (its package carries the copied `p_wpa9.opd`), which loads the same art from
+  the package. Stock Julius (seat 4) and every other seat are not touched: only a host seat's clone is patched.
+- No proxy change. Tests: `tools/charhost/test_julius.py` (`weapon_art`, `package_art`, a real seat-13 clone with
+  0xE0).
+- **Owed (game):** a Julius host with its own whip shows its own art on the whip hold and the Magnes swing; a stock
+  Julius in the same game still shows his chain.
 
 ## 13. Changes other files need (owners decide; not edited here)
 

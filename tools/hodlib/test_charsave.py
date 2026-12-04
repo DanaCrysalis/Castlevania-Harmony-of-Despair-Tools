@@ -1,7 +1,9 @@
 """Offline test of the character save move (hodlib/charsave.py, docs/research/CHARACTER_SLOTS_DESIGN.md §5; piece S6)
 on synthetic saves: the 290 bytes per id, the holders (record and migration), the rows files, rows A/F remapped by
 their stored item map, and whole starts through saveremap.remap_profile (Nathan off and on again byte for byte, two
-characters swapping seat 13, a seat change, 0x32C8, damaged files, failed and interrupted writes, an unknown owner).
+characters swapping seat 13, a seat change, 0x32C8, damaged files, failed and interrupted writes, an unknown owner;
+seat 12 pooled after 0.7.1: the compiled Nathan's rows kept, the host Nathan moving seat, four characters, a fresh
+install).
 
   .venv/Scripts/python.exe -I tools/hodlib/test_charsave.py
 """
@@ -108,8 +110,9 @@ def test_holders():
     check(cs.holders(None, d) == {}, "migration: seat 12 empty -> nobody")
     fill(d, 12, 3)
     fill(d, 13, 4)
-    check(cs.holders(None, d) == {12: NATHAN}, "migration: seat 12 non-zero -> Nathan, 13-15 nobody")
-    check(cs.holders({"glyph": {}}, d) == {12: NATHAN}, "a record without the character kind: migration")
+    check(cs.holders({"glyph": {}}, d) == {12: NATHAN},
+          "a record from before S6: seat 12 non-zero -> the compiled Nathan, 13-15 nobody")
+    check(cs.holders(None, d) == {}, "no record at all: nobody known on 12 either (pooled after 0.7.1)")
     check(cs.holders({"character": {X: 14}}, d) == {14: X}, "a record's character kind is the truth")
     check(cs.holders({"character": {}}, d) == {}, "an empty character kind: nobody (not migration)")
 
@@ -183,7 +186,8 @@ def test_nathan(tmp):
     nathan = fill(d, 12, 11)
     d[cs.SELECTED] = 12
     write(w.save, d)
-    r = w.start({})   # (no record yet; Nathan off)
+    sr.write_snapshot(sr.snapshot_path(w.data_dir, XUID, w.save), {"glyph": {}}, sr.sha256(d))
+    r = w.start({})   # (a C2 record from before S6; Nathan off)
     s = read(w.save)
     check(cs.read_rows(s, 12) == bytes(290) and s[cs.SELECTED] == 1, "Nathan off, first S6 start: seat 12 emptied, "
                                                                         "selected id -> Soma")
@@ -358,6 +362,65 @@ def test_lost_record(tmp):
     check(w.snap()["numbers"]["character"] == {Y: 13}, "the record is whole again")
 
 
+HN = charseats.NATHAN and "a7d99a26-f2e1-4c2b-b4da-0ab2b0cb0676"   # (the host Nathan, nathan.hodmod's character)
+OWNERS_N = dict(OWNERS, **{HN: cs.NATHAN_MOD})
+
+
+def test_pin_dropped(tmp):
+    """Seat 12 pooled (after 0.7.1): a save that had the compiled Nathan on 12 keeps his rows when another character takes
+    12; the host Nathan's rows follow him when he moves seat; four characters at once; a fresh install."""
+    w = World(tmp)
+    d = blank()
+    nathan = fill(d, 12, 41)
+    d[cs.SELECTED] = 12
+    write(w.save, d)
+    sr.write_snapshot(sr.snapshot_path(w.data_dir, XUID, w.save), {"glyph": {}}, sr.sha256(d))   # (pre-S6 record)
+    w.start({NATHAN: 12}, owners=OWNERS_N)   # (a 0.7.1 start: the compiled Nathan pinned on 12, recorded)
+    check(w.snap()["numbers"]["character"] == {NATHAN: 12}, "0.7.1: the record holds the compiled Nathan on 12")
+    w.start({NATHAN: 12, HN: 13}, owners=OWNERS_N)   # (both on: the host Nathan on 13 plays)
+    s = bytearray(read(w.save))
+    hn = fill(s, 13, 42)
+    write(w.save, s)
+    w.start({X: 12, HN: 13, Y: 14, Z: 15}, owners=OWNERS_N)   # (after 0.7.1: four new characters, X takes 12)
+    s = read(w.save)
+    f = cs.load_file(w.rows_file(cs.NATHAN_MOD))
+    check(f.get(NATHAN, {}).get("rows") == nathan and f[NATHAN]["seat"] == 12,
+          "the compiled Nathan's rows kept under his uuid in his mod's folder")
+    check(cs.read_rows(s, 12) == bytes(290) and s[cs.SELECTED] == 1, "X on 12 starts fresh (not Nathan's rows); "
+          "selected id 12 -> Soma")
+    check(cs.read_rows(s, 13) == hn and all(cs.read_rows(s, c) == bytes(290) for c in (14, 15)),
+          "the host Nathan keeps 13 and his rows; Y and Z new")
+    check(w.snap()["numbers"]["character"] == {X: 12, HN: 13, Y: 14, Z: 15}, "the record: four characters")
+    s = bytearray(s)
+    xr = fill(s, 12, 43)
+    write(w.save, s)
+    w.start({X: 12, Y: 13, Z: 14, HN: 15}, owners=OWNERS_N)   # (the host Nathan moves 13 -> 15)
+    s = read(w.save)
+    check(cs.read_rows(s, 15) == hn and cs.read_rows(s, 12) == xr, "the host Nathan's rows follow him to 15; X stays")
+    check(cs.load_file(w.rows_file(cs.NATHAN_MOD))[NATHAN]["rows"] == nathan, "the compiled Nathan's entry untouched")
+    w.start({NATHAN: 12, X: 13}, owners=OWNERS_N)   # (his old build back on 12, should one ever be: his rows back)
+    s = read(w.save)
+    check(cs.read_rows(s, 12) == nathan and cs.read_rows(s, 13) == xr, "the compiled Nathan's rows come back to him only")
+    # a fresh install: a new save, no record, four characters: nothing to move, no rows files
+    w2 = World(os.path.join(tmp, "fresh"))
+    write(w2.save, blank())
+    r = w2.start({X: 12, Y: 13, Z: 14, HN: 15}, owners=OWNERS_N)
+    check(read(w2.save) == bytes(blank()) and w2.snap()["numbers"]["character"] == {X: 12, Y: 13, Z: 14, HN: 15}
+          and not any(cs.ROWS_FILE in fs for _d, _s, fs in os.walk(w2.root)),
+          "fresh install: the save unchanged, the record names the four, no rows files (%s)" % r.get("state"))
+    # no record at all with live rows on 12 (an old save, or a record lost later): parked, not filed under anyone
+    w3 = World(os.path.join(tmp, "lost"))
+    d3 = blank()
+    r12 = fill(d3, 12, 44)
+    write(w3.save, d3)
+    w3.start({Y: 12}, owners=OWNERS_N)
+    fb = cs.load_file(cs.rows_path(w3.root, None, XUID))
+    check([e["seat"] for e in fb.values() if e["rows"] == r12] == [12] and cs.read_rows(read(w3.save), 12) == bytes(290),
+          "no record: seat 12's live rows parked as unclaimed, Y starts fresh")
+    check(NATHAN not in cs.load_file(w3.rows_file(cs.NATHAN_MOD)) and Y not in cs.load_file(w3.rows_file(MY)),
+          "not filed under the compiled Nathan or Y")
+
+
 def test_bad_seats():
     raises(lambda: cs.mover("r", {X: 16}), "seat 16 refused", "damaged")
     raises(lambda: cs.mover("r", {X: 13, Y: 13}), "two characters on one seat refused", "damaged")
@@ -377,6 +440,7 @@ def main():
         test_failures(os.path.join(tmp, "f"))
         test_unknown_owner(os.path.join(tmp, "u"))
         test_lost_record(os.path.join(tmp, "l"))
+        test_pin_dropped(os.path.join(tmp, "p"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")

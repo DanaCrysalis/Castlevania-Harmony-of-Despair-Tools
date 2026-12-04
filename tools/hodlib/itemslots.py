@@ -40,7 +40,7 @@ Kind = collections.namedtuple("Kind", "name type set magic version size base cou
 KINDS = collections.OrderedDict((k.name, k) for k in (
     Kind("weapon", 3, "weaponset", "WEPN", 3, 150, 0x33, 500, 145, (0x3C, 0x40), (0, 1), 0x38, 1, True),
     Kind("armor", 4, "guardset", "GURD", 1, 78, 0x227, 1000, 250, (0x04, 0x08), (2, 3), 0x14, 0, True),
-    Kind("subweapon", 5, "subweaponset", "SWPN", 3, 70, 0x60F, 100, 20, (0x26, 0x2A), (13, 14), None, 2, True),
+    Kind("subweapon", 5, "subweaponset", "SWPN", 3, 70, 0x60F, 100, 20, (0x26, 0x2A), (13, 14), 0x22, 2, True),
     Kind("soul", 6, "soulset", "SOUL", 1, 60, 0x673, 200, 90, (0x04, 0x08), (13, 14), 0x0C, 3, True),
     Kind("darkmagic", 7, "darkmagicset", "DKMG", 1, 62, 0x73B, 10, 5, (0x04, 0x08), (13, 14), 0x2E, 4, False),
     Kind("spell", 8, "learningset", "LERN", 1, 58, 0x745, 200, 26, (0x04, 0x08), (13, 14), 0x2E, 5, True),
@@ -297,7 +297,7 @@ def _characters(it, kind, w):
     At each start the step ORs each one's seat bit into the kind's mask (seat_bits, build). Raises ItemError."""
     if "characters" not in it:
         return None
-    if kind.mask is None:   # (subweapon, consumable, special: the game's mask field is not known, ITEM_SLOTS §3)
+    if kind.mask is None:   # (consumable, special: the game's mask field is not known, ITEM_SLOTS §3)
         raise ItemError("%s: characters is for kinds whose character mask is known (%s), not %s" % (
             w, ", ".join(k.name for k in KINDS.values() if k.mask is not None), kind.name))
     v = it["characters"]

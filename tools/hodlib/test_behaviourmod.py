@@ -929,8 +929,8 @@ def hodmod_side():
                                [{"uuid": u9, "name": "Nine", "seat": None, "pin": None}])])
     r = hodmod.check(p, exe, None, None, caps, seats=seats)
     got = ((r.get("plan") or {}).get("behaviour") or {}).get("characters") or {}
-    check(r["status"] != "incompatible" and got.get("hero", {}).get("id") == 13,
-          "check(seats=): this start's seat 13 (%s, %r)" % (r["reason"], got))
+    check(r["status"] != "incompatible" and got.get("hero", {}).get("id") == 12,
+          "check(seats=): this start's seat 12, the lowest free (%s, %r)" % (r["reason"], got))
     r = hodmod.check(p, exe, None, None, caps, seats=charseats.Seats())
     check(r["status"] == "incompatible" and "has no seat on this start" in r["reason"],
           "the character's mod off: incompatible (%s)" % r["reason"])
@@ -955,9 +955,9 @@ def hodmod_side():
         finally:
             hodmod.package_dlc = real
         got = ((r.get("plan") or {}).get("behaviour") or {}).get("characters") or {}
-        check(r["status"] != "incompatible" and got.get("me", {}).get("id") == 13 and
+        check(r["status"] != "incompatible" and got.get("me", {}).get("id") == 12 and
               got.get("hero", {}).get("id") == 14,
-              "own character 13 and another's 14 (%s: %s, %r)" % (what, r["reason"], got))
+              "own character 12 (the lowest free) and another's 14 (%s: %s, %r)" % (what, r["reason"], got))
 
 if __name__ == "__main__":
     main()

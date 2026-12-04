@@ -1,5 +1,22 @@
 # HoD Map Editor: start here (main coordinator)
 
+**2026-12-04 ~14:00 KST, coordinator 13 -> handing off.** Since 0.7.1 (all on main, NOT pushed, next release):
+air_jumps fix 3dc5a26 + game cases e331dfd (room change untested: test-level warp mirror didn't warp, unexplored);
+Dana's requests: old familiar cards remap a55d286 (game PASS 79a1cf9), select_voice + select-confirm e33c2ff (game PASS),
+rom-icon AAME/PC98-RUSTY + item-icon-art x8 262d20d, seat-12 pin dropped d882f40/ee857a3 (user OK), item_slots
+characters for sub-weapons 9f30696, Julius host own whip art 38d7478. Replies for Dana were given to the user.
+GAME TESTS WAITING FOR THE USER'S OK (overnight OK ended 07:00; ask, never assume): icons (Reserve 4 local_063f26d8),
+seat 12 (Reserve 8 local_ea3e8d10), sub-weapon mask (Reserve 10 local_a8b02949), Julius whip (Reserve 7 local_33d5116b);
+each has its harness ready. Defender flags HoD Tools.exe as Wacatac.H!ml (false positive, local scan clean): user
+submits to Microsoft; user said NO note on the release page; VirusTotal not checked (Chrome not connected).
+
+**2026-12-04 ~06:00 KST, coordinator 13: 0.7.1-SUPERALPHA RELEASED** (GitHub prerelease v0.7.1-SUPERALPHA, snapshot
+6c2a19e; release/0.7.1-superalpha f787d68; main 102b83d/b1b8930; 7z sha256 30c1c8a5...8700). Opus max review 69354b2:
+3 MAJOR fixed (97f9d50 host check, d252657 patrol caps 1024/4096, 18a74f2 one-way stairs only in opted-in stages), all
+game-checked. Discord text in dist/DISCORD_0.7.1-SUPERALPHA.md, NOT posted; not installed. Owed (two players): enemy
+sync 285-288, EG-6, statuses online, patrol 277, R9-5, music online, Catacombs 278-283; also 302/303, Character Viewer
+G2. Shared git index is stale: never commit from it.
+
 **2026-12-04 ~03:40 KST, coordinator 13 (local_de363c0a): NEXT RELEASE APPROVED.** User (2026-12-04 ~01:00): once
 everything is game-tested and fixed as far as possible, run the Opus max review over every change since 0.7.0, fix
 MAJOR/CRITICAL, bump, build (no Dana .hodmods), publish via publish/publish_snapshot.py, push + GitHub release (memory

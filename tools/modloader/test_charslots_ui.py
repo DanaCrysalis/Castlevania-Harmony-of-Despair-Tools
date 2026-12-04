@@ -33,7 +33,7 @@ def test_details():
         def put(folder, m):   # (an added mod's characters run on a host: spec v0.23 B)
             mm, files = T.hosted(m) if folder == user else (m, {})
             open(os.path.join(folder, m["id"] + ".hodmod"), "wb").write(hodmod.build_patch(mm, files))
-        put(builtin, T.manifest("nathan", [T.char(charseats.NATHAN, "Nathan Graves", pin=12)], mod_uuid=U(0x500)))
+        put(builtin, T.manifest("nathan", [T.char(T.HN, "Nathan Graves", seat=13)], mod_uuid=U(0x500)))
         put(user, T.manifest("alpha", [T.char(U(1), "Al")]))
         put(user, T.manifest("beta", [T.char(U(2), "Bea", seat=13)]))
         put(user, T.manifest("gamma", [T.char(U(3), "Gam"), T.char(U(4), "Gil", **{"def": "data/player/player_test14.def"})],
@@ -48,14 +48,15 @@ def test_details():
         mods, _stack = m.scan({"exe": os.path.join(tmp, "no.exe")})
         by = {x["id"]: x for x in mods}
         nat, bea = by["nathan"]["characters"], by["beta"]["characters"]
-        check(len(nat) == 1 and nat[0]["seat"] == 12 and nat[0]["pin"] == 12 and nat[0]["no_seat"] is None and
-              nat[0]["short"] == charseats.NATHAN[:8] and nat[0]["name"] == "Nathan Graves",
-              "Nathan: id 12, his pin, the short uuid (%s)" % nat)
-        check(bea == [{"uuid": U(2), "short": U(2)[:8], "name": "Bea", "seat": 14, "preferred": 13, "pin": None,
-                       "no_seat": None}], "Bea: id 14 on this start, preferring 13 (%s)" % bea)
+        check(len(nat) == 1 and nat[0]["seat"] is None and nat[0]["pin"] is None and
+              "all character seats (12-15) are in use by" in nat[0]["no_seat"] and
+              nat[0]["short"] == T.HN[:8] and nat[0]["name"] == "Nathan Graves",
+              "Nathan (last by uuid): no seat left, the reason, the short uuid (%s)" % nat)
+        check(bea == [{"uuid": U(2), "short": U(2)[:8], "name": "Bea", "seat": 13, "preferred": 13, "pin": None,
+                       "no_seat": None}], "Bea: id 13 on this start, her preferred (%s)" % bea)
         gam = by["gamma"]["characters"]
-        check(len(gam) == 2 and all(c["seat"] is None and "all character seats (13-15) are in use by" in c["no_seat"]
-                                    for c in gam), "gamma: no seat left, the reason on each character (%s)" % gam)
+        check([c["seat"] for c in gam] == [14, 15] and all(c["no_seat"] is None for c in gam),
+              "gamma: both seated, 14 and 15 (four characters fit) (%s)" % gam)
         dl = by["delta"]["characters"]
         check(dl[0]["seat"] is None and dl[0]["no_seat"] is None, "delta off: no id and no reason (%s)" % dl)
         check(by["plain"]["characters"] == [], "a mod without characters: none")

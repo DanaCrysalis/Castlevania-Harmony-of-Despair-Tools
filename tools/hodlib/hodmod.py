@@ -2515,6 +2515,10 @@ class Files:
 # is the one it was tested on (_composes). A carried file, or any other recipe, built on another base still is.
 COMPOSING_KINDS = frozenset({"chest-items", "card-icon-art", "text-add", "enemy-drops", "table-bits", "font-glyphs",
                              "sotn-card-icon", "item-icon-art", "rom-icon"})   # (rom-icon: as item-icon-art, A7)
+# Resource recipes one mod may run more than once on one file: the icon sheet kinds, which only fill free cells of the
+# sheet they read. The second runs on the sheet as the first left it (_resource_run's base), so one mod can put its own
+# drawings (item-icon-art) and icons from a ROM (rom-icon) on one sheet, or more than eight of either.
+CHAINING_KINDS = frozenset({"sotn-card-icon", "item-icon-art", "rom-icon"})
 
 
 def _composing(o):
@@ -2628,13 +2632,16 @@ class NeedsResources(Exception):
     """A resource recipe can't run: the mod's files from the player's own disc are not taken yet."""
 
 
-def _resource_run(patch, build, stack, res, runs, values=None):
+def _resource_run(patch, build, stack, res, runs, values=None, base=None):
     """One run of a resource recipe for this check (shared by every overlay and feature data file naming the same kind
     and params): {"outputs": {name: bytes}, "inputs": {game path: sha256}}. Its game files are the stack's (what the
-    mods above this one left), never this mod's own earlier overlays. values: the mod's option values (only the
-    overlays that are on for them take an output)."""
+    mods above this one left), never this mod's own earlier overlays, except base: (target, bytes), the file as this
+    mod's earlier overlays of CHAINING_KINDS left it, which the run reads instead of the stack's. values: the mod's
+    option values (only the overlays that are on for them take an output)."""
     key = json.dumps([build["kind"], build["params"]], sort_keys=True)
-    if key not in runs:
+    rkey = key if base is None else json.dumps([build["kind"], build["params"], base[0], _sha(base[1])], sort_keys=True)
+    read = stack.get if base is None else (lambda path: base[1] if path == base[0] else stack.get(path))
+    if rkey not in runs:
         if resrecipes.is_game(build["kind"]):   # (reads only the game's files and the mod's own: no dump)
             src = None
         else:
@@ -2652,7 +2659,7 @@ def _resource_run(patch, build, stack, res, runs, values=None):
             else:
                 src = res.dump(sid)
         try:
-            outputs, inputs = resrecipes.made(build["kind"], build["params"], src, stack.get,
+            outputs, inputs = resrecipes.made(build["kind"], build["params"], src, read,
                                               res.out_dir if res is not None else None,
                                               files=getattr(patch, "files", None))
         except (resrecipes.RecipeError, resources.ResourceError) as e:
@@ -2681,8 +2688,8 @@ def _resource_run(patch, build, stack, res, runs, values=None):
         if extra:   # (files the sprites name that the mod would not serve: another version of a game file)
             raise PatchError("%s made %s, which this mod doesn't serve (another version of a game file it reads?)" % (
                 build["kind"], ", ".join(extra[:4]) + (" ..." if len(extra) > 4 else "")))
-        runs[key] = {"outputs": outputs, "inputs": inputs, "kind": build["kind"], "params": build["params"]}
-    return runs[key]
+        runs[rkey] = {"outputs": outputs, "inputs": inputs, "kind": build["kind"], "params": build["params"]}
+    return runs[rkey]
 
 
 def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, runs=None, names=None, fdata=None,
@@ -2716,6 +2723,7 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
     tested = {}   # (target -> whether this mod's version of it so far is the one it was tested with)
     composed = {}   # (target -> whether it is made on other mods' versions by recipes that compose by design: _composes)
     other = set()   # (targets this mod's other overlays make: a resource recipe must not read them)
+    chains = set()   # (targets only CHAINING_KINDS recipes of this mod made so far: the next such one runs on out[t])
     for o in patch.m["overlays"]:
         if not _holds(o["if"], values):
             continue
@@ -2734,13 +2742,14 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
                                  "aren't the game's" % (stack.dlc_claimed(d[0]), d[0]))
             if d and not stack.dlc_folder(d[0]):
                 raise PatchError("official DLC package %d (this mod adds %s to it) is not installed" % d)
-            run = _resource_run(patch, o["build"], stack, res, runs, values)
+            chained = t in out and t in chains and o["build"]["kind"] in CHAINING_KINDS and not o["new"]
+            if t in out and not chained:
+                raise PatchError("%s is made twice by this mod" % t)
+            run = _resource_run(patch, o["build"], stack, res, runs, values, base=(t, out[t]) if chained else None)
             data = run["outputs"].get(o["build"]["output"])
             if data is None:
                 raise PatchError("%s did not come out of %s (another version of a game file it reads?)" % (
                     o["build"]["output"], o["build"]["kind"]))
-            if t in out:
-                raise PatchError("%s is made twice by this mod" % t)
             if o["new"]:
                 if before:
                     raise PatchError("%s adds %s too: only one mod may add a new file" % (before[-1], t))
@@ -2750,6 +2759,14 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
                 stock = True
                 if names is not None:
                     names[t] = resrecipes.output(o["build"]["kind"], o["build"]["params"], o["build"]["output"])[1]
+            elif chained:   # (on the sheet as this mod's earlier icon overlays left it: tested while they were)
+                src = out[t]
+                noted = not tested[t] and not composed.get(t)   # (an earlier overlay said so already)
+                stock = not before and tested[t] and _sha(src) == o["expect_sha256"]
+                composed[t] = not stock and _composes(stack, o, before, tested[t] or composed.get(t, False))
+                if not stock and not noted and not composed[t]:
+                    notes.append("%s is made on %s, not on the file it was tested with" % (
+                        t, "%s's version" % " and ".join(before) if before else "another version of the game's"))
             else:
                 src = stack.get(t)
                 if src is None:
@@ -2765,8 +2782,11 @@ def _overlays(patch, values, game_data, stack, packages_root, notes, res=None, r
                 record[("overlay", o["id"])] = {"expect_sha256": None if o["new"] else _sha(src), "sha256": _sha(data)}
             out[t] = data
             tested[t] = stock and _sha(data) == o["sha256"]
+            if o["build"]["kind"] in CHAINING_KINDS and not o["new"] and (t in chains or not chained):
+                chains.add(t)
             continue
         other.add(t)
+        chains.discard(t)
         shadow = [] if split_dlc(t) else shadowing_packages(packages_root, o)
         if shadow:
             raise PatchError("the DLC package %s has its own %s, which the game may read instead of the one this mod "
