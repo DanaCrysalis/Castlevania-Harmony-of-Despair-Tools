@@ -1,3 +1,19 @@
+# Game test results 2026-12-04 22:04-22:15 KST rom-icon CotM / Rusty icons and chained icon overlays (rom-icon session, for the coordinator; Dana's request)
+
+Copy recomps\wrexxial\game_ri + kit work\ri_kit (git archive HEAD 042e978 tools, which has 262d20d), the game's own dxgi.dll, started through the kit's Mod Loader (`launch_game`, no mnk), ViGEm pad. Test mod `zz-rom-icon-test` (local only, not kept): a carried `subweaponset.dat` pointing rows 0-7 at sub-sheet cells 80, 48, 49, 50, 51, 82, 83, 84, and three overlays on `icon00_sub.dds` in a row: rom-icon AAME (Nathan's card, cell 80), rom-icon PC98-RUSTY (PAGE2 frames 9/8/6/7, crop [6, 26], 16x15, cells 48-51), item-icon-art with three drawings (cells 82-84). Files taken in the kit from the CotM USA ROM and Rusty's English-patch .hdi; `hodtools build-hashes` filled the chain's hashes (status compatible, every hash matches). The copy's save got all 12 sub-weapons x1. Proxy: `redirects: on (2 files: 2 replaced ...)`. Evidence: side-session-notes `local_de363c0a-...\rom_icon_game_check\` (compare.png, qsheet.png, ksheet.png, hodproxy.log, scripts).
+
+| Check | Result | Notes |
+|---|---|---|
+| CotM icon (rom-icon AAME, cell 80) | **PASS** | Knife shows Nathan's DSS card in Jonathan's Offensive Gear (slot and list) and in Soma's Item Compendium |
+| Rusty icons (rom-icon PC98-RUSTY, cells 48-51) | **PASS** | Axe = Chappy, Holy Water = Hourglass, Cross = Mind Slasher, Ricochet Rock = Shadow Dance |
+| item-icon-art with 3 drawings (cells 82-84) | **PASS** | Bible, Boomerang, Shuriken show the three test drawings |
+| Three overlays chained on one sheet | **PASS** | all eight cells in one served sheet; each in-game icon has the same pixels as the cell of the sheet the loader built (compare.png, 4x zoom) |
+| Other cells untouched | **PASS** | Wrecking Ball, Grenade, Kunai, Paper Airplane keep their stock icons |
+
+Note: Soma's soul lists draw the soul type's orb, not the soul row's cell (first try with soul rows: all six showed the red orb), so the check used sub-weapon rows. A soul's own cell shows in the Item Compendium only, for souls recorded as obtained.
+
+State: game closed by its PID (twice: soul try, then sub-weapon run), launcher and pad daemon stopped, lock released 22:15, copy and kit removed.
+
 # Game test results 2026-12-04 13:08-13:11 KST host select voice (Host character select voice session, for the coordinator; Dana's request)
 
 Copy recomps\wrexxial\game_sv + kit work\sv_kit (git archive HEAD tools + this change's behaviourmod.py), dev proxy md5 d96a400485099ba0fb9b1c050c6c1ea7, one mod on: charhost-test13 (Simon host, seat 13) with select_voice {bank VX_DEATH, cue VX_DEATH_LOSE1} and a script logging the menu event. --no-mnk, ViGEm pad, audio peak meter (music_pack_tools/audio_meter.ps1, 100 ms).
@@ -3141,3 +3157,85 @@ an old CVHDmods player's: Bat x2 at soul 111 (0x6E2) in Alucard's word 13, Ghost
 
 - The in-stage pause menu's "Exit Game" confirm box ignores the pad and a posted Enter; a click posted to the window at
   "Yes" works (the cursor isn't moved). The game and the pad daemon were closed by PID, the lock released.
+
+## Seat 12 pooled (the compiled Nathan's pin dropped, d882f40), 2026-12-04 22:15-22:23 KST (Drop Nathan seat-12 pin session)
+
+HEAD 2415f94 kit (`git archive HEAD tools`), copy `recomps\wrexxial\game_pin12`, `tools/bin/hodproxy/dxgi.dll` (md5
+4641eac3), `--no-mnk`, ViGEm pad, through the lock (user's OK relayed by the coordinator). Kit script: the session's
+`pin12.py` (make / mods / save / start / check / remove).
+- **Four host characters at once: PASS.** Added and turned on in the kit's Mod Loader: Nathan (`tools/dana_mods/nathan.hodmod`,
+  files from the CotM ROM taken through the resources API) and three test characters from `make_test_character.py`
+  (soma, shanoa, charlotte; all prefer 13). The scan gave Charlotte 12, Soma 13, Shanoa 14, Nathan 15 (by UUID; the
+  others "preferred seat 13 is held by Soma"); all four hosts built (99 s), all compatible.
+- **Save with the compiled Nathan on 12: PASS.** The copy's savedata.dat got marker rows on seat 12 and a record
+  `{6e55c659 (compiled Nathan): 12}` (a 0.7.1 start's). The Loader's Start said "seat 12 now holds Charlotte Host Test
+  13 (new); Nathan Graves's progress is kept in its mod's save folder": his rows are byte-for-byte in
+  `user\hodmods\bdfa65ec...-SAVES\B13EBABEBABEBABE\character_rows.bin` under his uuid, seat 12 starts empty, and the
+  record names the four.
+- **Each selectable and playable: PASS.** play_chapter chapter 1 with `--character 11/12/13/14` (ids 12-15): each
+  started in 11.5-12 s, the timer ran, the pad moved the player right, jumped and attacked (captures before/after; the
+  Charlotte-art, Soma, Shanoa and Nathan bodies, Nathan's portrait on 15). No crash or exception line in hodproxy.log.
+- Test-kit note (minor, not the change): the Maria test character (`make_test_character --template maria`, weapon
+  index 150) can't be on with the host Nathan, who also uses 150 now; the test used Shanoa (151) instead.
+- State: each game closed by PID, the pad daemon quit, copy and kit removed, lock "none".
+
+## 2026-12-04 22:29 KST - online-draws fix 726c9cc: offline regression (reserve-1204-3, user "Yes, launch" via coordinator 13)
+- Setup: copy `recomps/wrexxial/game_r24` with the proxy built from HEAD 726c9cc (dxgi.dll md5 78a74a13; play_chapter
+  `--number 1 --no-mnk --keep-proxy`, lock taken), a scratch Lua mod `drawcheck` drawing from `after_update` three
+  base-game bell frames (`data/gimmick/bell/p_bell00.opd`, scale 0.4) above the player and a tinted copy of the
+  player's body with `hod.body_sprite(p)` 60 px to the right; ~75 s in chapter 1, two 3-frame captures.
+- Result: **PASS.** Log: `index 0`, `body_sprite 1000` (owner slot 0 + 1000), every `hod.draw` call ok (pcall true);
+  captures show the three small bells above the player and the blue-tinted body copy beside it. No error line.
+- Kit note: without `--keep-proxy`, play_chapter puts tools/bin's dxgi.dll back next to the game (it said "md5 ...
+  (tools/bin's)"); the first two runs tested the old proxy that way and are not counted.
+- **Owed (needs a second PC and player):** the online two-player part: both PCs show the orbs and the other player's
+  copy; the log has `index 32`/`33` and a budget line `owner=player 8` (not `owner=global`); `hod.body_sprite` gives
+  1008 for the local player. Also owed there: whether `frame` with `filter = {character = ...}` (host character) runs
+  (log line in the handler). Draws from the global `frame` event stay refused by design (not part of this fix).
+- State: game closed by own PID, game_r24's previous proxy (51a8de77) put back, lock "none".
+
+## 2026-12-04 22:40 KST - item_slots sub-weapon character mask (+0x22), 9f30696 (reserve-1204-6, user OK via coordinator 13)
+- Setup: copy `recomps/wrexxial/game_cf` and a kit from HEAD (tools with 9f30696), standard proxy (md5 4641eac3),
+  `--no-mnk`, lock taken 22:30. Scratch mod `swmask-test`: two Dagger copies (row 0 of `data/player/subweaponset.dat`)
+  as item_slots, `set` +34 u32 = 0x200 (Simon only, item 0x623) and 0x4 (Jonathan only, 0x624); one copy of each put
+  in the save's inventory bytes by memory; its Lua equips each into slot 8 with `hod.equip` (the game's own check) and
+  logs `equip.8`. No pad input needed.
+- Result: **PASS.** Simon (character 10): Simon's dagger equipped (e8 1571); Jonathan's refused ("the game refused
+  it", e8 stays 1571). Jonathan (character 3): Simon's refused (e8 stays 1551, his own sub-weapon); Jonathan's equipped
+  (e8 1572). So the game's can-use check reads the mask at row +0x22, as the loader now sets it.
+- Not covered in game: the `characters` key itself (it names mod seats 12-15 only); its OR into +0x22 is in the
+  offline tests (test_itemslots).
+- Fixture notes (test mod, not the loader): a mod with `behaviour` needs `builds`; the item number is
+  `hod.data("items").<name>.id`; the per-player event is `after_update`.
+- State: game closed by own PID, copy and kit removed, lock "none" at 22:40.
+
+## 2026-12-04 22:41-22:52 KST - Julius host: own whip art on the hold and the Magnes swing, 38d7478 (Julius whip-art session, user OK via coordinator 13)
+- Setup: copy `recomps/wrexxial/game_wa` and a kit from HEAD (tools with 38d7478), standard proxy (md5 4641eac3),
+  `--no-mnk`, ViGEm pad, lock taken 22:41. Test mod `charhost-juliusart13` (scratch, not kept): a seat-13 Julius host
+  whose weapon row names sprite 0xE0 and whose package carries `p_wpe0.opd` (Julius's art, every colour bright green),
+  its 3 pages and `c_wpe0.col`. Stage00_00, X held for the whip hold (state 23 -> 39).
+- Build: the Mod Loader built the host in 31 s; its guest image names `data/opd/weapon/wp/p_wpe0.opd` (no `p_wpa9`).
+- Result: **PASS (whip hold).** The host (character 12) loaded `DLC14:\data\opd\weapon\wp\p_wpe0` (the package's
+  device, game log), and the hanging chain of the whip hold is green in every frame. Stock Julius (character 3, same
+  launch setup, mod on) loaded `D:\data\opd\weapon\wp\p_wpa9` and shows his blue-grey chain. Picture:
+  `julius_whip_art_hold_2026-12-04.png` in the coordinator's notes folder.
+- Not reached: **the Magnes swing (40/41).** Chapter 1's hooks at (1408,1712)/(1616,1712) are 192 px above the floor
+  (y 1904); a full jump rises about 70 px; X pressed while falling after a teleport starts no whip; the swing needs the
+  diagonal whip (stick direction, entry 261) and the pad daemon has no left stick; the enemies there knock the player
+  out of the air (states 26-28). The swing's component gets its art from the same once-per-player load (82464FE8,
+  component+52) as the hold's, so it should match; owed: a test level with a hook within jump reach.
+- State: game closed by own PID each run, pad daemon quit, copy and kit removed, lock "none" at 22:52.
+
+## 2026-12-04 22:54-22:59 KST - Julius host own whip art: the Magnes swing (owed from 22:41), 38d7478 (Julius whip-art session, user OK via coordinator 13)
+- Setup as at 22:41 (copy `game_wa`, kit from HEAD, standard proxy 4641eac3, `--no-mnk`, ViGEm pad with the left stick
+  added, test mod `charhost-juliusart13`). No new level was needed: Chapter 1's hooks at (1408,1712)/(1616,1712) are in
+  reach once the right input is known. Enemies cleared by the driver (HP 0); some still hurt from below.
+- How the swing starts (read from dllJulius rva 0x11748 and the exe's `82450860`, then seen in memory): ctrl+0x148 is
+  the bit number of the button that started the whip, and the swing needs 8 (pressed 0x100 = **RB**); X is 5 (0x20).
+  Jump, then hold **up on the left stick + RB** near the hook: 11 -> 40 (snaps to the hook) -> 41. X whips find the
+  hook (ctrl+0x214 set for a frame) but never swing.
+- Result: **PASS (Magnes swing).** Host (character 12): 40 -> 41 on both hooks (x 1408 and 1616); the chain from the
+  hook to the player is green in every frame. Stock Julius (character 3, same input): 40 -> 41, grey chain. (Both
+  bodies look light green while swinging: the game's swing effect, the same on stock Julius.) Picture:
+  `julius_whip_art_magnes_2026-12-04.png` in the coordinator's notes folder.
+- State: game closed by own PID each run, pad daemon quit, copy and kit removed, lock "none" at 22:59.

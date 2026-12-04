@@ -3,6 +3,18 @@
 What changed in each version of the HoD Level Editor and Mod Loader. The newest version is at the top; changes not
 in a release yet are under "Unreleased". The release package carries this file as CHANGELOG.txt.
 
+## 0.7.3-SUPERALPHA (2026-12-04)
+
+### Tested since 0.7.2
+
+These 0.7.2 entries have been tried in the game since the release; their own lines below in that section still read as they did then.
+
+- **Item icons from Circle of the Moon and Rusty (PC-98)** (tried in the game): Nathan's DSS card from the CotM ROM (`rom-icon` `AAME`) and Rusty's four sub-weapon pickups (`PC98-RUSTY`) showed on their items in the gear slot, the gear list and the Item Compendium; three `item-icon-art` drawings and both `rom-icon` kinds chained on one sheet, and each icon in the game had the same pixels as the sheet the loader built. Icons no mod touched kept their stock look. Soul lists draw the soul type's orb rather than a row's cell, so the check used sub-weapon rows.
+- **Four new characters at once (seat 12)** (tried in the game): four host characters took seats 12-15 and each was selectable and playable in chapter 1. A save with the compiled Nathan's rows on seat 12 kept them, byte for byte, in his mod's save folder, and the seat started empty for the new character.
+- **`item_slots` sub-weapon characters** (tried in the game): the game's own can-use check reads the mask at row +0x22: Simon could equip Simon's dagger but not Jonathan's, and Jonathan only his own. The `characters` key, which names mod characters (seats 12-15), sets the same bits; that part is covered by the offline tests.
+- **The Julius host's own whip art** (tried in the game on the whip hold and the Magnes swing): a host whose package carries its own whip art loaded it and showed its own chain in every frame of the whip hold and of the Magnes swing on both of chapter 1's hooks, and stock Julius kept his.
+- **`hod.draw` online fix** (tried in the game offline): with the new proxy, `hod.draw` and `hod.body_sprite` still work offline. Two players online have not been tried; that needs a second PC.
+
 ## 0.7.2-SUPERALPHA (2026-12-04)
 
 ### Added

@@ -1,10 +1,10 @@
 # Releases and release fixes: start here
 
-**Status 2026-12-04: latest 0.7.1-SUPERALPHA, published** on GitHub (`v0.7.1-SUPERALPHA`, prerelease, 7z + zip;
-source snapshot 6c2a19e). Branch `release/0.7.1-superalpha` f787d68 = main 284983e + the version commit (worktree
-`work/release071` with junctions: unlink them before removing it); main 102b83d; 7z sha256 30c1c8a5...8700. The
-release proxy booted in the game (36 of 36 hooks Wrexxial v0.6.0's; Lua + WASM demo loaded). Not installed. Git Bash
-`sed -i` strips CHANGELOG.md's CRLF.
+**Status 2026-12-04 ~22:15 KST: 0.7.2-SUPERALPHA published, then cancelled by the user but kept** (GitHub
+`v0.7.2-SUPERALPHA` unchanged; "cancel this release", "dont delete"). **Next: 0.7.3-SUPERALPHA** once the CotM/PC-98
+icon test and the other owed game tests pass; its notes keep 0.7.2's ("release as 0.7.3 but notes should have the old
+.2 notes too"; drafts in `docs/release_drafts/`). 0.7.2 details: its table row. Git Bash `sed -i` strips
+CHANGELOG.md's CRLF.
 **2026-12-02: Dana's five mods no longer ship** (the user: fixes go to Dana as pull requests). From the next release: make_package refuses them and make_github_release no longer strips them; built into
 `tools/dana_mods/` (never packaged); players add Dana's release; `hodlib/shippedmods.py` `FORMER` gives those files
 the last shipped version's powers, never more (reference 11.2; `modloader/test_former_dana_mods.py`).
@@ -42,6 +42,11 @@ test DLL md5 e45f9377). tools/bin is still the old 03:07 build; the next tools/b
 | 0.6.1-SUPERALPHA (hotfix) | `host-module-func` finds leaf functions (Dana's dllShanoa report, 5ec8b1b); Add takes an update of a built-in mod (cc9f4da, 05535b5, 1ae5747); package ships examples/wasm and five research specs | branch `release/0.6.1-superalpha` 1d70318 = 37e0760 + cherry-picks (worktree `work/release061`) | 9c7d782 | `dist/`: zip 84 MB, 7z (sha256 996dd74f...beeb), `github-release-0.6.1-SUPERALPHA/`, DISCORD_ (1 message), RELEASE_NOTES_; packaged loader smoke-checked (11 built-ins) |
 | 0.7.0-SUPERALPHA (published 2026-12-03) | the Unreleased list after 0.6.1 (see its RELEASE_NOTES_) | branch `release/0.7.0-superalpha` e95f7f8, built **from main** (worktree `work/release070`) | c1755c4 | `dist/`: zip 85 MB, 7z (sha256 0ed3c57c...1719), RELEASE_NOTES_, DISCORD_; GitHub `v0.7.0-SUPERALPHA`, source snapshot 04534d8 |
 | 0.7.1-SUPERALPHA (published 2026-12-04) | everything after 0.7.0: patrol paths, enemy-switch groups, one-way collision, statuses, armour abilities; 0.7.0's boss rules and gimmick tags that were off; co-op sync of scripted enemies. Opus max review 69354b2: 3 MAJOR fixed (97f9d50, d252657, 18a74f2) | branch `release/0.7.1-superalpha` f787d68 = main 284983e + the version commit, built **from main** (worktree `work/release071`) | 102b83d | `dist/`: zip 85 MB (sha256 5c767c04...3426), 7z 50 MB (sha256 30c1c8a5...8700), RELEASE_NOTES_, DISCORD_ (3 messages); release proxy boot-checked in the game; packaged loader answers `/api/state`; GitHub `v0.7.1-SUPERALPHA`, source snapshot 6c2a19e |
+| 0.7.2-SUPERALPHA (published 2026-12-04, then cancelled by the user; kept on GitHub) | everything after 0.7.1: online `hod.draw` (online players get owner slots 8-15, 726c9cc), `air_jumps` restarts on every landing, pre-loader familiar cards moved to their numbers, Julius-host whip art, seat 12 pooled, host `select_voice` + menu `select-confirm`, CotM/Rusty `rom-icon`, `item_slots` sub-weapon characters, evmod.c committed (bb154d6). Opus max review 102b83d..726c9cc (4 reviewers + a Sonnet test run): 0 MAJOR | branch `release/0.7.2-superalpha` 285e9f0 = main 726c9cc + the version commit, built **from main** (worktree `work/release072`, junctions inside: unlink them before removing it) | 042e978 | `dist/`: zip 85 MB (sha256 d8909a48...29bf), 7z 50 MB (sha256 4edbe055...bdf4), RELEASE_NOTES_, DISCORD_ (2 messages); release proxy boot-checked in the game (37 hooks); packaged loader smoke-checked; GitHub `v0.7.2-SUPERALPHA`, source snapshot 207e552 |
+
+**Engine tests not in git:** `work/behaviour_dev/test_bh_game/char/api.cpp`, `build_events.cmd` and
+`wasm_test/defmod.c` (test_bh_timing's module) are only on disk (gitignored `/work`): copy them into a
+review export (the 0.7.2 review did).
 
 Also made: `dist/HoD-Editor-0.5.0-SUPERALPHA-hotfix2.7z` (0.5.0 players: the two src folders and three .py files;
 superseded by 0.5.1). Investigation log for 0.5.0-0.5.2: `docs/start_here/releases/RELEASE_050_NATHAN_MISSING.md`.

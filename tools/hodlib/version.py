@@ -1,7 +1,7 @@
 """The tools' version: the release package's name, the program's file properties, both pages and start-up messages,
 and the "made with" stamp every file the tools write carries (levels, share packs, .hodchapter, .hodmod)."""
-VERSION = "0.7.2-SUPERALPHA"
-NUMERIC = "0.7.2.0"   # (the Windows file version: four numbers)
+VERSION = "0.7.3-SUPERALPHA"
+NUMERIC = "0.7.3.0"   # (the Windows file version: four numbers)
 NAME = "HoD Level Editor and Mod Loader"
 
 EDITOR = "HoD Level Editor"
