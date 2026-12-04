@@ -4518,6 +4518,8 @@ static const hub::Spec kSpecs[] = {
     {"menu-icons", 0x823ED418, 0x8B0, 0x9E10DDBB86314B7Dull, 50, &cardicon::column_216, "icon column", &cardicon::boot_settings},
     {"menu-icons", 0x823F46A8, 0x860, 0xD37FEE722C2F9688ull, 50, &cardicon::column_224, "icon column", &cardicon::boot_settings},
     {"menu-icons", 0x823F47C8, 0x860, 0xC6F2B43F5B5D4EA5ull, 50, &cardicon::column_224, "icon column", &cardicon::boot_settings},
+    // the engine kind menu_labels (the equipment list's header per character; read with menu_icons, cardicon.h)
+    {"menu-icons", 0x823EAC40, 0x1940, 0x2A94236BC040655Full, 50, &cardicon::list_header, "list header", &cardicon::boot_labels},
     // hidden warp mirrors (hiddenwarp.h): the legacy switch hidden-warp, Enhanced Level Editor Features' three tags
     {"hidden-warp", 0x823ADF68, 0x2A0, 0x52B787C7B2AF72C7ull, 50, &hiddenwarp::params, "warp mirror parameters", &hiddenwarp::boot_tags},
     {"hidden-warp", 0x823AEBF8, 0x5B30, 0xE243D7A787734FF2ull, 50, &hiddenwarp::draw, "warp mirror draw", &hiddenwarp::boot_tags},
