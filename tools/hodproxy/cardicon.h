@@ -10,9 +10,15 @@
 // per equipment screen, loop over the display slots (0 X, 1 Y, 2 RB, 3 Enchanted, 4 B, 5-7 Up/Right/Down+B, 8-14
 // armour) and ask 823E0410(slot, dim) for p_ui_equip0's frame. Slot 3 answers frame 14 (65 dimmed), but each loop draws
 // slot 3 only while a byte of its screen object is set, and every screen sets that byte to "the current character is
-// Soma" when it opens (two other readers use it for a Soma-only widget, so it is never changed for good). For a listed
-// character: the byte is set only while the column draws, and slot 3 answers that character's frames. Everyone else:
-// native.
+// Soma" when it opens (so it is never changed for good). For a listed character: the byte is set only while the column
+// draws, and slot 3 answers that character's frames. Everyone else: native.
+//
+// The Enchanted row's name: two of those screens' draw functions (823E5950, whose column is 823E6958; 823ECAE0, whose
+// column is 823ED418) also show the screen's slot-3 name text only while that byte is set (823E5950: widget +116, the
+// name 823E60C8 writes for slot 13; 823ECAE0: widget +112, the name 823ED0A0 writes for slot 13). With the byte set
+// only around the column, a listed character's card icon drew but its name stayed blank there (seen in the game on
+// the Defensive Gear page's right-hand column; the third screen's draw, 823F36F8, shows every name widget). Both
+// draws now take the same hook: the byte is set while the whole draw runs (its column's own hook nests inside it).
 //
 // The table (read once at boot; a character listed by both sources takes the kind's row, with a warning):
 //   menu-icons: <HOD_FEATURE_DATA>\kinds\menu_icons.txt (kinds.py): "kinds 1", then
@@ -209,5 +215,7 @@ static void column(const hub::Next& next, void* ctx, uint8_t* b, uint32_t flag) 
 static void column_216(const hub::Next& next, void* ctx, uint8_t* b) { column(next, ctx, b, 216); }
 static void column_456(const hub::Next& next, void* ctx, uint8_t* b) { column(next, ctx, b, 456); }
 static void column_224(const hub::Next& next, void* ctx, uint8_t* b) { column(next, ctx, b, 224); }
+// a screen's draw (screen r3) that shows the Enchanted name only while the byte is set: the same scope as a column
+static void name_216(const hub::Next& next, void* ctx, uint8_t* b) { column(next, ctx, b, 216); }
 
 }  // namespace cardicon
