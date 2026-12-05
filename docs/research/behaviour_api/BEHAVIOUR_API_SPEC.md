@@ -3895,3 +3895,17 @@ queued only from a player's update (in a stage), never on Character Select; the 
   event fires before the footer).
 - **Checks:** clang `-fsyntax-only` of hodproxy.cpp with the release build's flags (build.cmd) is clean; no test run
   here (the tests weren't run on this machine). wasmcheck.py knows `saved_equip` `i(ii)`.
+
+# `hod.cast_skill`'s direction: the game's facing word (Dana's report, 2026-12-04; built, compiled, not tried in the game)
+
+- **Symptom:** Nathan v11's Pluto + Serpent makes its second sub-weapon with `hod.cast_skill{kind = "subweapon", index,
+  level, dir}`. Facing left it flew left; facing right it also flew left, with `dir` 1 and with 0 (0 is turned into
+  the player's facing, 1, by `cast_skill_now`).
+- **Cause:** the skill factory 82487EF8's r7 is the game's facing word, not a sign. The native cast 8244CA98 stores the
+  character's vt+648 answer at launcher +88 and 8246FB18 passes it as r7 (0 right, 1 left). The sub-weapon spawners
+  (82488250 by index) read it as non-zero = left: 8248B820 (axe) sets flag 2 only when it is 0 and picks its art by
+  `== 1`; 82529F28 stores (dir != 0) at +380, 8250E3B0 (Bible) at +388. `behaviour_game_cast_skill` passed the API's
+  1 / -1 unchanged, so every object faced left.
+- **Fix:** `behaviour_game_cast_skill` passes `r.dir < 0 ? 1 : 0`. The API is unchanged (1 right, -1 left, default the
+  player's facing). `hod.spawn_shot` (`behaviour_game_spawn_shot`) still passes its `dir` as it was: its users are
+  enemy kits' shot modules, which were not checked here and work as they are.

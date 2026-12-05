@@ -1881,7 +1881,13 @@ static uint32_t behaviour_game_cast_skill(void* c, uint8_t* b, uint32_t player, 
   uint32_t pos = block + (g_bh_spawn_slot.fetch_add(1) % 64) * 16;
   gc::wrf(b, pos, (float)r.x);
   gc::wrf(b, pos + 4, (float)r.y);
-  uint64_t args[8] = {r.kind, r.id, owner, pos, (uint64_t)(int64_t)r.dir, 0, r.level, 0}, r3 = 0;
+  // The factory's direction is the game's facing word, not a sign: the native cast (8244CA98) stores the character's
+  // vt+648 answer at launcher +88 and 8246FB18 hands it to the factory as r7 (0 right, 1 left); the spawners test it
+  // as non-zero = left (sub-weapons: 8248B820's flag 2 when it is 0, 82529F28 +380 / 8250E3B0 +388 = (dir != 0)).
+  // r.dir is the API's 1 right / -1 left: passed as it was, every cast faced left (Dana's report, 2026-12-04: Nathan's
+  // Pluto + Serpent second sub-weapon flew left whenever he faced right).
+  uint64_t facing = r.dir < 0 ? 1 : 0;
+  uint64_t args[8] = {r.kind, r.id, owner, pos, facing, 0, r.level, 0}, r3 = 0;
   if (!hub::call(c, b, kBhFnSkillFactory, args, 8, &r3)) return 0;
   return (uint32_t)r3 && (uint32_t)r3 != 0xFFFFFFFFu ? gc::entity_of(b, (uint32_t)r3) : 0;
 }
